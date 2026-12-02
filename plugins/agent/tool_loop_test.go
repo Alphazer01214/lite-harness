@@ -13,13 +13,15 @@ import (
 )
 
 type toolLoopHost struct {
-	reader  *os.File
-	writer  *os.File
-	mu      sync.Mutex
-	calls   []string
-	appends []json.RawMessage
-	llmReq  []json.RawMessage
-	llm     int
+	reader    *os.File
+	writer    *os.File
+	mu        sync.Mutex
+	calls     []string
+	appends   []json.RawMessage
+	updates   []json.RawMessage
+	truncates []json.RawMessage
+	llmReq    []json.RawMessage
+	llm       int
 }
 
 func (h *toolLoopHost) record(call string) {
@@ -88,6 +90,16 @@ func (h *toolLoopHost) run(t *testing.T) {
 			h.appends = append(h.appends, append(json.RawMessage(nil), frame.Payload...))
 			h.mu.Unlock()
 			payload = json.RawMessage(`{"session_id":"s-test","seqs":[1],"next_seq":2}`)
+		case "session.update":
+			h.mu.Lock()
+			h.updates = append(h.updates, append(json.RawMessage(nil), frame.Payload...))
+			h.mu.Unlock()
+			payload = json.RawMessage(`{"session_id":"s-test","model":"model-b"}`)
+		case "session.truncate":
+			h.mu.Lock()
+			h.truncates = append(h.truncates, append(json.RawMessage(nil), frame.Payload...))
+			h.mu.Unlock()
+			payload = json.RawMessage(`{"session_id":"s-test","truncated":true,"boundary":3,"next_seq":4}`)
 		case "session.messages":
 			payload = json.RawMessage(`{"messages":[]}`)
 		case "tool.call":
@@ -213,5 +225,94 @@ func TestAgentLoopStopsAtMaxSteps(t *testing.T) {
 	}
 	if got := host.count("tool.call"); got != 0 {
 		t.Fatalf("tool.call count = %d, want 0 after max steps", got)
+	}
+}
+
+func TestAgentTurnSyncsModelSwitchToSessionMeta(t *testing.T) {
+	p, host := newToolLoopPlugin(t, 2)
+	// host 的 session.info 返回 model-a；请求要求切到 model-b。
+	if _, err := p.turn(context.Background(), &pluginsdk.Request{ID: "call-1"}, &fromWebUI{
+		Workspace: "/tmp",
+		SessionId: "s-test",
+		UserInput: "切换模型",
+		Model:     "model-b",
+	}); err != nil {
+		t.Fatalf("turn: %v", err)
+	}
+	if got := host.count("session.update"); got != 1 {
+		t.Fatalf("session.update count = %d, want 1; calls=%v", got, host.calls)
+	}
+	if len(host.updates) != 1 || !strings.Contains(string(host.updates[0]), `"model":"model-b"`) {
+		t.Fatalf("session.update payload = %s, want model-b", host.updates)
+	}
+	if !strings.Contains(string(host.llmReq[0]), `"model":"model-b"`) {
+		t.Fatalf("llm request model = %s, want model-b", host.llmReq[0])
+	}
+}
+
+func TestAgentTurnKeepsMetaModelWhenRequestMatches(t *testing.T) {
+	p, host := newToolLoopPlugin(t, 2)
+	_, err := p.turn(context.Background(), &pluginsdk.Request{ID: "call-1"}, &fromWebUI{
+		Workspace: "/tmp",
+		SessionId: "s-test",
+		UserInput: "不变",
+		Model:     "model-a",
+	})
+	if err != nil {
+		t.Fatalf("turn: %v", err)
+	}
+	if got := host.count("session.update"); got != 0 {
+		t.Fatalf("session.update count = %d, want 0", got)
+	}
+}
+
+func TestAgentTurnTruncatesBeforeUserAppend(t *testing.T) {
+	p, host := newToolLoopPlugin(t, 2)
+	_, err := p.turn(context.Background(), &pluginsdk.Request{ID: "call-1"}, &fromWebUI{
+		Workspace:   "/tmp",
+		SessionId:   "s-test",
+		UserInput:   "重来",
+		Model:       "model-a",
+		RollbackSeq: 3,
+	})
+	if err != nil {
+		t.Fatalf("turn: %v", err)
+	}
+	if got := host.count("session.truncate"); got != 1 {
+		t.Fatalf("session.truncate count = %d, want 1", got)
+	}
+	if len(host.truncates) != 1 || !strings.Contains(string(host.truncates[0]), `"after_seq":3`) {
+		t.Fatalf("session.truncate payload = %s, want after_seq 3", host.truncates)
+	}
+	// 本轮 user fact 落盘：turn_start 之后、紧随 truncate。
+	secondAppend := host.appends[1]
+	if !strings.Contains(string(secondAppend), `"role":"user"`) {
+		t.Fatalf("append after truncate = %s, want user message", secondAppend)
+	}
+}
+
+func TestNormalizeImageFiles(t *testing.T) {
+	files, err := normalizeImageFiles(nil)
+	if err != nil || files != nil {
+		t.Fatalf("nil files = %v, %v", files, err)
+	}
+	ok := []pluginsdk.File{{Name: "a.png", Mime: "image/png", Data: []byte("x")}}
+	out, err := normalizeImageFiles(ok)
+	if err != nil || len(out) != 1 {
+		t.Fatalf("image file rejected: %v, %v", out, err)
+	}
+	if _, err := normalizeImageFiles([]pluginsdk.File{{Name: "a.txt", Mime: "text/plain", Data: []byte("x")}}); err == nil {
+		t.Fatal("non-image mime must be rejected")
+	}
+	if _, err := normalizeImageFiles([]pluginsdk.File{{Name: "a.png", Mime: "image/png"}}); err == nil {
+		t.Fatal("image without data and url must be rejected")
+	}
+	big := &pluginsdk.File{Name: "big.png", Mime: "image/png", Data: make([]byte, maxImageBytes+1)}
+	if _, err := normalizeImageFiles([]pluginsdk.File{*big}); err == nil {
+		t.Fatal("oversized image must be rejected")
+	}
+	url := []pluginsdk.File{{Name: "a.png", Mime: "image/png", URL: "https://example.com/a.png"}}
+	if out, err = normalizeImageFiles(url); err != nil || len(out) != 1 {
+		t.Fatalf("url image rejected: %v, %v", out, err)
 	}
 }

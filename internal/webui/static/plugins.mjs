@@ -657,13 +657,17 @@ export function renderPluginDetail(document, root, model, plugins, selectedId, h
 		if (Array.isArray(plugin.instances) && plugin.instances.length > 1) {
 			appendMuted(document, settingsSection, "设置作用于当前活跃实例，不随实例选择改变。");
 		}
+		// settings.component 声明自定义设置面板：由调用方挂载该元素并接管渲染，
+		// schema 仍保留作为通用表单后备（组件加载失败时调用方负责回退）。
+		const custom = Boolean(plugin.settings?.component && plugin.ui?.entry);
 		const schema = Array.isArray(plugin.settings?.schema) ? plugin.settings.schema : [];
-		if (schema.length === 0) {
+		if (!custom && schema.length === 0) {
 			appendMuted(document, settingsSection, "该插件未提供可配置项。");
 		} else {
 			settingsRoot = document.createElement("div");
 			settingsRoot.className = "plugin-settings";
 			settingsRoot.dataset.pluginSettings = selectedId;
+			if (custom) settingsRoot.dataset.customSettings = "true";
 			settingsSection.append(settingsRoot);
 		}
 	}

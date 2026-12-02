@@ -13,6 +13,12 @@ import {
 	isBusy,
 	isSessionRunning,
 	setSelectedModel,
+	selectedModelForTurn,
+	modelSupportsVision,
+	normalizeImageAttachments,
+	beginRollback,
+	cancelRollback,
+	forkFrom,
 	clearError,
 	reportError,
 	workspaceLabel,
@@ -199,6 +205,7 @@ export class SessionChat extends HTMLElement {
 		this.draftKey = "";
 		this.lastActiveTabKey = null;
 		this.messageWindow = MESSAGE_WINDOW;
+		this.attachments = [];
 		this.build();
 	}
 
@@ -230,11 +237,32 @@ export class SessionChat extends HTMLElement {
 			this.updateButtons();
 		});
 		this.textarea.addEventListener("keydown", (event) => this.handleKeydown(event));
+		this.textarea.addEventListener("paste", (event) => this.handlePaste(event));
 		this.modelSelect = el("select", {
 			class: "model-select",
 			attrs: { "aria-label": "模型" },
 			onchange: () => setSelectedModel(this.modelSelect.value),
 		});
+
+		this.fileInput = el("input", {
+			type: "file",
+			attrs: { accept: "image/*", multiple: "", "aria-hidden": "true" },
+			style: "display: none;",
+		});
+		this.fileInput.addEventListener("change", () => {
+			const files = [...(this.fileInput.files || [])];
+			this.fileInput.value = "";
+			void this.addAttachments(files);
+		});
+		this.attachButton = el("button", {
+			class: "attach",
+			type: "button",
+			title: "添加图片",
+			attrs: { "aria-label": "添加图片附件" },
+			onclick: () => this.fileInput.click(),
+		}, icon("plus", 14));
+		this.attachmentsRow = el("div", { class: "attachments", hidden: true });
+		this.pendingRollback = el("div", { class: "rollback-banner", hidden: true });
 
 		this.sendButton = el("button", {
 			class: "send",
@@ -291,14 +319,19 @@ export class SessionChat extends HTMLElement {
 						el("span", { class: "model-label", text: "模型" }),
 						this.modelSelect,
 					),
-					this.textarea,
+					this.pendingRollback,
+					this.attachmentsRow,
+					el("div", { class: "input-row" },
+						this.attachButton,
+						this.textarea,
+					),
 					el("div", { class: "actions" },
 						this.hint,
 						this.stopButton,
 						this.sendButton,
 					),
 				),
-				el("div", { class: "footer", text: "Enter 发送 · Shift+Enter 换行 · 内容由模型生成" }),
+				el("div", { class: "footer", text: "Enter 发送 · Shift+Enter 换行 · 粘贴图片可发送 · 内容由模型生成" }),
 			),
 		);
 		this.shadowRoot.append(root);
@@ -357,6 +390,8 @@ export class SessionChat extends HTMLElement {
 		this.renderTabs();
 		this.renderMessages();
 		this.renderModels();
+		this.renderAttachments();
+		this.renderRollbackBanner();
 		this.updateButtons();
 		if (keyChanged || this.pinned) this.scrollToBottom();
 		else this.updateJump();
@@ -424,7 +459,7 @@ export class SessionChat extends HTMLElement {
 
 	renderModels() {
 		const models = Array.isArray(state.models) ? state.models : [];
-		const selected = String(state.meta?.model || state.selectedModel || state.defaultModel || "");
+		const selected = String(selectedModelForTurn() || "");
 		const options = models.map((model) => ({
 			value: String(model?.id || ""),
 			label: String(model?.label || model?.id || ""),
@@ -532,9 +567,28 @@ export class SessionChat extends HTMLElement {
 		));
 	}
 
-	appendUserRow(text) {
+	appendUserRow(text, message = null) {
+		const busy = isBusy();
+		const seq = Number(message?.seq) || 0;
+		const actions = busy || !seq ? null : el("div", { class: "msg-actions" },
+			el("button", {
+				class: "msg-action",
+				type: "button",
+				title: "丢弃这条消息之后的内容，从这里重新开始",
+				text: "重新开始",
+				onclick: () => beginRollback(seq),
+			}),
+			el("button", {
+				class: "msg-action",
+				type: "button",
+				title: "以这条消息为止复制为新的分支会话",
+				text: "由此分支",
+				onclick: () => forkFrom(seq),
+			}),
+		);
 		this.column.append(el("div", { class: "msg user" },
 			el("div", { class: "bubble", text }),
+			actions,
 		));
 	}
 
@@ -542,7 +596,7 @@ export class SessionChat extends HTMLElement {
 		const role = String(message?.role || "assistant");
 		const text = messageText(message);
 		if (role === "user") {
-			this.appendUserRow(text);
+			this.appendUserRow(text, message);
 			return;
 		}
 		if (role === "assistant") {
@@ -581,7 +635,7 @@ export class SessionChat extends HTMLElement {
 					if (!retryText || isBusy()) return;
 					this.pinned = true;
 					this.scrollToBottom();
-					sendTurn(retryText, state.meta?.model || "");
+					sendTurn(retryText);
 				},
 			}, "重试"),
 		);
@@ -652,7 +706,7 @@ export class SessionChat extends HTMLElement {
 				if (!retryText || isBusy()) return;
 				this.pinned = true;
 				this.scrollToBottom();
-				sendTurn(retryText, state.meta?.model || "");
+				sendTurn(retryText);
 			},
 		});
 		return el("div", { class: "turn-status error", attrs: { role: "alert" } },
@@ -756,12 +810,85 @@ export class SessionChat extends HTMLElement {
 			reportError("发送", new Error("请先选择工作区"));
 			return;
 		}
+		if (this.attachments.length && !modelSupportsVision(selectedModelForTurn())) {
+			reportError("发送", new Error("当前模型不支持图像输入，请切换 vision 模型或移除图片"));
+			return;
+		}
+		const files = this.attachments;
+		const rollbackSeq = Number(state.pendingRollbackSeq) || 0;
 		this.textarea.value = "";
 		this.saveDraft("");
+		this.attachments = [];
+		this.renderAttachments();
 		this.autosize();
 		this.pinned = true;
 		this.updateButtons();
-		sendTurn(text, this.modelSelect.value);
+		sendTurn(text, this.modelSelect.value, files, rollbackSeq);
+	}
+
+	handlePaste(event) {
+		const files = [...(event.clipboardData?.files || [])].filter((file) =>
+			String(file?.type || "").toLowerCase().startsWith("image/"));
+		if (!files.length) return;
+		event.preventDefault();
+		void this.addAttachments(files);
+	}
+
+	async addAttachments(files) {
+		if (!files.length) return;
+		if (!modelSupportsVision(selectedModelForTurn())) {
+			reportError("附件", new Error("当前模型不支持图像输入，请先切换 vision 模型"));
+			return;
+		}
+		try {
+			const normalized = await normalizeImageAttachments(files);
+			this.attachments = [...this.attachments, ...normalized];
+			this.renderAttachments();
+		} catch (error) {
+			reportError("附件", error);
+		}
+	}
+
+	renderAttachments() {
+		const items = this.attachments;
+		this.attachmentsRow.hidden = items.length === 0;
+		if (!items.length) {
+			this.attachmentsRow.replaceChildren();
+			return;
+		}
+		this.attachmentsRow.replaceChildren(...items.map((file, index) => {
+			const chip = el("span", { class: "attachment-chip", title: file.name },
+				el("span", { class: "attachment-name", text: file.name }));
+			chip.append(el("button", {
+				class: "attachment-remove",
+				type: "button",
+				title: "移除",
+				attrs: { "aria-label": `移除 ${file.name}` },
+				onclick: () => {
+					this.attachments.splice(index, 1);
+					this.renderAttachments();
+				},
+			}, "×"));
+			return chip;
+		}));
+	}
+
+	renderRollbackBanner() {
+		const seq = Number(state.pendingRollbackSeq) || 0;
+		this.pendingRollback.hidden = seq === 0;
+		if (!seq) {
+			this.pendingRollback.replaceChildren();
+			return;
+		}
+		this.pendingRollback.replaceChildren(
+			el("span", { class: "rollback-text", text: `回退模式：发送后将丢弃 #${seq} 之后的内容` }),
+			el("button", {
+				class: "rollback-cancel",
+				type: "button",
+				text: "取消",
+				onclick: () => cancelRollback(),
+			}),
+		);
 	}
 
 	updateButtons() {
@@ -772,8 +899,12 @@ export class SessionChat extends HTMLElement {
 		this.sendButton.disabled = !this.textarea.value.trim() || busy;
 		this.stopButton.disabled = busy && !turn?.sessionId;
 		this.stopButton.title = turn?.sessionId ? "停止生成" : "会话建立后可停止";
-		const lockedModel = Boolean(state.sessionId && state.meta?.model);
-		this.modelSelect.disabled = busy || lockedModel || state.loading.models || this.modelSelect.options.length === 0;
+		// 会话内可随时切换模型：下一次发送生效并写回 session meta。
+		this.modelSelect.disabled = busy || state.loading.models || this.modelSelect.options.length === 0;
+		this.attachButton.disabled = busy || !modelSupportsVision(selectedModelForTurn());
+		this.attachButton.title = modelSupportsVision(selectedModelForTurn())
+			? "添加图片"
+			: "当前模型不支持图像输入";
 	}
 
 	onChunk(detail) {

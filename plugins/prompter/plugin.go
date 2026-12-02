@@ -26,6 +26,11 @@ type plugin struct {
 	skillScannedAt time.Time
 
 	mcp *mcpManager
+
+	// compactionFailures 记录 session → 最近一次压缩失败的 turnID；
+	// 同一 turn 内不再自动重试，避免每步都等一次超时。
+	compactionMu       sync.Mutex
+	compactionFailures map[string]string
 }
 
 func createPlugin() *plugin {
@@ -35,10 +40,11 @@ func createPlugin() *plugin {
 		os.Exit(1)
 	}
 	return &plugin{
-		sdk:        pluginsdk.NewPlugin("prompter"),
-		cfg:        cfg,
-		configPath: configPath,
-		contexts:   make(map[string]contextCacheEntry),
+		sdk:                pluginsdk.NewPlugin("prompter"),
+		cfg:                cfg,
+		configPath:         configPath,
+		contexts:           make(map[string]contextCacheEntry),
+		compactionFailures: make(map[string]string),
 	}
 }
 

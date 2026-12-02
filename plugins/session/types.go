@@ -122,10 +122,38 @@ type updateReq struct {
 	SessionId string  `json:"session_id"`
 	Title     *string `json:"title,omitempty"`
 	Pinned    *bool   `json:"pinned,omitempty"`
+	// Model 修改会话使用的模型；下一次 turn 生效，与会话 meta 同步。
+	Model *string `json:"model,omitempty"`
 }
 
 type updateResp struct {
 	Meta
+}
+
+type truncateReq struct {
+	SessionId string `json:"session_id"`
+	// AfterSeq 是回退边界的 user message seq；保留 ≤ AfterSeq 的全部 facts。
+	AfterSeq int `json:"after_seq"`
+}
+
+type truncateResp struct {
+	SessionId string `json:"session_id"`
+	Truncated bool   `json:"truncated"`
+	Boundary  int    `json:"boundary"`
+	NextSeq   int    `json:"next_seq"`
+}
+
+type forkReq struct {
+	SessionId string `json:"session_id"`
+	// AfterSeq 是分支点的 user message seq；复制 ≤ AfterSeq 的 facts 到子会话。
+	// 为 0 时取最后一条 user message；没有 user message 时报错。
+	AfterSeq int    `json:"after_seq,omitempty"`
+	Title    string `json:"title,omitempty"`
+}
+
+type forkResp struct {
+	Meta
+	CopiedFacts int `json:"copied_facts"`
 }
 
 type deleteReq struct {

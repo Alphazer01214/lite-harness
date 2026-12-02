@@ -32,10 +32,12 @@ type ExecutionContext struct {
 
 // PluginInstanceSnapshot is the runtime view of one plugin process instance.
 // RegistrationSnapshot is one reported (capability, method) route.
+// Kind is provide or consume (protocol §5.1).
 // Name and Description come from the plugin's WithInfo and are display-only.
 type RegistrationSnapshot struct {
 	Capability  string `json:"capability"`
 	Method      string `json:"method"`
+	Kind        string `json:"kind,omitempty"`
 	Name        string `json:"name,omitempty"`
 	Description string `json:"description,omitempty"`
 }
@@ -605,12 +607,6 @@ func ErrorCode(err error, fallback string) string {
 		return CodePluginNotReady
 	case errors.Is(err, ErrConsumePriority):
 		return CodeConsumePriorityConflict
-	case errors.Is(err, ErrFlowProceeded):
-		return CodeFlowAlreadyProceeded
-	case errors.Is(err, ErrPipelineLoop):
-		return CodePipelineLoop
-	case errors.Is(err, ErrPipelineHops):
-		return CodePipelineHopsExceeded
 	case errors.Is(err, context.DeadlineExceeded):
 		return CodeCallDeadlineExceeded
 	case errors.Is(err, context.Canceled):

@@ -63,10 +63,26 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 		p.finishTurn(sessionID, turnID, status, err, time.Since(startedAt))
 	}()
 
+	// 就地回退：丢弃边界 user message 之后的事实，再以本次输入继续。
+	if in.RollbackSeq > 0 {
+		payload, err := json.Marshal(sessionTruncateReq{SessionId: sessionID, AfterSeq: in.RollbackSeq})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.sdk.Call(turnCtx, "session", "truncate", payload); err != nil {
+			return nil, err
+		}
+	}
+
+	attachments, err := normalizeImageFiles(in.Files)
+	if err != nil {
+		return nil, err
+	}
 	userSeqs, err := p.appendFacts(turnCtx, sessionID, []sessionFact{{
 		Type:        factTypeMessage,
 		Role:        pluginsdk.RoleUser,
 		TextContent: input,
+		Files:       attachments,
 	}})
 	if err != nil {
 		return nil, err
@@ -144,9 +160,9 @@ func (p *plugin) ensureSession(ctx context.Context, in *fromWebUI, input string)
 			if err := json.Unmarshal(raw, &info); err != nil {
 				return "", "", err
 			}
-			model := strings.TrimSpace(info.Model)
-			if model == "" {
-				model = strings.TrimSpace(in.Model)
+			model, err := p.syncSessionModel(ctx, info.SessionId, info.Model, in.Model)
+			if err != nil {
+				return "", "", err
 			}
 			return info.SessionId, model, nil
 		}
@@ -173,6 +189,27 @@ func (p *plugin) ensureSession(ctx context.Context, in *fromWebUI, input string)
 		return "", "", err
 	}
 	return meta.SessionId, meta.Model, nil
+}
+
+// syncSessionModel 实现会话内切换模型：请求里带了不同模型时写回 session meta，
+// 之后的 turn、prompter 装配与 compact 都跟随新模型。
+func (p *plugin) syncSessionModel(ctx context.Context, sessionID, metaModel, requestModel string) (string, error) {
+	requested := strings.TrimSpace(requestModel)
+	meta := strings.TrimSpace(metaModel)
+	if requested == "" || requested == meta {
+		if meta != "" {
+			return meta, nil
+		}
+		return requested, nil
+	}
+	payload, err := json.Marshal(sessionUpdateReq{SessionId: sessionID, Model: &requested})
+	if err != nil {
+		return "", err
+	}
+	if _, err := p.sdk.Call(ctx, "session", "update", payload); err != nil {
+		return "", err
+	}
+	return requested, nil
 }
 
 func (p *plugin) appendFacts(ctx context.Context, sessionID string, facts []sessionFact) ([]int, error) {
@@ -596,6 +633,34 @@ func isCancelled(err error) bool {
 		return true
 	}
 	return pluginsdk.Code(err) == pluginsdk.CodeCallCancelled
+}
+
+// maxImageBytes 限制单张附件体积；base64 会同时进入会话 JSONL 与 LLM 请求体。
+const maxImageBytes = 5 << 20
+
+// normalizeImageFiles 校验附件：仅图片、必须有 data 或 url、单张不超上限。
+func normalizeImageFiles(files []pluginsdk.File) ([]pluginsdk.File, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	out := make([]pluginsdk.File, 0, len(files))
+	for _, f := range files {
+		mime := strings.ToLower(strings.TrimSpace(f.Mime))
+		if !strings.HasPrefix(mime, "image/") {
+			return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments,
+				fmt.Sprintf("attachment %q is not an image (mime %q)", f.Name, f.Mime))
+		}
+		if len(f.Data) == 0 && strings.TrimSpace(f.URL) == "" {
+			return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments,
+				fmt.Sprintf("attachment %q carries neither data nor url", f.Name))
+		}
+		if len(f.Data) > maxImageBytes {
+			return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments,
+				fmt.Sprintf("attachment %q exceeds %d bytes", f.Name, maxImageBytes))
+		}
+		out = append(out, f)
+	}
+	return out, nil
 }
 
 func titleFromInput(input string) string {

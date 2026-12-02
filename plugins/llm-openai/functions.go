@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,9 +20,10 @@ import (
 )
 
 const (
-	codeLLMUpstreamError = "llm_upstream_error"
-	codeLLMTimeout       = "llm_timeout"
-	codeLLMOutputLimit   = "llm_output_limit_exceeded"
+	codeLLMUpstreamError     = "llm_upstream_error"
+	codeLLMTimeout           = "llm_timeout"
+	codeLLMOutputLimit       = "llm_output_limit_exceeded"
+	codeLLMVisionUnsupported = "llm_vision_unsupported"
 )
 
 var errResponseTooLarge = errors.New("llm response exceeds max_response_bytes")
@@ -63,9 +65,13 @@ func (p *plugin) stream(ctx context.Context, req *pluginsdk.Request, in *streamR
 		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "messages is required")
 	}
 	cfg := p.snapshotConfig()
-	model, err := cfg.model(in.Model)
+	model, provider, err := cfg.model(in.Model)
 	if err != nil {
 		return nil, err
+	}
+	if !model.Capabilities.Vision && messagesHaveFiles(in.Messages) {
+		return nil, pluginsdk.ErrCode(codeLLMVisionUnsupported,
+			fmt.Sprintf("model %s does not support image input", model.ID))
 	}
 
 	body, err := json.Marshal(buildChatRequest(model.ID, in.Messages, in.Tools, model.MaxTokens))
@@ -73,13 +79,21 @@ func (p *plugin) stream(ctx context.Context, req *pluginsdk.Request, in *streamR
 		return nil, err
 	}
 
+	requestTimeout := cfg.requestTimeout()
+	if in.RequestTimeoutMS > 0 {
+		requestTimeout = time.Duration(in.RequestTimeoutMS) * time.Millisecond
+	}
+	idleTimeout := cfg.streamIdleTimeout()
+	if in.StreamIdleTimeoutMS > 0 {
+		idleTimeout = time.Duration(in.StreamIdleTimeoutMS) * time.Millisecond
+	}
+
 	streamCtx, streamCancel := context.WithCancel(ctx)
 	defer streamCancel()
-	totalCtx, totalCancel := context.WithTimeout(streamCtx, cfg.requestTimeout())
+	totalCtx, totalCancel := context.WithTimeout(streamCtx, requestTimeout)
 	defer totalCancel()
 
 	var idleExpired atomic.Bool
-	idleTimeout := cfg.streamIdleTimeout()
 	idleTimer := time.AfterFunc(idleTimeout, func() {
 		idleExpired.Store(true)
 		streamCancel()
@@ -87,15 +101,15 @@ func (p *plugin) stream(ctx context.Context, req *pluginsdk.Request, in *streamR
 	defer idleTimer.Stop()
 	touch := func() { idleTimer.Reset(idleTimeout) }
 
-	url := strings.TrimRight(model.BaseURL, "/") + "/chat/completions"
+	url := strings.TrimRight(provider.BaseURL, "/") + "/chat/completions"
 	httpReq, err := http.NewRequestWithContext(totalCtx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "text/event-stream")
-	if model.APIKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+model.APIKey)
+	if provider.APIKey != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+provider.APIKey)
 	}
 
 	resp, err := p.client.Do(httpReq)
@@ -317,7 +331,7 @@ func wireMessages(in []pluginsdk.ChatMessage) []wireMessage {
 	for _, m := range in {
 		message := wireMessage{
 			Role:       m.Role,
-			Content:    m.Text,
+			Content:    wireContent(m),
 			ToolCallID: m.ToolCallID,
 		}
 		for _, call := range m.ToolCalls {
@@ -341,6 +355,44 @@ func wireMessages(in []pluginsdk.ChatMessage) []wireMessage {
 		out = append(out, message)
 	}
 	return out
+}
+
+// wireContent 纯文本消息保持 string content；带附件时展开为
+// text + image_url 的多模态 parts（vision 校验已在 stream 入口完成）。
+func wireContent(m pluginsdk.ChatMessage) any {
+	if len(m.Files) == 0 {
+		return m.Text
+	}
+	parts := make([]contentPart, 0, len(m.Files)+1)
+	if strings.TrimSpace(m.Text) != "" {
+		parts = append(parts, contentPart{Type: "text", Text: m.Text})
+	}
+	for _, f := range m.Files {
+		parts = append(parts, imageContentPart(f))
+	}
+	return parts
+}
+
+// imageContentPart 优先 data URL（base64 内联）；已有 http(s) URL 时直接透传。
+func imageContentPart(f pluginsdk.File) contentPart {
+	url := strings.TrimSpace(f.URL)
+	if len(f.Data) > 0 {
+		mime := strings.ToLower(strings.TrimSpace(f.Mime))
+		if mime == "" {
+			mime = "image/png"
+		}
+		url = "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(f.Data)
+	}
+	return contentPart{Type: "image_url", ImageURL: &imageURL{URL: url}}
+}
+
+func messagesHaveFiles(messages []pluginsdk.ChatMessage) bool {
+	for _, m := range messages {
+		if len(m.Files) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func toolArgumentsText(raw json.RawMessage) string {

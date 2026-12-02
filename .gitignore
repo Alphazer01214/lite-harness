@@ -23,3 +23,6 @@ plugins/session/sessions/workspaces.json
 .tmp-e2e/
 #.legacy/
 release/
+
+# Presentation deliverables (slides, script, screenshots)
+presentation/

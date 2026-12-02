@@ -31,6 +31,11 @@ type fromWebUI struct {
 	SessionId string `json:"session_id"`
 	UserInput string `json:"user_input"`
 	Model     string `json:"model,omitempty"`
+	// Files 是随本次输入发送的图片附件；会话存储与 LLM 投递链路已支持，
+	// agent 只做入口校验（仅图片、大小上限）。
+	Files []pluginsdk.File `json:"files,omitempty"`
+	// RollbackSeq 非零时先把该 user message 之后的事实就地回退，再记录本次输入。
+	RollbackSeq int `json:"rollback_seq,omitempty"`
 
 	Action string `json:"action"`
 }
@@ -84,6 +89,16 @@ type sessionAppendReq struct {
 
 type sessionAppendResp struct {
 	Seqs []int `json:"seqs"`
+}
+
+type sessionUpdateReq struct {
+	SessionId string  `json:"session_id"`
+	Model     *string `json:"model,omitempty"`
+}
+
+type sessionTruncateReq struct {
+	SessionId string `json:"session_id"`
+	AfterSeq  int    `json:"after_seq"`
 }
 
 type llmStreamReq struct {

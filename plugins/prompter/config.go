@@ -167,6 +167,12 @@ func (c *config) normalize() error {
 	if c.CompactMaxChars == 0 {
 		c.CompactMaxChars = defaultCompactMaxChars
 	}
+	if c.CompactRequestTimeoutMS < 0 {
+		return fmt.Errorf("prompt_config_invalid: compact_request_timeout_ms must be non-negative")
+	}
+	if c.CompactIdleTimeoutMS < 0 {
+		return fmt.Errorf("prompt_config_invalid: compact_idle_timeout_ms must be non-negative")
+	}
 
 	if err := normalizeSkills(c.Skills); err != nil {
 		return err

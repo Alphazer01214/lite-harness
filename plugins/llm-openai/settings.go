@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,22 +12,30 @@ import (
 
 const llmConfigPath = "config.json"
 
+// settings 值形状与 config.json 同构；api_key 明文往返（本地单用户工具，用户已确认）。
+type providerSettings struct {
+	ID      string `json:"id"`
+	Label   string `json:"label,omitempty"`
+	BaseURL string `json:"base_url"`
+	APIKey  string `json:"api_key,omitempty"`
+}
+
 type modelSettings struct {
-	ID            string          `json:"id"`
-	Label         string          `json:"label,omitempty"`
-	ContextWindow int             `json:"context_window,omitempty"`
-	BaseURL       string          `json:"base_url"`
-	APIKey        json.RawMessage `json:"api_key,omitempty"`
-	MaxTokens     int             `json:"max_tokens,omitempty"`
-	Vision        bool            `json:"vision"`
+	ID            string `json:"id"`
+	ProviderID    string `json:"provider_id"`
+	Label         string `json:"label,omitempty"`
+	ContextWindow int    `json:"context_window,omitempty"`
+	MaxTokens     int    `json:"max_tokens,omitempty"`
+	Vision        bool   `json:"vision"`
 }
 
 type llmSettingsValues struct {
-	Models              []modelSettings `json:"models"`
-	DefaultModel        string          `json:"default_model"`
-	RequestTimeoutMS    int             `json:"request_timeout_ms,omitempty"`
-	StreamIdleTimeoutMS int             `json:"stream_idle_timeout_ms,omitempty"`
-	MaxResponseBytes    int             `json:"max_response_bytes,omitempty"`
+	Providers           []providerSettings `json:"providers"`
+	Models              []modelSettings    `json:"models"`
+	DefaultModel        string             `json:"default_model"`
+	RequestTimeoutMS    int                `json:"request_timeout_ms,omitempty"`
+	StreamIdleTimeoutMS int                `json:"stream_idle_timeout_ms,omitempty"`
+	MaxResponseBytes    int                `json:"max_response_bytes,omitempty"`
 }
 
 type llmSettingsSaveReq struct {
@@ -93,39 +100,6 @@ func (p *plugin) snapshotConfig() config {
 	return p.cfg
 }
 
-func settingsModelFromConfig(model ModelConfig) map[string]any {
-	return map[string]any{
-		"id":             model.ID,
-		"label":          model.Label,
-		"context_window": model.ContextWindow,
-		"base_url":       model.BaseURL,
-		"api_key":        map[string]any{"configured": model.APIKey != ""},
-		"max_tokens":     model.MaxTokens,
-		"vision":         model.Capabilities.Vision,
-	}
-}
-
-func parseSecretUpdate(raw json.RawMessage) (string, bool, error) {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed == "null" {
-		return "", false, nil
-	}
-	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
-		if text == "" {
-			return "", false, nil
-		}
-		return text, true, nil
-	}
-	var state struct {
-		Configured bool `json:"configured"`
-	}
-	if err := json.Unmarshal(raw, &state); err != nil {
-		return "", false, fmt.Errorf("api_key must be a string or configured state")
-	}
-	return "", false, nil
-}
-
 func positiveOrDefault(value, fallback int) int {
 	if value <= 0 {
 		return fallback
@@ -133,21 +107,71 @@ func positiveOrDefault(value, fallback int) int {
 	return value
 }
 
+func settingsValuesFromConfig(cfg config) llmSettingsValues {
+	providers := make([]providerSettings, 0, len(cfg.Providers))
+	for _, provider := range cfg.Providers {
+		providers = append(providers, providerSettings{
+			ID:      provider.ID,
+			Label:   provider.Label,
+			BaseURL: provider.BaseURL,
+			APIKey:  provider.APIKey,
+		})
+	}
+	models := make([]modelSettings, 0, len(cfg.Models))
+	for _, model := range cfg.Models {
+		models = append(models, modelSettings{
+			ID:            model.ID,
+			ProviderID:    model.ProviderID,
+			Label:         model.Label,
+			ContextWindow: model.ContextWindow,
+			MaxTokens:     model.MaxTokens,
+			Vision:        model.Capabilities.Vision,
+		})
+	}
+	return llmSettingsValues{
+		Providers:           providers,
+		Models:              models,
+		DefaultModel:        cfg.DefaultModel,
+		RequestTimeoutMS:    positiveOrDefault(cfg.RequestTimeoutMS, defaultRequestTimeoutMS),
+		StreamIdleTimeoutMS: positiveOrDefault(cfg.StreamIdleTimeoutMS, defaultStreamIdleTimeout),
+		MaxResponseBytes:    positiveOrDefault(cfg.MaxResponseBytes, defaultMaxResponseBytes),
+	}
+}
+
+func configFromSettingsValues(values llmSettingsValues) config {
+	providers := make([]ProviderConfig, 0, len(values.Providers))
+	for _, item := range values.Providers {
+		providers = append(providers, ProviderConfig{
+			ID:      strings.TrimSpace(item.ID),
+			Label:   strings.TrimSpace(item.Label),
+			BaseURL: strings.TrimSpace(item.BaseURL),
+			APIKey:  strings.TrimSpace(item.APIKey),
+		})
+	}
+	models := make([]ModelConfig, 0, len(values.Models))
+	for _, item := range values.Models {
+		models = append(models, ModelConfig{
+			ID:            strings.TrimSpace(item.ID),
+			ProviderID:    strings.TrimSpace(item.ProviderID),
+			Label:         strings.TrimSpace(item.Label),
+			ContextWindow: item.ContextWindow,
+			MaxTokens:     item.MaxTokens,
+			Capabilities:  ModelCapabilities{Vision: item.Vision},
+		})
+	}
+	return config{
+		Providers:           providers,
+		Models:              models,
+		DefaultModel:        strings.TrimSpace(values.DefaultModel),
+		RequestTimeoutMS:    values.RequestTimeoutMS,
+		StreamIdleTimeoutMS: values.StreamIdleTimeoutMS,
+		MaxResponseBytes:    values.MaxResponseBytes,
+	}
+}
+
 func (p *plugin) handleSettingsGet(_ context.Context, _ *pluginsdk.Request) (json.RawMessage, error) {
 	cfg := p.snapshotConfig()
-	models := make([]map[string]any, 0, len(cfg.Models))
-	for _, model := range cfg.Models {
-		models = append(models, settingsModelFromConfig(model))
-	}
-	return json.Marshal(map[string]any{
-		"values": map[string]any{
-			"models":                 models,
-			"default_model":          cfg.DefaultModel,
-			"request_timeout_ms":     positiveOrDefault(cfg.RequestTimeoutMS, defaultRequestTimeoutMS),
-			"stream_idle_timeout_ms": positiveOrDefault(cfg.StreamIdleTimeoutMS, defaultStreamIdleTimeout),
-			"max_response_bytes":     positiveOrDefault(cfg.MaxResponseBytes, defaultMaxResponseBytes),
-		},
-	})
+	return json.Marshal(map[string]any{"values": settingsValuesFromConfig(cfg)})
 }
 
 func (p *plugin) handleSettingsSave(_ context.Context, req *pluginsdk.Request) (json.RawMessage, error) {
@@ -155,48 +179,17 @@ func (p *plugin) handleSettingsSave(_ context.Context, req *pluginsdk.Request) (
 	if err := pluginsdk.Decode(req, &input); err != nil {
 		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadPayload, err.Error())
 	}
-
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	existing := make(map[string]ModelConfig, len(p.cfg.Models))
-	for _, model := range p.cfg.Models {
-		existing[model.ID] = model
-	}
-
-	cfg := config{
-		DefaultModel:        strings.TrimSpace(input.Values.DefaultModel),
-		RequestTimeoutMS:    input.Values.RequestTimeoutMS,
-		StreamIdleTimeoutMS: input.Values.StreamIdleTimeoutMS,
-		MaxResponseBytes:    input.Values.MaxResponseBytes,
-	}
-	cfg.Models = make([]ModelConfig, 0, len(input.Values.Models))
-	for _, item := range input.Values.Models {
-		model := ModelConfig{
-			ID:            strings.TrimSpace(item.ID),
-			Label:         strings.TrimSpace(item.Label),
-			ContextWindow: item.ContextWindow,
-			BaseURL:       strings.TrimSpace(item.BaseURL),
-			MaxTokens:     item.MaxTokens,
-			Capabilities:  ModelCapabilities{Vision: item.Vision},
-		}
-		update, present, err := parseSecretUpdate(item.APIKey)
-		if err != nil {
-			return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "model "+model.ID+": "+err.Error())
-		}
-		if present {
-			model.APIKey = update
-		} else if old, ok := existing[model.ID]; ok {
-			model.APIKey = old.APIKey
-		}
-		cfg.Models = append(cfg.Models, model)
-	}
+	cfg := configFromSettingsValues(input.Values)
 	if err := cfg.validate(); err != nil {
 		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, err.Error())
 	}
 	if err := saveConfig(llmConfigPath, cfg); err != nil {
 		return nil, pluginsdk.ErrCode(pluginsdk.CodeHandlerError, err.Error())
 	}
+
+	p.mu.Lock()
 	p.cfg = cfg
+	p.mu.Unlock()
 	return json.Marshal(settingsSaveResp{Saved: true})
 }
 

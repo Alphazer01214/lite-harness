@@ -15,6 +15,8 @@ type settingsValues struct {
 	SkillsWorkspaceDir string `json:"skills_workspace_dir"`
 	MCPEnabled         bool   `json:"mcp_enabled"`
 	MCPTimeoutMS       int    `json:"mcp_timeout_ms"`
+	CompactRequestTimeoutMS int `json:"compact_request_timeout_ms"`
+	CompactIdleTimeoutMS    int `json:"compact_idle_timeout_ms"`
 }
 
 type settingsGetResp struct {
@@ -32,10 +34,12 @@ type settingsSaveResp struct {
 func (p *plugin) handleSettingsGet(_ context.Context, _ *pluginsdk.Request) (json.RawMessage, error) {
 	cfg := p.currentConfig()
 	return json.Marshal(settingsGetResp{Values: settingsValues{
-		SkillsGlobalDir:    cfg.SkillsGlobalDir,
-		SkillsWorkspaceDir: cfg.SkillsWorkspaceDir,
-		MCPEnabled:         mcpGloballyEnabled(cfg),
-		MCPTimeoutMS:       cfg.MCPTimeoutMS,
+		SkillsGlobalDir:         cfg.SkillsGlobalDir,
+		SkillsWorkspaceDir:      cfg.SkillsWorkspaceDir,
+		MCPEnabled:              mcpGloballyEnabled(cfg),
+		MCPTimeoutMS:            cfg.MCPTimeoutMS,
+		CompactRequestTimeoutMS: cfg.compactRequestTimeoutMS(),
+		CompactIdleTimeoutMS:    cfg.compactIdleTimeoutMS(),
 	}})
 }
 
@@ -51,6 +55,8 @@ func (p *plugin) handleSettingsSave(_ context.Context, req *pluginsdk.Request) (
 	enabled := input.Values.MCPEnabled
 	cfg.MCPEnabled = &enabled
 	cfg.MCPTimeoutMS = input.Values.MCPTimeoutMS
+	cfg.CompactRequestTimeoutMS = input.Values.CompactRequestTimeoutMS
+	cfg.CompactIdleTimeoutMS = input.Values.CompactIdleTimeoutMS
 
 	if cfg.SkillsGlobalDir != "" && !filepath.IsAbs(cfg.SkillsGlobalDir) {
 		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "skills_global_dir must be an absolute path")

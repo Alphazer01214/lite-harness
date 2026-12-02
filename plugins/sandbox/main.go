@@ -18,10 +18,9 @@ func main() {
 	p := newPlugin(sdk, cfg, configFile)
 	p.ui = sdk.WebUI()
 
-	// The consumer set comes from the plugin's own manifest so the handlers
-	// registered here always match the Host discovery used by the pipeline.
-	for _, seam := range loadManifestSeams("plugin.json") {
-		sdk.Register(seam.Capability, seam.Method, p.handleSeam)
+	// Consumers intercept the seam list below; each one Proceeds to the next hop.
+	for _, seam := range defaultSeams {
+		sdk.Consume(seam.Capability, seam.Method, p.handleSeam)
 	}
 
 	sdk.Register("sandbox", "check", p.handleCheck)

@@ -400,3 +400,52 @@ func TestDeterministicSummaryKeepsPriorCheckpointBody(t *testing.T) {
 		t.Fatalf("prior checkpoint body missing: %q", summary)
 	}
 }
+
+func TestCompactTimeoutDefaultsAndOverrides(t *testing.T) {
+	empty := config{}
+	if got := empty.compactRequestTimeoutMS(); got != defaultCompactRequestTimeoutMS {
+		t.Fatalf("default request timeout = %d, want %d", got, defaultCompactRequestTimeoutMS)
+	}
+	if got := empty.compactIdleTimeoutMS(); got != defaultCompactIdleTimeoutMS {
+		t.Fatalf("default idle timeout = %d, want %d", got, defaultCompactIdleTimeoutMS)
+	}
+	custom := config{CompactRequestTimeoutMS: 60000, CompactIdleTimeoutMS: 10000}
+	if got := custom.compactRequestTimeoutMS(); got != 60000 {
+		t.Fatalf("custom request timeout = %d, want 60000", got)
+	}
+	if got := custom.compactIdleTimeoutMS(); got != 10000 {
+		t.Fatalf("custom idle timeout = %d, want 10000", got)
+	}
+	// 负值在 normalize 被拒，这里只确认 0 走默认。
+	zero := config{CompactRequestTimeoutMS: 0, CompactIdleTimeoutMS: 0}
+	if got := zero.compactRequestTimeoutMS(); got != defaultCompactRequestTimeoutMS {
+		t.Fatalf("zero request timeout = %d, want default", got)
+	}
+}
+
+func TestCompactionFailureRegistrySkipsSameTurnOnly(t *testing.T) {
+	p := &plugin{compactionFailures: make(map[string]string)}
+	if p.compactionFailedThisTurn("s-1", "t-1") {
+		t.Fatal("no failure recorded yet")
+	}
+	p.compactionFailures["s-1"] = "t-1"
+	if !p.compactionFailedThisTurn("s-1", "t-1") {
+		t.Fatal("same turn must be flagged")
+	}
+	if p.compactionFailedThisTurn("s-1", "t-2") {
+		t.Fatal("next turn must not be flagged")
+	}
+	if p.compactionFailedThisTurn("s-other", "t-1") {
+		t.Fatal("other session must not be flagged")
+	}
+	p.clearCompactionFailure("s-1", "t-1")
+	if p.compactionFailedThisTurn("s-1", "t-1") {
+		t.Fatal("failure should be cleared")
+	}
+	// 新 turn 的失败覆盖旧登记；clear 只影响匹配的 turn。
+	p.compactionFailures["s-1"] = "t-1"
+	p.clearCompactionFailure("s-1", "t-9")
+	if !p.compactionFailedThisTurn("s-1", "t-1") {
+		t.Fatal("clear with mismatched turn must keep the record")
+	}
+}

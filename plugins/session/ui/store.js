@@ -24,6 +24,11 @@ export const state = {
 	models: [],
 	defaultModel: "",
 	selectedModel: "",
+	// modelTouched 标记用户在会话内主动切换过模型：loadMeta 不再覆盖选择，
+	// 选中的模型随下一次 sendTurn 下发并由 agent 写回 session meta。
+	modelTouched: false,
+	// pendingRollbackSeq 非零时，下一次发送先就地回退到该 user message。
+	pendingRollbackSeq: 0,
 	turns: new Map(),
 	loading: { sessions: false, messages: false, facts: false, models: false },
 	error: "",
@@ -94,6 +99,7 @@ const ERROR_MESSAGES = {
 	llm_upstream_error: "模型服务请求失败，请检查模型端点或网络",
 	llm_timeout: "模型响应超时，请重试或换用更快的模型",
 	llm_output_limit_exceeded: "模型输出超过上限，请缩小任务后重试",
+	llm_vision_unsupported: "当前模型不支持图像输入，请切换 vision 模型或移除图片",
 	call_deadline_exceeded: "操作超时，请重试",
 	turn_busy: "该会话已有一轮正在运行",
 	max_steps_exceeded: "达到最大步数限制，请缩小任务后重试",
@@ -222,6 +228,8 @@ function resetCurrent() {
 	state.facts = [];
 	state.factsTotal = 0;
 	state.selectedModel = state.defaultModel;
+	state.modelTouched = false;
+	state.pendingRollbackSeq = 0;
 	state.error = "";
 }
 
@@ -427,6 +435,8 @@ export async function selectSession(id) {
 	state.sessionId = sessionId;
 	state.meta = findSession(sessionId);
 	state.selectedModel = state.meta?.model || state.defaultModel;
+	state.modelTouched = false;
+	state.pendingRollbackSeq = 0;
 	state.messages = [];
 	state.messageCount = 0;
 	state.facts = [];
@@ -711,7 +721,10 @@ async function loadMeta(id, seq) {
 		if (info?.message_count !== undefined) {
 			state.messageCount = Number(info.message_count) || 0;
 		}
-		state.selectedModel = info.model || state.selectedModel || state.defaultModel;
+		// 用户已主动切换模型时不覆盖；meta 会在下一次发送后由 agent 同步。
+		if (!state.modelTouched) {
+			state.selectedModel = info.model || state.selectedModel || state.defaultModel;
+		}
 		emit("state");
 	} catch (error) {
 		if (seq === selectionSeq) reportError("会话信息", error);
@@ -858,7 +871,88 @@ export function setSelectedModel(model) {
 	const id = String(model || "");
 	if (!id || id === state.selectedModel) return;
 	state.selectedModel = id;
+	state.modelTouched = true;
 	emit("state");
+}
+
+// selectedModelForTurn 是发送时真正下发的模型：用户选择优先，
+// 其次会话 meta，最后默认模型。会话内切换由 agent 写回 meta。
+export function selectedModelForTurn() {
+	return String(state.selectedModel
+		|| state.meta?.model
+		|| state.defaultModel
+		|| "");
+}
+
+export function modelSupportsVision(modelId) {
+	const id = String(modelId || selectedModelForTurn());
+	const model = state.models.find((item) => String(item?.id || "") === id);
+	return Boolean(model?.capabilities?.vision);
+}
+
+// maxImageBytes 与 agent 端 normalizeImageFiles 的上限一致（5MB）。
+const maxImageBytes = 5 * 1024 * 1024;
+
+// normalizeImageAttachments 校验并转换浏览器 File 为跨端 File 结构。
+// 仅接受图片；读取为 base64 data 供 session 存储与 LLM 投递。
+export async function normalizeImageAttachments(files) {
+	if (!Array.isArray(files) || files.length === 0) return [];
+	const out = [];
+	for (const file of files) {
+		if (file && typeof file === "object" && typeof file.data === "string") {
+			// 已是结构化附件（如恢复的草稿），只做基本校验。
+			if (String(file.mime || "").toLowerCase().startsWith("image/")) out.push(file);
+			continue;
+		}
+		const name = String(file?.name || "image");
+		const mime = String(file?.type || "");
+		if (!mime.toLowerCase().startsWith("image/")) {
+			throw new Error(`仅支持图片附件：${name}`);
+		}
+		if (file.size > maxImageBytes) {
+			throw new Error(`图片超过 5MB 上限：${name}`);
+		}
+		const data = await new Promise((resolve, reject) => {
+			const reader = new FileReader();
+			reader.onload = () => resolve(String(reader.result || "").split(",")[1] || "");
+			reader.onerror = () => reject(new Error(`读取图片失败：${name}`));
+			reader.readAsDataURL(file);
+		});
+		out.push({ name, mime, data });
+	}
+	return out;
+}
+
+export function beginRollback(seq) {
+	const value = Number(seq) || 0;
+	if (value <= 0) return;
+	state.pendingRollbackSeq = value;
+	emit("state");
+}
+
+export function cancelRollback() {
+	if (!state.pendingRollbackSeq) return;
+	state.pendingRollbackSeq = 0;
+	emit("state");
+}
+
+// forkFrom 从指定 user message 创建分支会话并切换过去；原会话保持不动。
+export async function forkFrom(seq) {
+	const sessionId = state.sessionId;
+	const value = Number(seq) || 0;
+	if (!sessionId || value <= 0) return;
+	clearError();
+	try {
+		const payload = await call("session", "fork", { session_id: sessionId, after_seq: value });
+		const newId = String(payload?.session_id || "");
+		if (!newId) throw new Error("分支创建失败");
+		await refreshSessions();
+		state.pendingRollbackSeq = 0;
+		await selectSession(newId);
+		notify(`已创建分支会话：${payload?.title || newId}`);
+	} catch (error) {
+		reportError("分支回退", error);
+	}
 }
 
 let newTurnSeq = 0;
@@ -1004,7 +1098,7 @@ async function pollRunningTurns() {
 	}
 }
 
-export async function sendTurn(text, model = "") {
+export async function sendTurn(text, model = "", files = [], rollbackSeq = 0) {
 	const input = String(text || "").trim();
 	if (!input || !canSend()) return false;
 	const workspace = state.meta?.workspace || state.workspace;
@@ -1018,7 +1112,11 @@ export async function sendTurn(text, model = "") {
 	if (previous) state.turns.delete(previous.key);
 
 	const sessionId = state.sessionId;
-	const selectedModel = String(state.meta?.model || model || state.selectedModel || state.defaultModel || "");
+	const selectedModel = String(model || selectedModelForTurn());
+	const attachments = Array.isArray(files) ? files : [];
+	const boundary = Number(rollbackSeq) || Number(state.pendingRollbackSeq) || 0;
+	// 回退标记随本次请求消费；失败时用户需重新点「重新开始」。
+	state.pendingRollbackSeq = 0;
 	const key = sessionId ? `s:${sessionId}` : `new:${++newTurnSeq}`;
 	const turn = {
 		key,
@@ -1045,7 +1143,14 @@ export async function sendTurn(text, model = "") {
 		const result = await bridge().call(
 			"loop",
 			"turn",
-			{ workspace, session_id: sessionId, user_input: input, model: selectedModel },
+			{
+				workspace,
+				session_id: sessionId,
+				user_input: input,
+				model: selectedModel,
+				...(attachments.length ? { files: attachments } : {}),
+				...(boundary > 0 ? { rollback_seq: boundary } : {}),
+			},
 			(event) => {
 				const payload = event?.payload || {};
 				if (event?.id && !turn.callId) turn.callId = String(event.id);
@@ -1089,6 +1194,8 @@ export async function sendTurn(text, model = "") {
 		if (finalReasoning) turn.assistantReasoning = finalReasoning;
 		turn.status = "done";
 		turn.userPersisted = true;
+		// 模型已由 agent 写回 session meta，解除本地选择的保护。
+		state.modelTouched = false;
 		emit("state");
 
 		await refreshSessions();

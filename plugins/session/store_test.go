@@ -389,3 +389,174 @@ func assertFirstLineKind(t *testing.T, path, want string) {
 		t.Fatalf("first line kind = %q, want %q", head.Kind, want)
 	}
 }
+
+func TestUpdateModelRevisesMeta(t *testing.T) {
+	dir := t.TempDir()
+	workspace := t.TempDir()
+	ctx := context.Background()
+	p := newPluginAtDir(dir)
+	defer p.close()
+
+	meta, err := p.create(ctx, &createReq{Title: "demo", Workspace: workspace, Model: "model-a"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	next := "model-b"
+	updated, err := p.update(ctx, &updateReq{SessionId: meta.SessionId, Model: &next})
+	if err != nil {
+		t.Fatalf("update model: %v", err)
+	}
+	if updated.Model != "model-b" {
+		t.Fatalf("updated model = %q, want model-b", updated.Model)
+	}
+	if _, err := p.update(ctx, &updateReq{SessionId: meta.SessionId, Model: strPtr("  ")}); pluginsdk.Code(err) != pluginsdk.CodeBadArguments {
+		t.Fatalf("empty model code = %q, want bad_arguments", pluginsdk.Code(err))
+	}
+
+	p.close()
+	reopened := newPluginAtDir(dir)
+	defer reopened.close()
+	info, err := reopened.info(ctx, &infoReq{SessionId: meta.SessionId})
+	if err != nil {
+		t.Fatalf("info after reopen: %v", err)
+	}
+	if info.Model != "model-b" {
+		t.Fatalf("model after reopen = %q, want model-b", info.Model)
+	}
+}
+
+func TestTruncateSessionRollsBackFacts(t *testing.T) {
+	ctx := context.Background()
+	p := newPluginAtDir(t.TempDir())
+	defer p.close()
+
+	meta, err := p.create(ctx, &createReq{Title: "demo", Workspace: t.TempDir(), Model: "model-a"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	page, err := p.appendFacts(ctx, &appendReq{
+		SessionId: meta.SessionId,
+		Facts: []factIn{
+			{Type: TypeMessage, Role: "user", TextContent: "第一条"},
+			{Type: TypeMessage, Role: "assistant", TextContent: "回复一"},
+			{Type: TypeMessage, Role: "user", TextContent: "第二条"},
+			{Type: TypeMessage, Role: "assistant", TextContent: "回复二"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("append: %v", err)
+	}
+	boundary := page.Seqs[2]
+
+	result, err := p.truncateSession(ctx, &truncateReq{SessionId: meta.SessionId, AfterSeq: boundary})
+	if err != nil {
+		t.Fatalf("truncate: %v", err)
+	}
+	if !result.Truncated || result.Boundary != boundary || result.NextSeq != boundary+1 {
+		t.Fatalf("truncate result = %+v", result)
+	}
+	info, err := p.info(ctx, &infoReq{SessionId: meta.SessionId})
+	if err != nil {
+		t.Fatalf("info: %v", err)
+	}
+	if info.FactCnt != 3 || info.MessageCnt != 3 || info.NextSeq != boundary+1 {
+		t.Fatalf("info after truncate = %d/%d/%d, want 3/3/%d", info.FactCnt, info.MessageCnt, info.NextSeq, boundary+1)
+	}
+	messages, err := p.messages(ctx, &infoReq{SessionId: meta.SessionId})
+	if err != nil {
+		t.Fatalf("messages: %v", err)
+	}
+	if len(messages.Messages) != 3 || messages.Messages[2].Text != "第二条" {
+		t.Fatalf("messages after truncate = %+v", messages.Messages)
+	}
+
+	// 非法边界：0 / 未知 / 非 user 消息。
+	if _, err := p.truncateSession(ctx, &truncateReq{SessionId: meta.SessionId, AfterSeq: 0}); pluginsdk.Code(err) != pluginsdk.CodeBadArguments {
+		t.Fatalf("boundary 0 code = %q", pluginsdk.Code(err))
+	}
+	if _, err := p.truncateSession(ctx, &truncateReq{SessionId: meta.SessionId, AfterSeq: 999}); pluginsdk.Code(err) != pluginsdk.CodeBadArguments {
+		t.Fatalf("unknown boundary code = %q", pluginsdk.Code(err))
+	}
+	if _, err := p.truncateSession(ctx, &truncateReq{SessionId: meta.SessionId, AfterSeq: page.Seqs[3]}); pluginsdk.Code(err) != pluginsdk.CodeBadArguments {
+		t.Fatalf("assistant boundary code = %q, want bad_arguments", pluginsdk.Code(err))
+	}
+
+	// 回退后继续追加，seq 接在边界之后。
+	appended, err := p.appendFacts(ctx, &appendReq{
+		SessionId: meta.SessionId,
+		Facts:     []factIn{{Type: TypeMessage, Role: "user", TextContent: "重来"}},
+	})
+	if err != nil {
+		t.Fatalf("append after truncate: %v", err)
+	}
+	if appended.Seqs[0] != boundary+1 {
+		t.Fatalf("seq after truncate = %d, want %d", appended.Seqs[0], boundary+1)
+	}
+}
+
+func TestForkSessionCreatesChildWithPrefix(t *testing.T) {
+	ctx := context.Background()
+	p := newPluginAtDir(t.TempDir())
+	defer p.close()
+
+	workspace := t.TempDir()
+	parent, err := p.create(ctx, &createReq{Title: "原会话", Workspace: workspace, Model: "model-a"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	page, err := p.appendFacts(ctx, &appendReq{
+		SessionId: parent.SessionId,
+		Facts: []factIn{
+			{Type: TypeMessage, Role: "user", TextContent: "第一条"},
+			{Type: TypeMessage, Role: "assistant", TextContent: "回复一"},
+			{Type: TypeMessage, Role: "user", TextContent: "第二条"},
+			{Type: TypeMessage, Role: "assistant", TextContent: "回复二"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("append: %v", err)
+	}
+
+	child, err := p.forkSession(ctx, &forkReq{SessionId: parent.SessionId, AfterSeq: page.Seqs[2]})
+	if err != nil {
+		t.Fatalf("fork: %v", err)
+	}
+	if child.ParentSessionId != parent.SessionId {
+		t.Fatalf("child parent = %q, want %q", child.ParentSessionId, parent.SessionId)
+	}
+	if child.Model != "model-a" || child.Workspace != parent.Workspace {
+		t.Fatalf("child meta = %+v", child.Meta)
+	}
+	if child.CopiedFacts != 3 {
+		t.Fatalf("copied facts = %d, want 3", child.CopiedFacts)
+	}
+	childMessages, err := p.messages(ctx, &infoReq{SessionId: child.SessionId})
+	if err != nil {
+		t.Fatalf("child messages: %v", err)
+	}
+	if len(childMessages.Messages) != 3 || childMessages.Messages[2].Text != "第二条" {
+		t.Fatalf("child messages = %+v", childMessages.Messages)
+	}
+
+	info, err := p.info(ctx, &infoReq{SessionId: parent.SessionId})
+	if err != nil {
+		t.Fatalf("parent info: %v", err)
+	}
+	if len(info.ChildrenSessionIds) != 1 || info.ChildrenSessionIds[0] != child.SessionId {
+		t.Fatalf("parent children = %v, want [%s]", info.ChildrenSessionIds, child.SessionId)
+	}
+
+	// 不带边界：默认取最后一条 user message（seq=3），复制到该消息为止。
+	lastUserFork, err := p.forkSession(ctx, &forkReq{SessionId: parent.SessionId})
+	if err != nil {
+		t.Fatalf("fork with default boundary: %v", err)
+	}
+	if lastUserFork.CopiedFacts != 3 {
+		t.Fatalf("default fork copied = %d, want 3", lastUserFork.CopiedFacts)
+	}
+	if _, err := p.forkSession(ctx, &forkReq{SessionId: parent.SessionId, AfterSeq: page.Seqs[3]}); pluginsdk.Code(err) != pluginsdk.CodeBadArguments {
+		t.Fatalf("assistant boundary fork code = %q, want bad_arguments", pluginsdk.Code(err))
+	}
+}
+
+func strPtr(v string) *string { return &v }

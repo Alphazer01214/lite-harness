@@ -1,11 +1,24 @@
 {
+  "providers": [
+    {
+      "id": "api.deepseek.com",
+      "label": "DeepSeek",
+      "base_url": "https://api.deepseek.com/v1",
+      "api_key": ""
+    },
+    {
+      "id": "api.openai.com",
+      "label": "OpenAI",
+      "base_url": "https://api.openai.com/v1",
+      "api_key": ""
+    }
+  ],
   "models": [
     {
       "id": "deepseek-chat",
+      "provider_id": "api.deepseek.com",
       "label": "DeepSeek Chat",
       "context_window": 65536,
-      "base_url": "https://api.deepseek.com/v1",
-      "api_key": "",
       "max_tokens": 0,
       "capabilities": {
         "vision": false
@@ -13,10 +26,9 @@
     },
     {
       "id": "gpt-4o",
+      "provider_id": "api.openai.com",
       "label": "GPT-4o",
       "context_window": 128000,
-      "base_url": "https://api.openai.com/v1",
-      "api_key": "",
       "max_tokens": 0,
       "capabilities": {
         "vision": true

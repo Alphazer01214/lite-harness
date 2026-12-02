@@ -21,7 +21,26 @@ const (
 	compactPurpose             = "compaction"
 	compactMethodModel         = "model"
 	compactMethodDeterministic = "deterministic"
+
+	// compact 辅助调用的独立超时预算：输入可达窗口的 ~80%，大 prompt 的
+	// 首字延迟经常超过主请求默认值，故默认放宽（总 30min / 空闲 5min）。
+	defaultCompactRequestTimeoutMS = 30 * 60 * 1000
+	defaultCompactIdleTimeoutMS    = 5 * 60 * 1000
 )
+
+func (c config) compactRequestTimeoutMS() int {
+	if c.CompactRequestTimeoutMS > 0 {
+		return c.CompactRequestTimeoutMS
+	}
+	return defaultCompactRequestTimeoutMS
+}
+
+func (c config) compactIdleTimeoutMS() int {
+	if c.CompactIdleTimeoutMS > 0 {
+		return c.CompactIdleTimeoutMS
+	}
+	return defaultCompactIdleTimeoutMS
+}
 
 const checkpointPreamble = "This session is being continued from a previous conversation that ran out of context. " +
 	"The summary below covers the earlier portion.\n" +
@@ -112,6 +131,7 @@ type compactRequest struct {
 	SessionID string
 	Model     string
 	ContextID string
+	TurnID    string
 	Facts     []sessionFact
 	Messages  []pluginsdk.ChatMessage
 	Tools     toolCatalog
@@ -383,11 +403,15 @@ func (p *plugin) requestCompactionSummary(
 	if tools == nil {
 		tools = []pluginsdk.Tool{}
 	}
+	cfg := p.currentConfig()
 	payload, err := json.Marshal(map[string]any{
 		"model":    model,
 		"messages": messages,
 		"tools":    tools,
 		"purpose":  compactPurpose,
+		// 独立超时预算：压缩输入大、首字慢，避免沿用主请求的 2min 空闲超时。
+		"request_timeout_ms":     cfg.compactRequestTimeoutMS(),
+		"stream_idle_timeout_ms": cfg.compactIdleTimeoutMS(),
 	})
 	if err != nil {
 		return pluginsdk.ChatMessage{}, err
@@ -504,7 +528,9 @@ func (p *plugin) compactContext(
 	if err != nil {
 		var validation *summaryValidationError
 		if !errors.As(err, &validation) {
-			logf("compaction summary skipped: %v", err)
+			// 调用层失败（超时/上游错误）：落一条失败 fact 并在同一 turn 内
+			// 跳过后续重试，避免每步都白等一次超时。
+			p.recordCompactionFailure(ctx, in, err)
 			return noop("summary call failed")
 		}
 		summary = deterministicCompactionSummary(in.Messages[prefix:plan.cut], compactMaxChars(cfg))
@@ -514,6 +540,9 @@ func (p *plugin) compactContext(
 			return noop("summary rejected")
 		}
 		logf("compaction fell back to deterministic summary: %v", validation)
+	}
+	if in.TurnID != "" {
+		p.clearCompactionFailure(in.SessionID, in.TurnID)
 	}
 
 	wrapped := checkpointText(summary)
@@ -561,4 +590,51 @@ func (p *plugin) compactContext(
 		TokensAfter:    tokensAfter,
 		OverBudget:     tokensAfter >= threshold,
 	}, facts, messages, nil
+}
+
+// recordCompactionFailure 落一条 context_compaction_failed fact 并登记
+// session→turn 失败映射；同一 turn 的后续 step 不再自动重试压缩。
+func (p *plugin) recordCompactionFailure(ctx context.Context, in compactRequest, cause error) {
+	logf("compaction failed for session %s: %v", in.SessionID, cause)
+	meta := compactionFailureMeta{
+		Source:    "prompter",
+		TurnID:    in.TurnID,
+		ErrorCode: pluginsdk.Code(cause),
+		Error:     cause.Error(),
+		CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	encoded, err := json.Marshal(meta)
+	if err != nil {
+		return
+	}
+	if _, err := p.appendFacts(ctx, in.SessionID, []factIn{{
+		Type: factTypeCompactionFailed,
+		Role: "host",
+		Meta: encoded,
+	}}); err != nil {
+		logf("compaction failure fact skipped: %v", err)
+	}
+	if in.TurnID != "" {
+		p.compactionMu.Lock()
+		p.compactionFailures[in.SessionID] = in.TurnID
+		p.compactionMu.Unlock()
+	}
+}
+
+func (p *plugin) clearCompactionFailure(sessionID, turnID string) {
+	p.compactionMu.Lock()
+	defer p.compactionMu.Unlock()
+	if p.compactionFailures[sessionID] == turnID {
+		delete(p.compactionFailures, sessionID)
+	}
+}
+
+// compactionFailedThisTurn 报告该会话是否已在本 turn 内失败过压缩。
+func (p *plugin) compactionFailedThisTurn(sessionID, turnID string) bool {
+	if turnID == "" {
+		return false
+	}
+	p.compactionMu.Lock()
+	defer p.compactionMu.Unlock()
+	return p.compactionFailures[sessionID] == turnID
 }

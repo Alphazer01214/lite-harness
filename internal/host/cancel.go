@@ -59,7 +59,7 @@ func (h *Host) cancelPending(frameID, reason string) error {
 	if wt.cancelReason == "" {
 		wt.cancelReason = reason
 		wt.cancelTimer = time.AfterFunc(h.cancelGraceDuration(), func() {
-			h.cancelTimeout(key, wt.targetGeneration, reason)
+			h.cancelTimeout(key, wt, reason)
 		})
 	}
 	target := wt.target
@@ -112,10 +112,12 @@ func (h *Host) handleCancel(from string, frame *Frame) {
 	_ = h.cancelPending(key, reason)
 }
 
-func (h *Host) cancelTimeout(key string, generation int, reason string) {
+// cancelTimeout terminates a cancelled wait after the grace period. The pending
+// key stays stable while the request advances, so pointer identity decides
+// whether this wait still owns the entry.
+func (h *Host) cancelTimeout(key string, wt *wait, reason string) {
 	h.mu.Lock()
-	wt := h.pending[key]
-	if wt == nil || wt.targetGeneration != generation || wt.cancelReason != reason {
+	if h.pending[key] != wt || wt.cancelReason != reason {
 		h.mu.Unlock()
 		return
 	}

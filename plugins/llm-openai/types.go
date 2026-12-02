@@ -10,6 +10,10 @@ type streamReq struct {
 	Model    string                  `json:"model,omitempty"`
 	Messages []pluginsdk.ChatMessage `json:"messages,omitempty"`
 	Tools    []pluginsdk.Tool        `json:"tools,omitempty"`
+	// Per-request 超时覆盖（毫秒）。prompter 的 compact 辅助调用用它携带独立于
+	// 主请求的预算；>0 时生效，否则回落到 config.json 的全局值。
+	RequestTimeoutMS    int `json:"request_timeout_ms,omitempty"`
+	StreamIdleTimeoutMS int `json:"stream_idle_timeout_ms,omitempty"`
 }
 
 type streamResp struct {
@@ -36,11 +40,23 @@ type streamOptions struct {
 	IncludeUsage bool `json:"include_usage"`
 }
 
+// wireMessage 的 Content 是 string 或 []contentPart：带图片附件时按
+// OpenAI 多模态格式展开为 text + image_url parts。
 type wireMessage struct {
 	Role       string         `json:"role"`
-	Content    string         `json:"content"`
+	Content    any            `json:"content"`
 	ToolCalls  []wireToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string         `json:"tool_call_id,omitempty"`
+}
+
+type contentPart struct {
+	Type     string    `json:"type"` // text | image_url
+	Text     string    `json:"text,omitempty"`
+	ImageURL *imageURL `json:"image_url,omitempty"`
+}
+
+type imageURL struct {
+	URL string `json:"url"`
 }
 
 type wireTool struct {

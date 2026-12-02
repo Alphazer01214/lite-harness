@@ -39,7 +39,7 @@ func (h *Host) route(from string, frame *Frame) {
 	case FrameRequest:
 		h.handleRequest(from, frame)
 	case FrameResponse:
-		h.handleResponse(frame)
+		h.handleResponse(from, frame)
 	case FrameEvent:
 		h.handleEvent(from, frame)
 	case FrameCancel:
@@ -73,35 +73,18 @@ func (h *Host) handleRequest(from string, frame *Frame) error {
 		return err
 	}
 	frame.Priority = FramePriorityMax
-	state := newPipelineState(frame.ContextID, frame.Capability, frame.Method)
-	candidate, err := h.selectPipelineCandidate(state)
+	candidate, err := h.nextHop(frame.Capability, frame.Method, frame.ContextID, FramePriorityMax)
 	if err != nil {
-		if !isPipelineNoCandidate(err) {
-			code := ErrorCode(err, CodeRouteFailed)
-			h.replyError(from, frame.ID, frame.Capability, frame.Method, code, err.Error())
-			return err
-		}
-		// 缺席即放行。声明了 consumes 但没有活跃 Consumer 时，跳过这一跳，
-		// 直接交给该 (capability, method) 的 Provider。只有连 Provider 都不存在，
-		// 才算方法缺失。
-		fallback, fallbackErr := h.fallbackCandidate(state, frame.ContextID, frame.Capability, frame.Method)
-		if fallbackErr != nil {
-			code := ErrorCode(fallbackErr, CodeRouteFailed)
-			h.replyError(from, frame.ID, frame.Capability, frame.Method, code, fallbackErr.Error())
-			return fallbackErr
-		}
-		candidate = fallback
+		code := ErrorCode(err, CodeRouteFailed)
+		h.replyError(from, frame.ID, frame.Capability, frame.Method, code, err.Error())
+		return err
 	}
-	if err := h.forwardPipeline(from, candidate, frame, state); err != nil {
+	if err := h.forwardPipeline(from, candidate, frame); err != nil {
 		code := ErrorCode(err, CodeRouteFailed)
 		h.replyError(from, frame.ID, frame.Capability, frame.Method, code, err.Error())
 		return err
 	}
 	return nil
-}
-
-func isPipelineNoCandidate(err error) bool {
-	return errors.Is(err, ErrMethodNotFound)
 }
 
 // dispatchHost handles capability=host methods (protocol §5.1).
@@ -138,13 +121,17 @@ func (h *Host) dispatchHost(from string, frame *Frame) error {
 }
 
 // hostRegister 是路由表的唯一写入口（protocol §5.1）。
-// 同插件重复上报同键 last-wins；跨插件冲突键进 rejected 且不改属主。
+// provide 条目认领路由：同插件重复上报同键 last-wins，跨插件冲突键进 rejected 且不改属主。
+// consume 条目只加入流水线，永不写路由表，也不参与冲突判定。
 func (h *Host) hostRegister(from string, frame *Frame) error {
 	pluginName := h.pluginNameForInstance(from)
 	var in struct {
 		Handlers []struct {
 			Capability string `json:"capability"`
 			Method     string `json:"method"`
+			// Kind is provide (default) or consume. Role is explicit at the SDK
+			// call site: Register claims the route, Consume joins the pipeline.
+			Kind string `json:"kind,omitempty"`
 			// Name and Description are display metadata: they never take part in
 			// routing, they are kept so the WebUI can show what a route is for.
 			Name        string `json:"name,omitempty"`
@@ -188,52 +175,47 @@ func (h *Host) hostRegister(from string, frame *Frame) error {
 		h.replyError(from, frame.ID, frame.Capability, frame.Method, CodePluginNotMounted, err.Error())
 		return err
 	}
+	registrations := make([]RegistrationSnapshot, 0, len(in.Handlers))
 	for _, hd := range in.Handlers {
 		if hd.Capability == "" || hd.Method == "" {
 			rejected = append(rejected, routeKey{hd.Capability, hd.Method})
 			continue
 		}
+		kind := hd.Kind
+		if kind == "" {
+			kind = RegisterKindProvide
+		}
+		if kind != RegisterKindProvide && kind != RegisterKindConsume {
+			rejected = append(rejected, routeKey{hd.Capability, hd.Method})
+			continue
+		}
 		key := hd.Capability + "." + hd.Method
-		manifest := current.discovery.Manifest
-		if owner, ok := h.routes[key]; ok && owner != pluginName {
-			if !consumesMethod(manifest, hd.Capability, hd.Method) {
+		if kind != RegisterKindConsume {
+			if owner, ok := h.routes[key]; ok && owner != pluginName {
 				rejected = append(rejected, routeKey{hd.Capability, hd.Method})
 				continue
 			}
-			// A Consumer joins the pipeline but never steals the Provider route.
-			accepted = append(accepted, routeKey{hd.Capability, hd.Method})
-			continue
+			h.routes[key] = pluginName
 		}
-		if !providesCapability(manifest, hd.Capability) && consumesMethod(manifest, hd.Capability, hd.Method) {
-			// Consumer-first startup is legal. Keep the route empty until the
-			// actual Provider registers the same key.
-			accepted = append(accepted, routeKey{hd.Capability, hd.Method})
-			continue
-		}
-		h.routes[key] = pluginName
 		accepted = append(accepted, routeKey{hd.Capability, hd.Method})
+		registrations = append(registrations, RegistrationSnapshot{
+			Capability:  hd.Capability,
+			Method:      hd.Method,
+			Kind:        kind,
+			Name:        hd.Name,
+			Description: hd.Description,
+		})
 	}
 	current.state = ProviderStateActive
 	current.failureCode = ""
 	current.failureMessage = ""
-	current.registrations = current.registrations[:0]
-	for _, key := range accepted {
-		registration := RegistrationSnapshot{Capability: key.Capability, Method: key.Method}
-		for _, hd := range in.Handlers {
-			if hd.Capability == key.Capability && hd.Method == key.Method {
-				registration.Name = hd.Name
-				registration.Description = hd.Description
-				break
-			}
+	sort.Slice(registrations, func(i, j int) bool {
+		if registrations[i].Capability == registrations[j].Capability {
+			return registrations[i].Method < registrations[j].Method
 		}
-		current.registrations = append(current.registrations, registration)
-	}
-	sort.Slice(current.registrations, func(i, j int) bool {
-		if current.registrations[i].Capability == current.registrations[j].Capability {
-			return current.registrations[i].Method < current.registrations[j].Method
-		}
-		return current.registrations[i].Capability < current.registrations[j].Capability
+		return registrations[i].Capability < registrations[j].Capability
 	})
+	current.registrations = registrations
 	h.mu.Unlock()
 
 	payload, err := json.Marshal(map[string]any{"accepted": accepted, "rejected": rejected})
@@ -300,8 +282,11 @@ func (h *Host) routeOwnerLocked(capability string, method string) string {
 	return ""
 }
 
-// handleResponse only accept res with frame.ID = "fwd-xxx"
-func (h *Host) handleResponse(frame *Frame) error {
+// handleResponse only accept res with frame.ID = "fwd-xxx" or "host-xxx".
+// A res from any instance but the current hop is dropped: forward ids stay
+// stable for the whole chain, so a late business res from an old Consumer must
+// not be mistaken for the current hop's answer.
+func (h *Host) handleResponse(from string, frame *Frame) error {
 	h.mu.Lock()
 	wt, ok := h.pending[frame.ID]
 	if !ok {
@@ -315,13 +300,17 @@ func (h *Host) handleResponse(frame *Frame) error {
 		}
 		return fmt.Errorf("response for unknown frame: %s", frame.ID)
 	}
+	if from != wt.target {
+		h.mu.Unlock()
+		h.hlog(fmt.Sprintf("drop res %s from %s: current hop is %s", frame.ID, from, wt.target))
+		return nil
+	}
 	delete(h.pending, frame.ID)
 	stopWaitTimer(wt)
 	h.mu.Unlock()
 
-	// id 改回 caller 视角；from 标被调方（溯源，不参与路由）
+	// id 改回 caller 视角；from 标被调方（溯源，不参与路由）；priority 原样透传
 	res := *frame
-	res.Priority = wt.targetPriority
 	res.ID = wt.frameID
 	res.From = wt.targetPlugin
 	if res.From == "" {
@@ -351,6 +340,11 @@ func (h *Host) handleEvent(from string, frame *Frame) error {
 		h.hlog(fmt.Sprintf("drop evt %s.%s for unknown id %s", frame.Capability, frame.Method, frame.ID))
 		return nil
 	}
+	if from != wt.target {
+		h.mu.Unlock()
+		h.hlog(fmt.Sprintf("drop evt %s from %s: current hop is %s", frame.ID, from, wt.target))
+		return nil
+	}
 	kind := wt.kind
 	caller := wt.caller
 	contextID := wt.contextID
@@ -361,9 +355,8 @@ func (h *Host) handleEvent(from string, frame *Frame) error {
 	}
 	h.mu.Unlock()
 
-	// id 改回 caller 视角；from 标 evt 来源插件
+	// id 改回 caller 视角；from 标 evt 来源插件；priority 原样透传
 	ev := *frame
-	ev.Priority = wt.targetPriority
 	ev.ID = originalID
 	ev.From = h.pluginNameForInstance(from)
 	ev.ContextID = contextID
@@ -406,10 +399,10 @@ func (h *Host) replyOK(caller string, originalID string, capability string,
 	})
 }
 
-// forward sends a req frame from one plugin to another, and waits for the response.
+// forwardPipeline sends a req frame from one plugin to another, and waits for the response.
 // owner is the resolved plugin process name (Host-internal; not a Frame field).
 // Self-call (owner == from) is a legal loopback.
-func (h *Host) forwardPipeline(from string, candidate pipelineCandidate, frame *Frame, state *pipelineState) error {
+func (h *Host) forwardPipeline(from string, candidate pipelineCandidate, frame *Frame) error {
 	owner := candidate.instanceID
 	ownerPlugin := candidate.pluginName
 	if err := h.acceptingNewCall(owner); err != nil {
@@ -437,8 +430,6 @@ func (h *Host) forwardPipeline(from string, candidate pipelineCandidate, frame *
 		target:           owner,
 		targetPlugin:     ownerPlugin,
 		targetGeneration: p.gen,
-		targetPriority:   candidate.priority,
-		pipeline:         state,
 		contextID:        frame.ContextID,
 		frameID:          frame.ID,
 		capability:       frame.Capability,

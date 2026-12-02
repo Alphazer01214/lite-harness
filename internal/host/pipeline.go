@@ -2,23 +2,8 @@ package host
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"sync"
-
-	"github.com/tomori/my-go-lite-agent/internal/plugin"
 )
-
-type pipelineState struct {
-	mu           sync.Mutex
-	capability   string
-	method       string
-	contextID    string
-	nextPriority int
-	hops         int
-	visited      map[string]bool
-	proceeded    map[string]bool
-}
 
 type pipelineCandidate struct {
 	instanceID string
@@ -27,90 +12,33 @@ type pipelineCandidate struct {
 	generation int
 }
 
-func newPipelineState(contextID, capability, method string) *pipelineState {
-	return &pipelineState{
-		capability:   capability,
-		method:       method,
-		contextID:    contextID,
-		nextPriority: FramePriorityMax,
-		visited:      make(map[string]bool),
-		proceeded:    make(map[string]bool),
-	}
-}
-
-func (h *Host) manifestForPlugin(pluginName string) (plugin.Manifest, bool) {
-	for _, discovery := range h.discoveries.Plugins {
-		if discovery.Manifest.Name == pluginName {
-			return discovery.Manifest, true
-		}
-	}
-	return plugin.Manifest{}, false
-}
-
-func consumesMethod(manifest plugin.Manifest, capability, method string) bool {
-	for _, item := range manifest.Consumes {
-		if item.Capability == capability && item.Method == method {
-			return true
-		}
-	}
-	return false
-}
-
-func providesCapability(manifest plugin.Manifest, capability string) bool {
-	for _, provided := range manifest.Provides {
-		if provided == capability {
-			return true
-		}
-	}
-	return false
-}
-
-func hasRegistration(p *proc, capability, method string) bool {
+func hasConsumeRegistration(p *proc, capability, method string) bool {
 	for _, registration := range p.registrations {
-		if registration.Capability == capability && registration.Method == method {
+		if registration.Capability == capability && registration.Method == method &&
+			registration.Kind == RegisterKindConsume {
 			return true
 		}
 	}
 	return false
 }
 
-// selectPipelineCandidate chooses the highest eligible Consumer at or below
-// the current pipeline Priority. Duplicate highest Priorities are explicit errors.
-func (h *Host) selectPipelineCandidate(state *pipelineState) (pipelineCandidate, error) {
-	state.mu.Lock()
-	defer state.mu.Unlock()
-	if state.hops >= PipelineMaxHops {
-		return pipelineCandidate{}, fmt.Errorf("pipeline hop limit %d: %w", PipelineMaxHops, ErrPipelineHops)
-	}
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	key := state.capability + "." + state.method
-	requireConsumer := state.hops == 0 && h.declaresConsumedMethodLocked(state.capability, state.method)
+// nextHop 是唯一的选路函数，入口与 Proceed 共用。
+// 下一跳 = 持有 consume 注册、优先级不高于 below 的最高活跃实例；消费者耗尽后
+// 回退到路由表属主。输入只来自参数与静态表，函数不读写任何链路状态。
+func (h *Host) nextHop(capability, method, contextID string, below int) (pipelineCandidate, error) {
 	var best pipelineCandidate
 	found := false
 	conflict := false
-	visitedCandidate := false
+	h.mu.RLock()
 	for _, p := range h.plugins {
 		if p == nil || p.state != ProviderStateActive {
 			continue
 		}
-		manifest, ok := h.manifestForPlugin(p.pluginName)
-		if !ok {
-			manifest = p.discovery.Manifest
-		}
-		if !hasRegistration(p, state.capability, state.method) && !consumesMethod(manifest, state.capability, state.method) {
+		if !hasConsumeRegistration(p, capability, method) {
 			continue
 		}
-		if requireConsumer && !consumesMethod(manifest, state.capability, state.method) {
-			continue
-		}
-		if state.visited[p.instanceID] {
-			visitedCandidate = true
-			continue
-		}
-		priority := manifest.Priority
-		if priority > state.nextPriority {
+		priority := p.discovery.Manifest.Priority
+		if priority > below {
 			continue
 		}
 		if !found || priority > best.priority {
@@ -123,220 +51,18 @@ func (h *Host) selectPipelineCandidate(state *pipelineState) (pipelineCandidate,
 			conflict = true
 		}
 	}
+	h.mu.RUnlock()
 	if conflict {
-		return pipelineCandidate{}, fmt.Errorf("duplicate Consumer Priority for %s: %w", key, ErrConsumePriority)
+		return pipelineCandidate{}, fmt.Errorf("duplicate Consumer Priority for %s.%s: %w", capability, method, ErrConsumePriority)
 	}
-	if !found {
-		if visitedCandidate {
-			return pipelineCandidate{}, fmt.Errorf("pipeline loop for %s: %w", key, ErrPipelineLoop)
-		}
-		return pipelineCandidate{}, fmt.Errorf("no Consumer for %s: %w", key, ErrMethodNotFound)
+	if found {
+		return best, nil
 	}
-	state.visited[best.instanceID] = true
-	state.hops++
-	state.nextPriority = best.priority - 1
-	return best, nil
+	return h.ownerCandidate(capability, method, contextID)
 }
 
-// noActiveProviderError distinguishes a stopped provider from a real routing
-// cycle. A stopped provider removes its route, so the pipeline only sees the
-// already visited consumers and reports a loop. Name the outage instead.
-func (h *Host) noActiveProviderError(capability, method string) error {
-	key := capability + "." + method
-	h.mu.RLock()
-	owner, ok := h.routes[key]
-	active := false
-	if ok {
-		if p := h.plugins[owner]; p != nil && p.state == ProviderStateActive {
-			active = true
-		}
-	}
-	h.mu.RUnlock()
-	if active {
-		return nil
-	}
-	return fmt.Errorf("no active provider for %s: %w", key, ErrPluginNotReady)
-}
-
-func (h *Host) declaresConsumedMethodLocked(capability, method string) bool {
-	for _, discovery := range h.discoveries.Plugins {
-		if consumesMethod(discovery.Manifest, capability, method) {
-			return true
-		}
-	}
-	return false
-}
-
-// proceedAck is the internal control Response to host.proceed. It only
-// confirms the handoff and never carries a business result.
-var proceedAck = json.RawMessage(`{"accepted":true}`)
-
-func (h *Host) hostProceed(from string, frame *Frame) error {
-	var in struct {
-		CallID  string          `json:"call_id"`
-		Payload json.RawMessage `json:"payload"`
-	}
-	if err := json.Unmarshal(frame.Payload, &in); err != nil {
-		err = fmt.Errorf("bad proceed payload: %w", err)
-		h.replyError(from, frame.ID, frame.Capability, frame.Method, CodeBadPayload, err.Error())
-		return err
-	}
-
-	h.mu.RLock()
-	current := h.pending[in.CallID]
-	if current == nil || current.target != from || current.pipeline == nil {
-		h.mu.RUnlock()
-		err := fmt.Errorf("proceed call %s is not pending: %w", in.CallID, ErrMethodNotFound)
-		h.replyError(from, frame.ID, frame.Capability, frame.Method, CodeMethodNotFound, err.Error())
-		return err
-	}
-	state := current.pipeline
-	h.mu.RUnlock()
-
-	state.mu.Lock()
-	if state.proceeded[in.CallID] {
-		state.mu.Unlock()
-		err := fmt.Errorf("call %s already proceeded: %w", in.CallID, ErrFlowProceeded)
-		h.replyError(from, frame.ID, frame.Capability, frame.Method, CodeFlowAlreadyProceeded, err.Error())
-		return err
-	}
-	state.proceeded[in.CallID] = true
-	state.mu.Unlock()
-
-	payload := in.Payload
-	if len(payload) == 0 {
-		payload = current.payload
-	}
-
-	frameCopy := *frame
-	go h.finishProceed(from, &frameCopy, state, in.CallID, current, payload)
-	return nil
-}
-
-// finishProceed retargets a proceeded request at the next hop outside the Host
-// read loop. A Consumer's downstream call can enter the pipeline again, so
-// blocking here would prevent the nested request from being routed.
-//
-// The continuation pending keeps the original caller and frame id: the terminal
-// Response and attributed events bypass every Consumer and land on the original
-// waiter. The Consumer only gets the internal control ack.
-func (h *Host) finishProceed(
-	from string,
-	frame *Frame,
-	state *pipelineState,
-	callID string,
-	proceeded *wait,
-	payload json.RawMessage,
-) {
-	contextID := proceeded.contextID
-	capability := proceeded.capability
-	method := proceeded.method
-
-	candidate, err := h.selectPipelineCandidate(state)
-	if err != nil {
-		if errors.Is(err, ErrPipelineLoop) {
-			// Every Consumer has been visited. An active Route Owner is the
-			// terminal hop; otherwise the outage is the real error.
-			if providerErr := h.noActiveProviderError(capability, method); providerErr == nil {
-				candidate, err = h.fallbackCandidate(state, contextID, capability, method)
-			} else {
-				err = providerErr
-			}
-		} else if isPipelineNoCandidate(err) {
-			// 缺席即放行：没有下一个 Consumer 时交给 Route Owner。
-			candidate, err = h.fallbackCandidate(state, contextID, capability, method)
-		}
-		if err != nil {
-			h.failProceedAck(from, frame, err)
-			return
-		}
-	}
-	if err := h.acceptingNewCall(candidate.instanceID); err != nil {
-		h.failProceedAck(from, frame, err)
-		return
-	}
-	if err := h.joinExecutionContext(contextID, candidate.instanceID); err != nil {
-		h.failProceedAck(from, frame, err)
-		return
-	}
-
-	h.mu.Lock()
-	if h.pending[callID] != proceeded {
-		h.mu.Unlock()
-		h.failProceedAck(from, frame, fmt.Errorf("proceed call %s is no longer pending: %w", callID, ErrMethodNotFound))
-		return
-	}
-	// A cancel may have landed between the Proceed and this handoff; it must
-	// follow the request to the new hop instead of dying with the old pending.
-	cancelReason := proceeded.cancelReason
-	h.seq++
-	nextID := fmt.Sprintf("%s-%d", ForwardIDPrefix, h.seq)
-	nextWait := &wait{
-		// Only plugin-originated requests enter the pipeline, so the
-		// continuation writes back to the original caller's instance.
-		kind:             WaitPlugin,
-		caller:           proceeded.caller,
-		callerPlugin:     proceeded.callerPlugin,
-		target:           candidate.instanceID,
-		targetPlugin:     candidate.pluginName,
-		targetGeneration: candidate.generation,
-		targetPriority:   candidate.priority,
-		pipeline:         state,
-		contextID:        contextID,
-		frameID:          proceeded.frameID,
-		capability:       capability,
-		method:           method,
-		payload:          append(json.RawMessage(nil), payload...),
-	}
-	// The old pending must go now: a forward-path Response for it is stale,
-	// and cancels from the original caller must reach the new hop instead.
-	// Its cancel timer may stay armed; once the key is gone it is a no-op.
-	delete(h.pending, callID)
-	h.pending[nextID] = nextWait
-	h.mu.Unlock()
-
-	request := &Frame{
-		Version:    FrameVersion,
-		ID:         nextID,
-		Type:       FrameRequest,
-		From:       from,
-		ContextID:  contextID,
-		Capability: capability,
-		Method:     method,
-		Payload:    append(json.RawMessage(nil), payload...),
-		Priority:   candidate.priority,
-	}
-	if err := h.write(candidate.instanceID, request); err != nil {
-		// Hand the request back to the old owner so the Consumer's error
-		// Response still reaches the original caller.
-		h.mu.Lock()
-		if h.pending[nextID] == nextWait {
-			delete(h.pending, nextID)
-		}
-		h.pending[callID] = proceeded
-		h.mu.Unlock()
-		h.failProceedAck(from, frame, err)
-		return
-	}
-	if cancelReason != "" {
-		_ = h.cancelPending(nextID, cancelReason)
-	}
-
-	h.replyOK(from, frame.ID, frame.Capability, frame.Method, proceedAck)
-}
-
-// failProceedAck reports a refused Proceed to the Consumer. The original
-// pending stays in place, so the Consumer's error Response still completes the
-// request through the normal dispatch path.
-func (h *Host) failProceedAck(from string, frame *Frame, err error) {
-	code := ErrorCode(err, CodeRouteFailed)
-	h.replyError(from, frame.ID, frame.Capability, frame.Method, code, err.Error())
-}
-
-// fallbackCandidate resolves the Route Owner used when the pipeline has no
-// eligible Consumer left. It advances state the same way handleRequest does,
-// so loops and the hop limit stay consistent across both entry points.
-func (h *Host) fallbackCandidate(state *pipelineState, contextID, capability, method string) (pipelineCandidate, error) {
+// ownerCandidate 解析路由表属主，作为链路的终点（消费者耗尽后才会用到）。
+func (h *Host) ownerCandidate(capability, method, contextID string) (pipelineCandidate, error) {
 	ownerPlugin := h.routeOwner(capability, method)
 	if ownerPlugin == "" {
 		return pipelineCandidate{}, fmt.Errorf("no owner for %s.%s: %w", capability, method, ErrMethodNotFound)
@@ -350,15 +76,137 @@ func (h *Host) fallbackCandidate(state *pipelineState, contextID, capability, me
 	generation := 0
 	if p := h.plugins[owner]; p != nil {
 		generation = p.gen
-		if manifest, ok := h.manifestForPlugin(p.pluginName); ok {
-			priority = manifest.Priority
-		}
+		priority = p.discovery.Manifest.Priority
 	}
 	h.mu.RUnlock()
-	state.mu.Lock()
-	state.visited[owner] = true
-	state.hops++
-	state.nextPriority = priority - 1
-	state.mu.Unlock()
 	return pipelineCandidate{instanceID: owner, pluginName: ownerPlugin, priority: priority, generation: generation}, nil
+}
+
+// instancePriority 返回实例所属 Manifest 的链位置。Proceed 的当前优先级由
+// 帧的 from 身份推导，不在 Host 里缓存链路进度。
+func (h *Host) instancePriority(instanceID string) int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if p := h.plugins[instanceID]; p != nil {
+		return p.discovery.Manifest.Priority
+	}
+	return 0
+}
+
+// isRouteOwner reports whether instanceID belongs to the owning plugin of
+// (capability, method). The owner is the terminal hop and has no next hop.
+func (h *Host) isRouteOwner(instanceID, capability, method string) bool {
+	owner := h.routeOwner(capability, method)
+	return owner != "" && owner == h.pluginNameForInstance(instanceID)
+}
+
+// proceedAck is the internal control Response to host.proceed. It only
+// confirms the handoff and never carries a business result.
+var proceedAck = json.RawMessage(`{"accepted":true}`)
+
+// hostProceed 把在途请求推进到下一跳。pending 键全程不变：同一个 fwd-N
+// 从入口活到终点。旧跳迟到的帧由 handleResponse/handleEvent 的来源校验丢弃，
+// 不靠换键规避。
+func (h *Host) hostProceed(from string, frame *Frame) error {
+	var in struct {
+		CallID  string          `json:"call_id"`
+		Payload json.RawMessage `json:"payload"`
+	}
+	if err := json.Unmarshal(frame.Payload, &in); err != nil {
+		err = fmt.Errorf("bad proceed payload: %w", err)
+		h.replyError(from, frame.ID, frame.Capability, frame.Method, CodeBadPayload, err.Error())
+		return err
+	}
+
+	h.mu.RLock()
+	current := h.pending[in.CallID]
+	if current == nil || current.target != from || current.kind != WaitPlugin {
+		h.mu.RUnlock()
+		err := fmt.Errorf("proceed call %s is not pending: %w", in.CallID, ErrMethodNotFound)
+		h.replyError(from, frame.ID, frame.Capability, frame.Method, CodeMethodNotFound, err.Error())
+		return err
+	}
+	contextID := current.contextID
+	capability := current.capability
+	method := current.method
+	payload := in.Payload
+	if len(payload) == 0 {
+		payload = current.payload
+	}
+	payload = append(json.RawMessage(nil), payload...)
+	h.mu.RUnlock()
+
+	if h.isRouteOwner(from, capability, method) {
+		err := fmt.Errorf("call %s already reached the route owner: %w", in.CallID, ErrMethodNotFound)
+		h.failProceedAck(from, frame, err)
+		return nil
+	}
+
+	candidate, err := h.nextHop(capability, method, contextID, h.instancePriority(from)-1)
+	if err != nil {
+		h.failProceedAck(from, frame, err)
+		return nil
+	}
+	if err := h.acceptingNewCall(candidate.instanceID); err != nil {
+		h.failProceedAck(from, frame, err)
+		return nil
+	}
+	if err := h.joinExecutionContext(contextID, candidate.instanceID); err != nil {
+		h.failProceedAck(from, frame, err)
+		return nil
+	}
+
+	h.mu.Lock()
+	if h.pending[in.CallID] != current {
+		h.mu.Unlock()
+		h.failProceedAck(from, frame, fmt.Errorf("proceed call %s is no longer pending: %w", in.CallID, ErrMethodNotFound))
+		return nil
+	}
+	oldTarget, oldPlugin, oldGeneration := current.target, current.targetPlugin, current.targetGeneration
+	oldPayload := current.payload
+	current.target = candidate.instanceID
+	current.targetPlugin = candidate.pluginName
+	current.targetGeneration = candidate.generation
+	current.payload = payload
+	cancelReason := current.cancelReason
+	h.mu.Unlock()
+
+	request := &Frame{
+		Version:    FrameVersion,
+		ID:         in.CallID,
+		Type:       FrameRequest,
+		From:       h.pluginNameForInstance(from),
+		ContextID:  contextID,
+		Capability: capability,
+		Method:     method,
+		Payload:    append(json.RawMessage(nil), payload...),
+		Priority:   candidate.priority,
+	}
+	if err := h.write(candidate.instanceID, request); err != nil {
+		// Hand the request back to the Consumer so its error Response still
+		// reaches the original caller.
+		h.mu.Lock()
+		if h.pending[in.CallID] == current {
+			current.target, current.targetPlugin, current.targetGeneration = oldTarget, oldPlugin, oldGeneration
+			current.payload = oldPayload
+		}
+		h.mu.Unlock()
+		h.failProceedAck(from, frame, err)
+		return err
+	}
+	// A cancel may have landed between the Proceed and this handoff; it must
+	// follow the request to the new hop instead of dying with the old target.
+	if cancelReason != "" {
+		_ = h.cancelPending(in.CallID, cancelReason)
+	}
+	h.replyOK(from, frame.ID, frame.Capability, frame.Method, proceedAck)
+	return nil
+}
+
+// failProceedAck reports a refused Proceed to the Consumer. The original
+// pending stays in place, so the Consumer's error Response still completes the
+// request through the normal dispatch path.
+func (h *Host) failProceedAck(from string, frame *Frame, err error) {
+	code := ErrorCode(err, CodeRouteFailed)
+	h.replyError(from, frame.ID, frame.Capability, frame.Method, code, err.Error())
 }
