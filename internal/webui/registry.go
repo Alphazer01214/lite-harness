@@ -79,6 +79,7 @@ func NewRegistry(discoveries plugin.Discoveries) (*Registry, []plugin.Diagnostic
 			DependsOn:   append([]string(nil), discovery.Manifest.DependsOn...),
 		},
 			Settings: discovery.Manifest.Settings,
+			UI:       discovery.Manifest.UI,
 		}
 		registry.pluginOrder = append(registry.pluginOrder, pluginName)
 

@@ -46,6 +46,12 @@ const (
 	HostMethodInstanceRestart = "instance.restart"
 )
 
+// host.register 条目角色（protocol §5.1）：provide 认领路由，consume 只加入流水线。
+const (
+	RegisterKindProvide = protocol.RegisterKindProvide
+	RegisterKindConsume = protocol.RegisterKindConsume
+)
+
 // FromHost 宿主合成帧的 from（protocol §3.5）。
 const FromHost = "host"
 
@@ -63,8 +69,6 @@ const (
 	CodeCallDeadlineExceeded       = protocol.CodeCallDeadlineExceeded
 	CodeConsumePriorityConflict    = protocol.CodeConsumePriorityConflict
 	CodeFlowAlreadyProceeded       = protocol.CodeFlowAlreadyProceeded
-	CodePipelineLoop               = protocol.CodePipelineLoop
-	CodePipelineHopsExceeded       = protocol.CodePipelineHopsExceeded
 	CodeHandlerError               = protocol.CodeHandlerError
 	CodeServerClosed               = protocol.CodeServerClosed
 	CodeBadPayload                 = protocol.CodeBadPayload
@@ -91,9 +95,6 @@ var (
 	ErrPluginDisabled   = errors.New(CodePluginDisabled)
 	ErrPluginNotReady   = errors.New(CodePluginNotReady)
 	ErrConsumePriority  = errors.New(CodeConsumePriorityConflict)
-	ErrFlowProceeded    = errors.New(CodeFlowAlreadyProceeded)
-	ErrPipelineLoop     = errors.New(CodePipelineLoop)
-	ErrPipelineHops     = errors.New(CodePipelineHopsExceeded)
 	ErrTimeout          = errors.New(CodeTimeout)
 	ErrHandlerError     = errors.New(CodeHandlerError)
 	ErrServerClosed     = errors.New(CodeServerClosed)
@@ -125,7 +126,6 @@ const (
 	DefaultShutdownGrace = 2 * time.Second
 	DefaultCancelGrace   = 2 * time.Second
 	FramePriorityMax     = 2147483647
-	PipelineMaxHops      = 64
 )
 
 // ProviderState* is the public Provider lifecycle state.

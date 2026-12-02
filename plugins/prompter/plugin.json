@@ -3,30 +3,44 @@
   "version": "0.1.0",
   "protocol": 1,
   "entry": "prompter",
-  "provides": ["skill", "mcp"],
-  "requires": ["session", "llm", "tool"],
-  "depends_on": ["session", "llm-openai"],
-  "consumes": [
-    {
-      "capability": "session",
-      "method": "create"
-    },
-    {
-      "capability": "llm",
-      "method": "stream"
-    }
+  "provides": [
+    "skill",
+    "mcp"
+  ],
+  "requires": [
+    "session",
+    "llm",
+    "tool"
+  ],
+  "depends_on": [
+    "session",
+    "llm-openai"
   ],
   "autostart": true,
   "ui": {
     "entry": "ui/main.js",
     "components": [
-      { "tag": "prompter-context", "mount_id": "context", "slot": "right" },
-      { "tag": "prompter-resources", "mount_id": "resources", "slot": "bottom" }
+      {
+        "tag": "prompter-context",
+        "mount_id": "context",
+        "slot": "right"
+      },
+      {
+        "tag": "prompter-resources",
+        "mount_id": "resources",
+        "slot": "bottom"
+      }
     ]
   },
   "settings": {
-    "get": { "capability": "prompter", "method": "settings.get" },
-    "save": { "capability": "prompter", "method": "settings.save" },
+    "get": {
+      "capability": "prompter",
+      "method": "settings.get"
+    },
+    "save": {
+      "capability": "prompter",
+      "method": "settings.save"
+    },
     "schema": [
       {
         "key": "skills_global_dir",
@@ -51,6 +65,18 @@
         "label": "MCP 全局超时 (ms)",
         "type": "number",
         "description": "默认 30000，最大 600000。"
+      },
+      {
+        "key": "compact_request_timeout_ms",
+        "label": "Compact 总超时 (ms)",
+        "type": "number",
+        "description": "压缩辅助 LLM 调用的总时限，默认 1800000（30 分钟）。输入大、首字慢，独立于主请求超时。"
+      },
+      {
+        "key": "compact_idle_timeout_ms",
+        "label": "Compact 流空闲超时 (ms)",
+        "type": "number",
+        "description": "压缩调用连续无输出的中断时限，默认 300000（5 分钟）。"
       }
     ]
   },

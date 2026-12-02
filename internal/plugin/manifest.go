@@ -17,20 +17,14 @@ type Manifest struct {
 	Autostart   bool   `json:"autostart,omitempty"`
 	Entry       string `json:"entry"`
 
-	Priority  int              `json:"priority,omitempty"`
-	Provides  []string         `json:"provides,omitempty"`
-	Requires  []string         `json:"requires,omitempty"`
-	DependsOn []string         `json:"depends_on,omitempty"`
-	Consumes  []ConsumesMethod `json:"consumes,omitempty"`
+	Priority  int      `json:"priority,omitempty"`
+	Provides  []string `json:"provides,omitempty"`
+	Requires  []string `json:"requires,omitempty"`
+	DependsOn []string `json:"depends_on,omitempty"`
 
 	Commands []Command         `json:"commands,omitempty"`
 	UI       *UIManifest       `json:"ui,omitempty"`
 	Settings *SettingsManifest `json:"settings,omitempty"`
-}
-
-type ConsumesMethod struct {
-	Capability string `json:"capability"`
-	Method     string `json:"method"`
 }
 
 type UIManifest struct {
@@ -48,6 +42,10 @@ type SettingsManifest struct {
 	Get    SettingsMethod  `json:"get"`
 	Save   SettingsMethod  `json:"save"`
 	Schema []SettingsField `json:"schema,omitempty"`
+	// Component 声明一个自定义设置面板元素标签（如 "llm-providers"）。声明后
+	// webui 在插件中心渲染该组件替代通用 schema 表单；组件仍通过
+	// settings.get/save 读写数据。未声明或组件加载失败时回退通用表单。
+	Component string `json:"component,omitempty"`
 }
 
 type SettingsMethod struct {
@@ -112,7 +110,7 @@ var (
 		"entry": {}, "components": {},
 	}
 	settingsFields = map[string]struct{}{
-		"get": {}, "save": {}, "schema": {},
+		"get": {}, "save": {}, "schema": {}, "component": {},
 	}
 	settingsMethodFields = map[string]struct{}{
 		"capability": {}, "method": {},

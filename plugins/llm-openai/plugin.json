@@ -1,26 +1,29 @@
 {
   "name": "llm-openai",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "protocol": 1,
   "entry": "llm-openai",
   "provides": ["llm"],
   "requires": [],
   "depends_on": [],
   "autostart": true,
+  "ui": {
+    "entry": "ui/main.js"
+  },
   "settings": {
     "get": { "capability": "llm", "method": "settings.get" },
     "save": { "capability": "llm", "method": "settings.save" },
+    "component": "llm-providers",
     "schema": [
       {
-        "key": "models",
-        "label": "模型目录",
+        "key": "providers",
+        "label": "供应商",
         "type": "list",
         "required": true,
-        "description": "每行一个模型，各自绑定端点、密钥和图像能力。API Key 不回显；留空保持不变。",
+        "description": "OpenAI-compatible 端点。API Key 明文保存在本机 config.json（0600 权限）；推荐在插件中心使用「llm-providers」面板管理。",
         "item_fields": [
-          { "key": "id", "label": "模型 ID", "type": "string", "required": true },
+          { "key": "id", "label": "供应商 ID", "type": "string", "required": true },
           { "key": "label", "label": "显示名", "type": "string" },
-          { "key": "context_window", "label": "上下文窗口", "type": "number", "min": 0 },
           {
             "key": "base_url",
             "label": "Base URL",
@@ -28,7 +31,20 @@
             "required": true,
             "description": "OpenAI-compatible 端点，例如 https://api.deepseek.com/v1。"
           },
-          { "key": "api_key", "label": "API Key", "type": "secret" },
+          { "key": "api_key", "label": "API Key", "type": "string" }
+        ]
+      },
+      {
+        "key": "models",
+        "label": "模型",
+        "type": "list",
+        "required": true,
+        "description": "每个模型引用一个供应商。provider_id 必须与 providers[].id 完全一致。",
+        "item_fields": [
+          { "key": "id", "label": "模型 ID", "type": "string", "required": true },
+          { "key": "provider_id", "label": "供应商 ID", "type": "string", "required": true, "description": "对应 providers[] 中的 id。" },
+          { "key": "label", "label": "显示名", "type": "string" },
+          { "key": "context_window", "label": "上下文窗口", "type": "number", "min": 0 },
           {
             "key": "max_tokens",
             "label": "最大输出 tokens",
@@ -47,7 +63,7 @@
         "options_from": "models",
         "option_value": "id",
         "option_label": "label",
-        "description": "新会话默认使用该模型；已有会话保持创建时的选择。"
+        "description": "新会话默认使用该模型；会话内切换模型在下一次发送时生效并写回会话。"
       },
       {
         "key": "request_timeout_ms",

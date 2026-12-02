@@ -2,12 +2,21 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tomori/my-go-lite-agent/pluginsdk"
+)
+
+// truncate 边界校验失败哨兵；handler 层映射为 bad_arguments。
+var (
+	errBoundaryNotFound        = errors.New("boundary fact not found")
+	errBoundaryNotUserMessage  = errors.New("boundary fact is not a user message")
 )
 
 // store 活跃的 session（即已加载到内存的会话日志）。
@@ -220,21 +229,14 @@ func (s *store) appendBatch(ins []factIn) ([]int, int, error) {
 	return seqs, s.nextSeq, nil
 }
 
-// updateMeta 追加一条 meta 修订行并更新内存快照。恢复时 recover 会应用最后一条修订。
-func (s *store) updateMeta(title *string, pinned *bool) (Meta, error) {
+// reviseMeta 在同一把锁内修改 meta 并追加一条修订行；恢复时 recover 应用最后一条修订。
+func (s *store) reviseMeta(mutate func(Meta) Meta) (Meta, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.f == nil {
 		return Meta{}, fmt.Errorf("session is closed")
 	}
-
-	meta := s.meta
-	if title != nil {
-		meta.Title = *title
-	}
-	if pinned != nil {
-		meta.Pinned = *pinned
-	}
+	meta := mutate(s.meta)
 	line, err := json.Marshal(metaRecord{Kind: RecordKindMeta, Meta: meta})
 	if err != nil {
 		return Meta{}, err
@@ -250,6 +252,139 @@ func (s *store) updateMeta(title *string, pinned *bool) (Meta, error) {
 	}
 	s.meta = meta
 	return meta, nil
+}
+
+// updateMeta 追加一条 meta 修订行并更新内存快照。传入 nil 表示不改对应字段。
+func (s *store) updateMeta(title *string, pinned *bool, model *string) (Meta, error) {
+	return s.reviseMeta(func(m Meta) Meta {
+		if title != nil {
+			m.Title = *title
+		}
+		if pinned != nil {
+			m.Pinned = *pinned
+		}
+		if model != nil {
+			m.Model = strings.TrimSpace(*model)
+		}
+		return m
+	})
+}
+
+// addChild 把子会话 id 登记进 meta 的分支列表（幂等）。
+func (s *store) addChild(childID string) (Meta, error) {
+	return s.reviseMeta(func(m Meta) Meta {
+		for _, existing := range m.ChildrenSessionIds {
+			if existing == childID {
+				return m
+			}
+		}
+		m.ChildrenSessionIds = append(m.ChildrenSessionIds, childID)
+		return m
+	})
+}
+
+// truncateAfter 保留 seq ≤ boundary 的 facts 并原地重写 JSONL。
+// 边界必须已存在且为 user message：工具调用与结果成对落在同一轮内，从 user
+// 消息回退不会拆散它们。重写复用同一个 fd（Truncate(0) 后 O_APPEND 从头写），
+// 避免换文件名导致其他进程持有的句柄失效。
+func (s *store) truncateAfter(boundary int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.f == nil {
+		return fmt.Errorf("session is closed")
+	}
+
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		return err
+	}
+	meta := s.meta
+	var kept []string
+	factCnt, messageCnt, nextSeq, lastTS := 0, 0, 1, int64(0)
+	boundaryOK := false
+	first := true
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if first {
+			// 首行原始 meta；其后可能还有修订行，逐条应用得到最新 meta。
+			if decoded, err := decodeMeta(line); err == nil {
+				meta = decoded
+			}
+			first = false
+			continue
+		}
+		isMeta, err := isMetaLine(line)
+		if err != nil {
+			// 坏行与 recover 一致：跳过，不进入重写结果。
+			fmt.Fprintf(os.Stderr, "session: truncate skips corrupt line %s: %v\n", s.id, err)
+			continue
+		}
+		if isMeta {
+			if decoded, err := decodeMeta(line); err == nil {
+				meta = decoded
+			}
+			continue
+		}
+		fact, err := decodeFact(line)
+		if err != nil {
+			continue
+		}
+		if fact.Seq == boundary {
+			if fact.Type != TypeMessage || fact.Role != pluginsdk.RoleUser {
+				return errBoundaryNotUserMessage
+			}
+			boundaryOK = true
+		}
+		if fact.Seq > boundary {
+			continue
+		}
+		kept = append(kept, line)
+		factCnt++
+		if isMessageFact(fact) {
+			messageCnt++
+		}
+		if fact.Seq >= nextSeq {
+			nextSeq = fact.Seq + 1
+		}
+		if fact.Timestamp > lastTS {
+			lastTS = fact.Timestamp
+		}
+	}
+	if first {
+		return fmt.Errorf("session %s has no meta record", s.id)
+	}
+	if !boundaryOK {
+		return errBoundaryNotFound
+	}
+
+	metaLine, err := json.Marshal(metaRecord{Kind: RecordKindMeta, Meta: meta})
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	b.Write(metaLine)
+	b.WriteByte('\n')
+	for _, line := range kept {
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	// O_APPEND 句柄在 Windows 上没有 FILE_WRITE_DATA 权限，不能用 f.Truncate；
+	// 改用独立句柄清零，本句柄的 O_APPEND 写入始终落在文件尾（即 0）。
+	if err := os.Truncate(s.path, 0); err != nil {
+		return err
+	}
+	if _, err := s.f.WriteString(b.String()); err != nil {
+		return err
+	}
+	s.meta = meta
+	s.factCnt = factCnt
+	s.messageCnt = messageCnt
+	s.nextSeq = nextSeq
+	s.lastTS = lastTS
+	return nil
 }
 
 // readFacts 读取全部 fact（不含 meta 行），并在同一把锁内返回当前 nextSeq。

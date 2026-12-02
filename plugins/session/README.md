@@ -76,6 +76,24 @@ Session History 调用 `session.list` 时带 `include_subagents`。
 子会话行不提供置顶操作。
 父会话的 `subagent_spawned` / `subagent_finished` Facts 仍保留 `child_session_id`，可追踪派发关系。
 
+## 回退与分支
+
+用户消息悬停时显示两个操作：
+
+- 重新开始：下一次 `loop.turn` 带 `rollback_seq`。agent 调用 `session.truncate`
+  就地丢弃该消息之后的全部 facts，再记录新输入。被丢弃的分支不保留。
+- 由此分支：调用 `session.fork`，把该消息为止的 facts 复制为新子会话。
+  原会话保持不动，父会话 meta 登记分支列表。
+
+两个操作的边界都必须是 user message，保证工具调用与结果成对保留。
+运行中的 turn 不能回退。
+
+## 会话内切换模型
+
+模型选择器在会话内始终可用。切换后的模型随下一次发送下发，
+agent 检测到与 `session.meta.model` 不一致时调用 `session.update` 写回。
+之后的 prompter 装配、compact 预算都跟随新模型。
+
 ## 回合终态
 
 Session Chat 根据 `turn_end` 事实渲染失败和取消终态。

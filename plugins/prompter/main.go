@@ -7,8 +7,8 @@ import (
 
 func main() {
 	p := createPlugin()
-	p.sdk.Register("session", "create", p.handleSessionCreate)
-	p.sdk.Register("llm", "stream", p.handleStream)
+	p.sdk.Consume("session", "create", p.handleSessionCreate)
+	p.sdk.Consume("llm", "stream", p.handleStream)
 	p.sdk.Register("prompter", "settings.get", p.handleSettingsGet)
 	p.sdk.Register("prompter", "settings.save", p.handleSettingsSave)
 	p.sdk.Register("prompter", "context.get", p.handleContextGet)

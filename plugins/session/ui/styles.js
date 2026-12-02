@@ -852,4 +852,80 @@ export const TRACE_CSS = `${BASE}
 	word-break: break-word;
 }
 .empty:not(.loading) { padding: 40px 14px; text-align: center; color: var(--sx-faint); font-size: 12px; line-height: 1.8; }
+.msg .msg-actions { display: none; gap: 6px; margin-top: 4px; }
+.msg.user:hover .msg-actions { display: flex; }
+.msg-action {
+	border: 1px solid var(--sx-border);
+	background: var(--sx-surface);
+	color: var(--sx-muted);
+	font: 11px/1 var(--sx-font);
+	padding: 3px 8px;
+	border-radius: 6px;
+	cursor: pointer;
+}
+.msg-action:hover { color: var(--sx-accent); border-color: var(--sx-accent); background: var(--sx-accent-soft); }
+.msg-action:disabled { opacity: 0.5; cursor: not-allowed; }
+.input-row { display: flex; align-items: flex-end; gap: 6px; }
+.input-row textarea { flex: 1; }
+.attach {
+	flex: none;
+	width: 28px;
+	height: 28px;
+	border: 1px solid var(--sx-border);
+	border-radius: 7px;
+	background: var(--sx-surface);
+	color: var(--sx-muted);
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+.attach:hover:not(:disabled) { color: var(--sx-accent); border-color: var(--sx-accent); background: var(--sx-accent-soft); }
+.attach:disabled { opacity: 0.45; cursor: not-allowed; }
+.attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.attachment-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	border: 1px solid var(--sx-border);
+	background: var(--sx-side);
+	border-radius: 6px;
+	padding: 2px 4px 2px 8px;
+	font-size: 11px;
+	color: var(--sx-text);
+	max-width: 220px;
+}
+.attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-remove {
+	flex: none;
+	border: none;
+	background: transparent;
+	color: var(--sx-muted);
+	cursor: pointer;
+	font: 12px/1 var(--sx-font);
+	padding: 0 4px;
+}
+.attachment-remove:hover { color: var(--sx-danger); }
+.rollback-banner {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 6px;
+	padding: 5px 8px;
+	border: 1px solid var(--sx-accent);
+	background: var(--sx-accent-soft);
+	border-radius: 7px;
+	font-size: 12px;
+	color: var(--sx-accent-strong);
+}
+.rollback-banner .rollback-text { flex: 1; }
+.rollback-banner .rollback-cancel {
+	border: none;
+	background: transparent;
+	color: var(--sx-accent-strong);
+	cursor: pointer;
+	font: 12px/1 var(--sx-font);
+	text-decoration: underline;
+	padding: 0;
+}
 `;

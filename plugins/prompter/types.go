@@ -11,8 +11,11 @@ const (
 	factTypeSystemPrompt      = "system_prompt"
 	factTypeRuntimeContext    = "runtime_context"
 	factTypeContextCompaction = "context_compaction"
-	factTypeContextSnapshot   = "context_snapshot"
-	factTypeUsage             = "usage"
+	// factTypeCompactionFailed 记录一次压缩失败（含错误码），让失败可见且
+	// 同一 turn 内不再反复重试。
+	factTypeCompactionFailed = "context_compaction_failed"
+	factTypeContextSnapshot  = "context_snapshot"
+	factTypeUsage            = "usage"
 
 	trackStatic  = "static"
 	trackDynamic = "dynamic"
@@ -65,9 +68,13 @@ type config struct {
 	CompactThreshold   float64             `json:"compact_threshold,omitempty"`
 	RetainRecentTokens int                 `json:"retain_recent_tokens,omitempty"`
 	CompactMaxChars    int                 `json:"compact_max_chars,omitempty"`
-	Skills             []skillEntry        `json:"skills,omitempty"`
-	MCPServers         map[string]mcpEntry `json:"mcpServers,omitempty"`
-	SkillsReadable     bool                `json:"-"`
+	// compact 辅助 LLM 调用的独立超时预算（毫秒）。压缩输入可达窗口的 ~80%，
+	// 大 prompt 的首字延迟容易超过主请求的空闲超时，因此独立配置且默认放宽。
+	CompactRequestTimeoutMS int                 `json:"compact_request_timeout_ms,omitempty"`
+	CompactIdleTimeoutMS    int                 `json:"compact_idle_timeout_ms,omitempty"`
+	Skills                  []skillEntry        `json:"skills,omitempty"`
+	MCPServers              map[string]mcpEntry `json:"mcpServers,omitempty"`
+	SkillsReadable          bool                `json:"-"`
 }
 
 type createPayload struct {
@@ -164,6 +171,15 @@ type usageMeta struct {
 	PromptTokens     int    `json:"prompt_tokens"`
 	CompletionTokens int    `json:"completion_tokens"`
 	TotalTokens      int    `json:"total_tokens"`
+}
+
+// compactionFailureMeta 是 context_compaction_failed fact 的 meta。
+type compactionFailureMeta struct {
+	Source    string `json:"source"`
+	TurnID    string `json:"turn_id,omitempty"`
+	ErrorCode string `json:"error_code,omitempty"`
+	Error     string `json:"error"`
+	CreatedAt string `json:"created_at"`
 }
 
 type toolListResp struct {

@@ -73,6 +73,8 @@ func (p *plugin) registerHandlers() {
 		p.handleWorkspaceCurrent,
 	)
 	p.sdk.Register("session", "messages", p.handleMessages)
+	p.sdk.Register("session", "truncate", p.handleTruncate)
+	p.sdk.Register("session", "fork", p.handleFork)
 }
 
 func main() {

@@ -189,7 +189,11 @@ function renderPluginDetails({ preserveSettings = false } = {}) {
 	const previousForm = preserveSettings
 		? elements.pluginDetail.querySelector?.(".plugin-settings form")
 		: null;
-	const previousPlugin = previousForm?.dataset?.plugin || "";
+	const previousFormPlugin = previousForm?.dataset?.plugin || "";
+	const previousCustom = preserveSettings
+		? elements.pluginDetail.querySelector?.(".plugin-settings [data-custom-panel]")
+		: null;
+	const previousCustomPlugin = previousCustom?.dataset?.customPanel || "";
 	const result = renderPluginDetail(
 		document,
 		elements.pluginDetail,
@@ -212,7 +216,15 @@ function renderPluginDetails({ preserveSettings = false } = {}) {
 		? `已选择插件 ${selectedPluginName}`
 		: "未选择插件";
 	if (!result?.settingsRoot || !result.plugin) return;
-	if (previousForm && previousPlugin === result.plugin.name) {
+	if (result.plugin.settings?.component && result.plugin.ui?.entry) {
+		if (previousCustom && previousCustomPlugin === result.plugin.name) {
+			result.settingsRoot.append(previousCustom);
+			return;
+		}
+		mountCustomSettings(result.plugin, result.settingsRoot);
+		return;
+	}
+	if (previousForm && previousFormPlugin === result.plugin.name) {
 		result.settingsRoot.append(previousForm);
 		return;
 	}
@@ -221,6 +233,27 @@ function renderPluginDetails({ preserveSettings = false } = {}) {
 		onLoad: loadPluginSettings,
 		onSave: savePluginSettings,
 	});
+}
+
+// 自定义设置面板：动态加载插件 ui entry，挂载声明的元素标签。组件通过
+// settings.get/save 自行读写数据；加载失败时回退文案，通用表单不受影响。
+async function mountCustomSettings(plugin, root) {
+	const tag = plugin.settings.component;
+	const entry = plugin.ui.entry;
+	try {
+		if (!customElements.get(tag)) {
+			await import(`/plugins/${encodeURIComponent(plugin.name)}/${entry}`);
+			await customElements.whenDefined(tag);
+		}
+		if (!root.isConnected) return;
+		const element = document.createElement(tag);
+		element.dataset.customPanel = plugin.name;
+		root.replaceChildren(element);
+	} catch (error) {
+		if (!root.isConnected) return;
+		const message = error instanceof Error ? error.message : String(error);
+		root.textContent = `自定义设置面板加载失败：${message}`;
+	}
 }
 
 function renderPluginCenter(plugins) {

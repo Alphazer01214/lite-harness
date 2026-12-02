@@ -113,6 +113,32 @@ func (p *plugin) handleMessages(ctx context.Context, req *pluginsdk.Request) (js
 	return json.Marshal(res)
 }
 
+// session.truncate
+func (p *plugin) handleTruncate(ctx context.Context, req *pluginsdk.Request) (json.RawMessage, error) {
+	var input truncateReq
+	if err := pluginsdk.Decode(req, &input); err != nil {
+		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, err.Error())
+	}
+	result, err := p.truncateSession(ctx, &input)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(result)
+}
+
+// session.fork
+func (p *plugin) handleFork(ctx context.Context, req *pluginsdk.Request) (json.RawMessage, error) {
+	var input forkReq
+	if err := pluginsdk.Decode(req, &input); err != nil {
+		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, err.Error())
+	}
+	result, err := p.forkSession(ctx, &input)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(result)
+}
+
 // workspace.list
 func (p *plugin) handleWorkspaceList(ctx context.Context, _ *pluginsdk.Request) (json.RawMessage, error) {
 	result, err := p.listWorkspaces(ctx)

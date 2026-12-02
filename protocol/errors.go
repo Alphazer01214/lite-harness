@@ -17,8 +17,6 @@ const (
 	CodeCallDeadlineExceeded       = "call_deadline_exceeded"
 	CodeConsumePriorityConflict    = "consume_priority_conflict"
 	CodeFlowAlreadyProceeded       = "flow_already_proceeded"
-	CodePipelineLoop               = "pipeline_loop"
-	CodePipelineHopsExceeded       = "pipeline_hops_exceeded"
 	CodeHandlerError               = "handler_error"
 	CodeServerClosed               = "server_closed"
 	CodeBadPayload                 = "bad_payload"

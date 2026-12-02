@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -178,7 +179,8 @@ func TestStreamUpstreamStatusHidesDetail(t *testing.T) {
 	p := &plugin{
 		cfg: config{
 			DefaultModel: "model-a",
-			Models:       []ModelConfig{{ID: "model-a", BaseURL: server.URL}},
+			Providers:    []ProviderConfig{{ID: "p1", BaseURL: server.URL}},
+			Models:       []ModelConfig{{ID: "model-a", ProviderID: "p1"}},
 		},
 		client: server.Client(),
 	}
@@ -215,7 +217,8 @@ func TestStreamReturnsProviderUsage(t *testing.T) {
 	p := &plugin{
 		cfg: config{
 			DefaultModel: "model-a",
-			Models:       []ModelConfig{{ID: "model-a", BaseURL: server.URL}},
+			Providers:    []ProviderConfig{{ID: "p1", BaseURL: server.URL}},
+			Models:       []ModelConfig{{ID: "model-a", ProviderID: "p1"}},
 		},
 		client: server.Client(),
 	}
@@ -251,7 +254,8 @@ func TestStreamIdleTimeout(t *testing.T) {
 	p := &plugin{
 		cfg: config{
 			DefaultModel:        "model-a",
-			Models:              []ModelConfig{{ID: "model-a", BaseURL: server.URL}},
+			Providers:           []ProviderConfig{{ID: "p1", BaseURL: server.URL}},
+			Models:              []ModelConfig{{ID: "model-a", ProviderID: "p1"}},
 			RequestTimeoutMS:    60000,
 			StreamIdleTimeoutMS: 50,
 		},
@@ -280,7 +284,8 @@ func TestStreamRequestTimeout(t *testing.T) {
 	p := &plugin{
 		cfg: config{
 			DefaultModel:        "model-a",
-			Models:              []ModelConfig{{ID: "model-a", BaseURL: server.URL}},
+			Providers:           []ProviderConfig{{ID: "p1", BaseURL: server.URL}},
+			Models:              []ModelConfig{{ID: "model-a", ProviderID: "p1"}},
 			RequestTimeoutMS:    50,
 			StreamIdleTimeoutMS: 600000,
 		},
@@ -319,5 +324,143 @@ func TestReadSSEAccumulatesToolCallDeltas(t *testing.T) {
 	var args map[string]string
 	if err := json.Unmarshal(call.FunctionCall.Arguments, &args); err != nil || args["pattern"] != "*.go" {
 		t.Fatalf("arguments = %s err = %v", call.FunctionCall.Arguments, err)
+	}
+}
+
+func TestWireContentExpandsFilesIntoImageParts(t *testing.T) {
+	messages := []pluginsdk.ChatMessage{{
+		Role: pluginsdk.RoleUser,
+		Text: "看这张图",
+		Files: []pluginsdk.File{
+			{Name: "a.png", Mime: "image/png", Data: []byte("hello")},
+			{Name: "b.png", Mime: "image/png", URL: "https://example.com/b.png"},
+		},
+	}}
+	wire := wireMessages(messages)
+	encoded, err := json.Marshal(wire[0].Content)
+	if err != nil {
+		t.Fatalf("marshal content: %v", err)
+	}
+	var parts []contentPart
+	if err := json.Unmarshal(encoded, &parts); err != nil {
+		t.Fatalf("content is not a parts array: %s", encoded)
+	}
+	if len(parts) != 3 {
+		t.Fatalf("parts = %d, want 3", len(parts))
+	}
+	if parts[0].Type != "text" || parts[0].Text != "看这张图" {
+		t.Fatalf("text part = %+v", parts[0])
+	}
+	if parts[1].Type != "image_url" || parts[1].ImageURL.URL != "data:image/png;base64,"+base64.StdEncoding.EncodeToString([]byte("hello")) {
+		t.Fatalf("inline image part = %+v", parts[1])
+	}
+	if parts[2].Type != "image_url" || parts[2].ImageURL.URL != "https://example.com/b.png" {
+		t.Fatalf("url image part = %+v", parts[2])
+	}
+
+	// 纯文本消息保持 string content，线上格式不变。
+	plain := wireMessages([]pluginsdk.ChatMessage{{Role: pluginsdk.RoleUser, Text: "hi"}})
+	encoded, err = json.Marshal(plain[0].Content)
+	if err != nil {
+		t.Fatalf("marshal plain content: %v", err)
+	}
+	if string(encoded) != `"hi"` {
+		t.Fatalf("plain content = %s, want string", encoded)
+	}
+}
+
+func TestStreamRejectsImagesOnNonVisionModel(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	p := &plugin{
+		cfg: config{
+			DefaultModel: "model-a",
+			Providers:    []ProviderConfig{{ID: "p1", BaseURL: server.URL}},
+			Models:       []ModelConfig{{ID: "model-a", ProviderID: "p1"}},
+		},
+		client: server.Client(),
+	}
+	_, err := p.stream(context.Background(), &pluginsdk.Request{ID: "test"}, &streamReq{
+		Model: "model-a",
+		Messages: []pluginsdk.ChatMessage{{
+			Role: pluginsdk.RoleUser,
+			Text: "hi",
+			Files: []pluginsdk.File{{Name: "a.png", Mime: "image/png", Data: []byte("x")}},
+		}},
+	})
+	if pluginsdk.Code(err) != codeLLMVisionUnsupported {
+		t.Fatalf("code = %q err = %v, want %s", pluginsdk.Code(err), err, codeLLMVisionUnsupported)
+	}
+
+	// vision 模型放行（后续会因上游挂起而超时，但错误码不是 vision）。
+	p.cfg.Models[0].Capabilities.Vision = true
+	idleCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, err = p.stream(idleCtx, &pluginsdk.Request{ID: "test"}, &streamReq{
+		Model: "model-a",
+		Messages: []pluginsdk.ChatMessage{{
+			Role: pluginsdk.RoleUser,
+			Text: "hi",
+			Files: []pluginsdk.File{{Name: "a.png", Mime: "image/png", Data: []byte("x")}},
+		}},
+	})
+	if pluginsdk.Code(err) == codeLLMVisionUnsupported {
+		t.Fatal("vision model must accept images")
+	}
+}
+
+func TestStreamPerRequestTimeoutOverride(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	// 全局 request_timeout=60s，请求覆盖为 50ms：应快速超时而不是等 60s。
+	p := &plugin{
+		cfg: config{
+			DefaultModel:        "model-a",
+			Providers:           []ProviderConfig{{ID: "p1", BaseURL: server.URL}},
+			Models:              []ModelConfig{{ID: "model-a", ProviderID: "p1"}},
+			RequestTimeoutMS:    60000,
+			StreamIdleTimeoutMS: 600000,
+		},
+		client: server.Client(),
+	}
+	start := time.Now()
+	_, err := p.stream(context.Background(), &pluginsdk.Request{ID: "test"}, &streamReq{
+		Model:             "model-a",
+		Messages:          []pluginsdk.ChatMessage{{Role: pluginsdk.RoleUser, Text: "hi"}},
+		RequestTimeoutMS:  50,
+	})
+	if pluginsdk.Code(err) != codeLLMTimeout {
+		t.Fatalf("code = %q err = %v, want %s", pluginsdk.Code(err), err, codeLLMTimeout)
+	}
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Fatalf("override not applied, stream took %s", elapsed)
+	}
+
+	// 全局 idle=600s，请求覆盖为 50ms：空闲超时同样快速生效。
+	p.cfg.StreamIdleTimeoutMS = 600000
+	p.cfg.RequestTimeoutMS = 60000
+	_, err = p.stream(context.Background(), &pluginsdk.Request{ID: "test"}, &streamReq{
+		Model:               "model-a",
+		Messages:            []pluginsdk.ChatMessage{{Role: pluginsdk.RoleUser, Text: "hi"}},
+		StreamIdleTimeoutMS: 50,
+	})
+	if pluginsdk.Code(err) != codeLLMTimeout {
+		t.Fatalf("idle override code = %q err = %v, want %s", pluginsdk.Code(err), err, codeLLMTimeout)
 	}
 }

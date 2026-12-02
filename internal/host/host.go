@@ -90,13 +90,11 @@ type wait struct {
 	kind   WaitKind
 	events []*Frame
 
-	capability     string
-	method         string
-	payload        json.RawMessage
-	cancelReason   string
-	cancelTimer    *time.Timer
-	pipeline       *pipelineState
-	targetPriority int
+	capability   string
+	method       string
+	payload      json.RawMessage
+	cancelReason string
+	cancelTimer  *time.Timer
 
 	// resCh / onEvent serve WaitHost (host-initiated calls).
 	// resCh is buffered 1; death closure and handleResponse write exactly one res into it.

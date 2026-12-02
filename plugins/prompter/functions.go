@@ -91,11 +91,16 @@ func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) e
 	if len(messages) == 0 {
 		return pluginsdk.ErrCode(pluginsdk.CodeHandlerError, "prompter has no model-visible messages")
 	}
-	facts, messages, err = p.maybeCompact(ctx, req, sessionID, model, facts, messages, tools)
-	if err != nil {
-		return err
-	}
 	turnID := strings.TrimSpace(in.Meta.TurnID)
+	if p.compactionFailedThisTurn(sessionID, turnID) {
+		// 本 turn 已失败过一次压缩：跳过重试，让上下文维持现状直到下一 turn。
+		logf("compaction retry skipped for session %s in turn %s", sessionID, turnID)
+	} else {
+		facts, messages, err = p.maybeCompact(ctx, req, sessionID, model, turnID, facts, messages, tools)
+		if err != nil {
+			return err
+		}
+	}
 	snapshot := buildSnapshotMeta(sessionID, model, baseline, messages, tools)
 	p.writeSnapshot(ctx, sessionID, snapshot)
 	p.rememberContext(sessionID, turnID, model, messages, tools, snapshot)
@@ -114,7 +119,7 @@ func prompterError(scope string, err error) error {
 func (p *plugin) maybeCompact(
 	ctx context.Context,
 	req *pluginsdk.Request,
-	sessionID, model string,
+	sessionID, model, turnID string,
 	facts []sessionFact,
 	messages []pluginsdk.ChatMessage,
 	tools toolCatalog,
@@ -123,6 +128,7 @@ func (p *plugin) maybeCompact(
 		SessionID: sessionID,
 		Model:     model,
 		ContextID: req.ContextID,
+		TurnID:    turnID,
 		Facts:     facts,
 		Messages:  messages,
 		Tools:     tools,

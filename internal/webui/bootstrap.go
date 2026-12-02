@@ -34,7 +34,10 @@ type BootstrapMount struct {
 type BootstrapPlugin struct {
 	host.PluginSnapshot
 	Settings *plugin.SettingsManifest `json:"settings,omitempty"`
-	Mounts   []MountRef               `json:"mounts,omitempty"`
+	// UI 透传 ui.entry 等声明，供自定义设置面板（settings.component）定位插件
+	// 前端模块；slot mount 的入口由 Mounts 单独描述。
+	UI     *plugin.UIManifest `json:"ui,omitempty"`
+	Mounts []MountRef         `json:"mounts,omitempty"`
 }
 
 type Bootstrap struct {

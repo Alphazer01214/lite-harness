@@ -100,10 +100,13 @@ type inboundCall struct {
 }
 
 // Handler wraps a HandleFunc with optional human-readable info (not used for routing).
+// kind is provide or consume: it decides whether the registration claims the
+// route or only joins the pipeline.
 type Handler struct {
 	Name        string
 	Description string
 	handleFunc  HandleFunc
+	kind        string
 }
 
 // NewHandler wraps fn with optional handler metadata.
@@ -172,27 +175,40 @@ func NewPlugin(name string) *Plugin {
 	}
 }
 
-// Register binds capability.method to handler.
+// Register binds capability.method to handler as its Provider: the plugin
+// claims the route when no other provider owns it.
 // Same-plugin re-register is last-wins (protocol §4.2).
 func (p *Plugin) Register(capability string, method string, handler HandleFunc) *Handler {
+	return p.addHandler(capability, method, handler, protocol.RegisterKindProvide)
+}
+
+// Consume binds capability.method to handler as a Consumer: the handler runs
+// ahead of the route owner in Priority order and hands the request on with
+// Request.Proceed. Consume never claims the route.
+// Registering the same key again is last-wins, regardless of kind.
+func (p *Plugin) Consume(capability string, method string, handler HandleFunc) *Handler {
+	return p.addHandler(capability, method, handler, protocol.RegisterKindConsume)
+}
+
+func (p *Plugin) addHandler(capability, method string, handler HandleFunc, kind string) *Handler {
 	if capability == "" || method == "" {
-		panic("Register: capability and method must be non-empty")
+		panic("Register/Consume: capability and method must be non-empty")
 	}
 	if handler == nil {
-		panic("Register: handler must be non-nil")
+		panic("Register/Consume: handler must be non-nil")
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	h := Handler{handleFunc: handler}
+	h := Handler{handleFunc: handler, kind: kind}
 	p.handlers[capability+"."+method] = h
 	return &h
-
 }
 
 // Registration is one registered (capability, method) → Handler entry.
 type Registration struct {
 	Capability string
 	Method     string
+	Kind       string
 	Handler    Handler
 }
 
@@ -203,7 +219,7 @@ func (p *Plugin) ListRegistered() []Registration {
 	out := make([]Registration, 0, len(p.handlers))
 	for key, h := range p.handlers {
 		capability, method, _ := strings.Cut(key, ".")
-		out = append(out, Registration{Capability: capability, Method: method, Handler: h})
+		out = append(out, Registration{Capability: capability, Method: method, Kind: h.kind, Handler: h})
 	}
 	return out
 }
@@ -230,6 +246,9 @@ func (p *Plugin) reportRegistered() {
 		entry := map[string]string{
 			"capability": r.Capability,
 			"method":     r.Method,
+		}
+		if r.Handler.kind == protocol.RegisterKindConsume {
+			entry["kind"] = protocol.RegisterKindConsume
 		}
 		if r.Handler.Name != "" {
 			entry["name"] = r.Handler.Name

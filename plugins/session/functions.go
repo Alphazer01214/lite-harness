@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -128,8 +129,8 @@ func (p *plugin) update(ctx context.Context, req *updateReq) (*updateResp, error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if req.Title == nil && req.Pinned == nil {
-		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "title or pinned is required")
+	if req.Title == nil && req.Pinned == nil && req.Model == nil {
+		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "title, pinned, or model is required")
 	}
 	var title *string
 	if req.Title != nil {
@@ -139,11 +140,19 @@ func (p *plugin) update(ctx context.Context, req *updateReq) (*updateResp, error
 		}
 		title = &trimmed
 	}
+	var model *string
+	if req.Model != nil {
+		trimmed := strings.TrimSpace(*req.Model)
+		if trimmed == "" {
+			return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "model must be non-empty")
+		}
+		model = &trimmed
+	}
 	st, err := p.get(req.SessionId)
 	if err != nil {
 		return nil, err
 	}
-	meta, err := st.updateMeta(title, req.Pinned)
+	meta, err := st.updateMeta(title, req.Pinned, model)
 	if err != nil {
 		return nil, errHandler(err)
 	}
@@ -151,6 +160,124 @@ func (p *plugin) update(ctx context.Context, req *updateReq) (*updateResp, error
 	p.index[st.id] = meta
 	p.mu.Unlock()
 	return &updateResp{Meta: meta}, nil
+}
+
+// truncateSession 把边界 user message 之后的所有 facts 就地丢弃（就地回退）。
+// 被丢弃的分支不保留；需要保留历史时用 forkSession。
+func (p *plugin) truncateSession(ctx context.Context, req *truncateReq) (*truncateResp, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if req.AfterSeq <= 0 {
+		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "after_seq must be positive")
+	}
+	st, err := p.get(req.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	if err := st.truncateAfter(req.AfterSeq); err != nil {
+		if errors.Is(err, errBoundaryNotFound) || errors.Is(err, errBoundaryNotUserMessage) {
+			return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, err.Error())
+		}
+		return nil, errHandler(err)
+	}
+	_, _, _, nextSeq, _ := st.snapshot()
+	return &truncateResp{
+		SessionId: st.id,
+		Truncated: true,
+		Boundary:  req.AfterSeq,
+		NextSeq:   nextSeq,
+	}, nil
+}
+
+// forkSession 从边界 user message 复制会话到新的子会话（分支回退）。
+// 原会话保持不动，父 meta 登记分支列表；子会话继承 workspace 与 model。
+func (p *plugin) forkSession(ctx context.Context, req *forkReq) (*forkResp, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	st, err := p.get(req.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	sourceMeta, _, _, _, _ := st.snapshot()
+	facts, _, err := st.readFacts()
+	if err != nil {
+		return nil, errHandler(err)
+	}
+
+	boundary := req.AfterSeq
+	if boundary <= 0 {
+		for i := len(facts) - 1; i >= 0; i-- {
+			if facts[i].Type == TypeMessage && facts[i].Role == pluginsdk.RoleUser {
+				boundary = facts[i].Seq
+				break
+			}
+		}
+		if boundary <= 0 {
+			return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "session has no user message to branch from")
+		}
+	} else {
+		found := false
+		for _, f := range facts {
+			if f.Seq == boundary {
+				if f.Type != TypeMessage || f.Role != pluginsdk.RoleUser {
+					return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, errBoundaryNotUserMessage.Error())
+				}
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, errBoundaryNotFound.Error())
+		}
+	}
+
+	copied := make([]factIn, 0, len(facts))
+	for _, f := range facts {
+		if f.Seq > boundary {
+			continue
+		}
+		copied = append(copied, factIn{
+			Type:        f.Type,
+			Role:        f.Role,
+			TextContent: f.TextContent,
+			Reasoning:   f.Reasoning,
+			Files:       f.Files,
+			ToolCalls:   f.ToolCalls,
+			ToolCallID:  f.ToolCallID,
+			Meta:        f.Meta,
+			Timestamp:   f.Timestamp,
+		})
+	}
+
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = strings.TrimSpace(sourceMeta.Title)
+		if title == "" {
+			title = "会话"
+		}
+		title = title + "（分支）"
+	}
+	newMeta, err := p.create(ctx, &createReq{
+		Title:           title,
+		Workspace:       sourceMeta.Workspace,
+		ParentSessionID: sourceMeta.SessionId,
+		Origin:          sourceMeta.Origin,
+		Model:           sourceMeta.Model,
+		Facts:           copied,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := st.addChild(newMeta.SessionId); err != nil {
+		return nil, errHandler(err)
+	}
+	parentMeta, _, _, _, _ := st.snapshot()
+	p.mu.Lock()
+	p.index[st.id] = parentMeta
+	p.mu.Unlock()
+	return &forkResp{Meta: *newMeta, CopiedFacts: len(copied)}, nil
 }
 
 func (p *plugin) deleteSession(ctx context.Context, req *deleteReq) (*deleteResp, error) {

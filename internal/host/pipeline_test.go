@@ -24,7 +24,9 @@ type testHost struct {
 
 // newTestHost builds a Host over scripted in-process "plugins": the test reads
 // the frames Host writes on each instance's pipe and answers with routeFrame.
-func newTestHost(t *testing.T, manifests []plugin.Manifest) *testHost {
+// Names listed in consumers get a consume registration for x.y; role is
+// explicit at registration, not read from the manifest.
+func newTestHost(t *testing.T, manifests []plugin.Manifest, consumers ...string) *testHost {
 	t.Helper()
 	th := &testHost{
 		Host:      New(plugin.Discoveries{}, func(string) {}),
@@ -57,6 +59,15 @@ func newTestHost(t *testing.T, manifests []plugin.Manifest) *testHost {
 			}
 		}()
 	}
+	for _, name := range consumers {
+		proc := th.Host.plugins[name]
+		if proc == nil {
+			t.Fatalf("consumer %s has no manifest", name)
+		}
+		proc.registrations = []RegistrationSnapshot{
+			{Capability: "x", Method: "y", Kind: RegisterKindConsume},
+		}
+	}
 	t.Cleanup(func() {
 		for _, instance := range th.instances {
 			_ = instance.out.Close()
@@ -66,11 +77,7 @@ func newTestHost(t *testing.T, manifests []plugin.Manifest) *testHost {
 }
 
 func consumerManifest(name string, priority int) plugin.Manifest {
-	return plugin.Manifest{
-		Name:     name,
-		Priority: priority,
-		Consumes: []plugin.ConsumesMethod{{Capability: "x", Method: "y"}},
-	}
+	return plugin.Manifest{Name: name, Priority: priority}
 }
 
 func providerManifest(name string, capabilities ...string) plugin.Manifest {
@@ -150,7 +157,7 @@ func TestProceedTwoConsumersReachOriginalCaller(t *testing.T) {
 		consumerManifest("audit", 20),
 		consumerManifest("guard", 10),
 		providerManifest("provider", "x"),
-	})
+	}, "audit", "guard")
 	th.setRoute("x", "y", "provider")
 
 	th.send("caller", businessRequest("caller-1"))
@@ -223,7 +230,7 @@ func TestProceedConsumerOwnCallStaysWithConsumer(t *testing.T) {
 		providerManifest("caller"),
 		consumerManifest("audit", 10),
 		providerManifest("provider", "x", "helper"),
-	})
+	}, "audit")
 	th.setRoute("x", "y", "provider")
 	th.setRoute("helper", "work", "provider")
 
@@ -270,7 +277,7 @@ func TestProceedProviderErrorReachesOriginalCaller(t *testing.T) {
 		providerManifest("caller"),
 		consumerManifest("audit", 10),
 		providerManifest("provider", "x"),
-	})
+	}, "audit")
 	th.setRoute("x", "y", "provider")
 
 	th.send("caller", businessRequest("caller-1"))
@@ -298,7 +305,7 @@ func TestProceedCancelFollowsCurrentHop(t *testing.T) {
 		providerManifest("caller"),
 		consumerManifest("audit", 10),
 		providerManifest("provider", "x"),
-	})
+	}, "audit")
 	th.setRoute("x", "y", "provider")
 
 	th.send("caller", businessRequest("caller-1"))
@@ -381,5 +388,74 @@ func TestProceedMissingPipelineCallFails(t *testing.T) {
 	result := th.next(t, "audit")
 	if result.ID != "audit-call" || result.ErrorCode != CodeMethodNotFound {
 		t.Fatalf("result = id %s code %s, want audit-call/%s", result.ID, result.ErrorCode, CodeMethodNotFound)
+	}
+}
+
+func TestProceedKeepsForwardIDAndDropsOldHopResponse(t *testing.T) {
+	th := newTestHost(t, []plugin.Manifest{
+		providerManifest("caller"),
+		consumerManifest("audit", 10),
+		providerManifest("provider", "x"),
+	}, "audit")
+	th.setRoute("x", "y", "provider")
+
+	th.send("caller", businessRequest("caller-1"))
+	hop1 := th.next(t, "audit")
+	th.send("audit", hostProceedRequest("audit-call", hop1.ID, nil))
+	assertProceedAck(t, th.next(t, "audit"), "audit-call")
+
+	hop2 := th.next(t, "provider")
+	if hop2.ID != hop1.ID {
+		t.Fatalf("forward id changed across hops: %s -> %s", hop1.ID, hop2.ID)
+	}
+
+	// A business res from any instance but the current hop must not complete
+	// the request; the pending entry no longer changes ids to hide old hops.
+	th.send("audit", &Frame{
+		Version: FrameVersion,
+		ID:      hop2.ID,
+		Type:    FrameResponse,
+		Payload: json.RawMessage(`{"stale":true}`),
+	})
+	th.noFrame(t, "caller")
+
+	th.send("provider", &Frame{
+		Version: FrameVersion,
+		ID:      hop2.ID,
+		Type:    FrameResponse,
+		Payload: json.RawMessage(`{"ok":true}`),
+	})
+	result := th.next(t, "caller")
+	if result.ID != "caller-1" || string(result.Payload) != `{"ok":true}` {
+		t.Fatalf("result = id %s payload %s, want caller-1/ok", result.ID, result.Payload)
+	}
+}
+
+func TestProceedFromRouteOwnerFails(t *testing.T) {
+	th := newTestHost(t, []plugin.Manifest{
+		providerManifest("caller"),
+		providerManifest("provider", "x"),
+	})
+	th.setRoute("x", "y", "provider")
+
+	th.send("caller", businessRequest("caller-1"))
+	hop := th.next(t, "provider")
+	th.send("provider", hostProceedRequest("provider-call", hop.ID, nil))
+	result := th.next(t, "provider")
+	if result.ID != "provider-call" || result.ErrorCode != CodeMethodNotFound {
+		t.Fatalf("proceed from owner = id %s code %s, want provider-call/%s",
+			result.ID, result.ErrorCode, CodeMethodNotFound)
+	}
+
+	// The original request stays pending: the owner can still answer it.
+	th.send("provider", &Frame{
+		Version: FrameVersion,
+		ID:      hop.ID,
+		Type:    FrameResponse,
+		Payload: json.RawMessage(`{"ok":true}`),
+	})
+	res := th.next(t, "caller")
+	if res.ID != "caller-1" || res.ErrorCode != "" {
+		t.Fatalf("result = id %s code %s, want caller-1 success", res.ID, res.ErrorCode)
 	}
 }
