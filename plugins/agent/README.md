@@ -12,6 +12,9 @@ Agent 接收 WebUI 输入，并驱动 Session、Prompter、LLM 与 Tools。
 | `loop.cancel` | 取消当前会话的执行 |
 | `agent.settings.get` | 读取 Agent 设置 |
 | `agent.settings.save` | 保存 Agent 设置 |
+| `plan.info` | 返回 `update_plan` Tool 定义 |
+| `plan.update` | 更新当前会话的任务计划 |
+| `plan.get` | 读取当前会话的最新计划 |
 
 `loop.turn` 接收 `workspace`、`session_id`、`user_input` 和 `model`。
 已有会话使用创建时的模型。
@@ -20,7 +23,7 @@ Agent 接收 WebUI 输入，并驱动 Session、Prompter、LLM 与 Tools。
 
 Agent 按 `max_steps` 执行模型与工具循环。
 
-1. 调用 `llm.stream`，只传模型选择和会话元数据。
+1. 调用 `llm.stream`，传模型选择、会话元数据和可选的预算检查点。
 2. 将助手消息写入 Session。
 3. 响应带 `usage` 时追加一条 `type=usage` 的 Fact。
 4. 没有 `tool_calls` 时返回最终回答。
@@ -42,6 +45,49 @@ Agent 按 `max_steps` 执行模型与工具循环。
 
 `serial` 模式完全保持旧的逐调用行为。
 
+## 软预算检查点
+
+Agent 在每个模型步把 `budget` 放进 `llm.stream` 的 `meta`：
+`step`、`max_steps`、`elapsed_ms`，以及可选的 `checkpoint` 触发原因。
+触发时机：
+
+- 每 10 步；
+- 达到步数预算的 50% 和 90%；
+- 剩余不超过 3 步；
+- 运行时间达到 10、20、30 分钟。
+
+同一检查点在一个 turn 内只触发一次。Agent 只产出原因字符串，Prompter 把它作为一次性消息附加到本次模型请求，不写 runtime context。
+计划存在未完成项时，检查点会附带“计划已 N 步未更新”的提醒，要求调用 `update_plan`。
+检查点同时发出 `loop.progress` 事件，携带 `step`、`max_steps`、`elapsed_ms` 和计划完成数；Session UI 在聊天状态中显示“第 N/M 步 · 计划 x/y”。
+
+## Plan
+
+Agent 通过 `plan` Capability 暴露 `update_plan` 工具。
+`plan.update` 接收 `items` 和可选 `note`，写入 `type=plan` 的 Fact。
+Fact 的 `role` 为 `host`，`meta` 包含 `items`、`note` 和 `turn_id`。
+`items` 状态为 `pending`、`in_progress` 或 `completed`。
+
+最新 `plan` Fact 由 Prompter 注入模型上下文。
+Agent UI 提供 `agent-plan` 组件，挂载在 bottom slot。
+入口是按钮而不是常驻列表，与子代理 / MCP 面板一致：
+
+- 有活动计划时，Host 顶栏显示「任务计划」按钮。
+- bottom dock 同样显示「任务计划」按钮。
+- 点击任一按钮都会展开同一个原生 dialog。
+
+组件通过 `liteagent:session-changed` 跟随活动会话，并轮询 `plan.get` 刷新，不依赖 Session UI 的内部 store。
+组件发布 `liteagent:plan-state` 供 Host 顶栏显示进度，并监听 `liteagent:plan-open` 打开 dialog。
+top slot 由 Host 保留，插件组件不能挂载。
+
+`plan.update` 只记录计划，不改变 Agent Loop。
+
+## 计划门
+
+当模型给出最终回答（没有 tool_calls）而本 turn 的计划仍有 `pending` 或 `in_progress` 项时，
+Agent 会插入一次“最终回答被拦截”的检查点并继续循环：
+模型需要完成剩余项，或调用 `update_plan` 如实记录已完成/受阻状态。
+同一 turn 只拦截一次，避免死循环；旧 turn 的计划不会拦截新 turn。
+
 ## Usage
 
 `usage` Fact 的 `role` 为 `host`。
@@ -52,11 +98,12 @@ Agent 不估算 token。
 ## 下游请求
 
 Agent 不组装模型可见内容。
-`llm.stream` 的 `meta` 包含 `session_id`、`turn_id`、`workspace` 和 `model`。
-Prompter 根据 Session Facts 装配 `messages` 和 `tools`。
+`llm.stream` 的 `meta` 包含 `session_id`、`turn_id`、`workspace`、`model` 和可选的 `budget`。
+Prompter 根据 Session Facts 装配 `messages` 和 `tools`，并只在 `budget.checkpoint` 非空时渲染检查点段落。
 
 助手消息的 `text`、`reasoning` 和 `tool_calls` 都写回 Session。
-工具结果保留 `tool_call_id`、`is_error`、`truncated` 和 `meta`。
+工具结果保留 `tool_call_id`、`is_error`、`truncated`、`meta` 和图片 `files`。
+`files` 只接收 `image/*`，单张不超过 5 MiB，最多 4 张。
 
 ## Settings
 

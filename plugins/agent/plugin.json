@@ -3,15 +3,22 @@
   "version": "0.1.0",
   "protocol": 1,
   "entry": "agent",
-  "provides": ["loop", "agent"],
+  "provides": ["loop", "agent", "plan"],
+  "tool_providers": ["plan"],
   "requires": ["session", "llm", "tool"],
   "depends_on": ["session", "prompter", "tools", "llm-openai"],
   "autostart": true,
+  "ui": {
+    "entry": "ui/main.js",
+    "components": [
+      { "tag": "agent-plan", "mount_id": "plan", "slot": "bottom" }
+    ]
+  },
   "settings": {
     "get": { "capability": "agent", "method": "settings.get" },
     "save": { "capability": "agent", "method": "settings.save" },
     "schema": [
-      { "key": "max_steps", "label": "Max steps", "type": "number", "required": true },
+      { "key": "max_steps", "label": "最大步数", "type": "number", "required": true },
       {
         "key": "tool_parallelism",
         "label": "工具并行",
@@ -28,8 +35,6 @@
         "label": "最大并行工具数",
         "type": "number",
         "required": true,
-        "min": 1,
-        "max": 8,
         "description": "同一模型步内同时执行的工具上限。"
       }
     ]

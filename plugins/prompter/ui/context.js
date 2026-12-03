@@ -1,13 +1,12 @@
-import {
-	callPrompter,
-	clear,
-	errorMessage,
-	node,
-	stringify,
-} from "./client.js";
+// Context panel: shows the exact model-visible context of the active session.
+// The component only reads (prompter.context.get) and re-syncs on push state,
+// tab activation, session switches and settled turns; it never mutates context.
+import { PluginElement } from "/platform/ui/base.js";
+import { css, html, repeat, when, classMap } from "/platform/ui/lit.js";
+import { errorMessage, stringify } from "./client.js";
 import { panelStyles } from "./styles.js";
 
-const CONTEXT_CSS = `
+const CONTEXT_CSS = css`
 :host {
 	display: block;
 	height: 100%;
@@ -190,10 +189,10 @@ const CONTEXT_CSS = `
 	letter-spacing: .02em;
 	opacity: .9;
 }
-.role-system { color: #5b6470; }
+.role-system { color: var(--text-muted); }
 .role-user { color: var(--accent-strong, #2f4bd8); background: var(--accent-soft, #eef3ff); }
-.role-assistant { color: #2e7d32; background: #eaf5ea; }
-.role-tool { color: #a15c00; background: #fff4e0; }
+.role-assistant { color: var(--success); background: color-mix(in srgb, var(--success) 12%, transparent); }
+.role-tool { color: var(--warning); background: var(--warning-surface); }
 .msg-seq {
 	flex: none;
 	color: var(--text-muted, #7a828d);
@@ -385,13 +384,33 @@ function messagePreview(message) {
 	return "(空)";
 }
 
-class PrompterContext extends HTMLElement {
-	static tabTitle = "Context";
+export class PrompterContext extends PluginElement {
+	static tabTitle = "上下文";
 	static tabOrder = 20;
+
+	static properties = {
+		data: { state: true },
+		error: { state: true },
+		loading: { state: true },
+		sessionId: { state: true },
+		section: { state: true },
+		expanded: { state: true },
+		messageWindow: { state: true },
+	};
+
+	static styles = [panelStyles, CONTEXT_CSS];
+
+	#onTabShow = () => this.resync();
+	#onSessionChanged = (event) => this.applySession(event?.detail?.session_id);
+	#onTurnSettled = (event) => {
+		if (this.hidden) return;
+		const sessionId = String(event?.detail?.session_id || "");
+		if (sessionId && sessionId !== this.sessionId) return;
+		this.resync();
+	};
 
 	constructor() {
 		super();
-		this.attachShadow({ mode: "open" });
 		this.data = null;
 		this.error = "";
 		this.loading = false;
@@ -403,63 +422,28 @@ class PrompterContext extends HTMLElement {
 		this.section = "messages";
 		this.expanded = new Set();
 		this.messageWindow = 40;
-		this.onTabShow = () => this.resync();
-		this.onSessionChanged = (event) => this.applySession(event?.detail?.session_id);
-		this.onTurnSettled = (event) => {
-			if (this.hidden) return;
-			const sessionId = String(event?.detail?.session_id || "");
-			if (sessionId && sessionId !== this.sessionId) return;
-			this.resync();
-		};
+		this.state = null;
 	}
 
 	connectedCallback() {
-		this.shadowRoot.innerHTML = `<style>${panelStyles}${CONTEXT_CSS}</style>
-			<div class="panel">
-				<header class="head">
-					<div class="head-line">
-						<span class="title">Context</span>
-						<span class="badge" data-source>—</span>
-						<span class="spacer"></span>
-						<span class="updated" data-updated></span>
-						<button type="button" data-refresh title="刷新上下文" aria-label="刷新上下文">↻</button>
-					</div>
-					<div class="ctx-meta" data-meta></div>
-					<div class="ctx-usage" data-usage></div>
-				</header>
-				<div class="tabs" data-tabs role="tablist" aria-label="Context 分区"></div>
-				<div class="error" data-error hidden></div>
-				<div class="scroll">
-					<div class="ctx-body" data-body></div>
-					<div class="ctx-empty" data-empty hidden></div>
-				</div>
-			</div>`;
-		this.els = {
-			source: this.shadowRoot.querySelector("[data-source]"),
-			updated: this.shadowRoot.querySelector("[data-updated]"),
-			refresh: this.shadowRoot.querySelector("[data-refresh]"),
-			meta: this.shadowRoot.querySelector("[data-meta]"),
-			usage: this.shadowRoot.querySelector("[data-usage]"),
-			tabs: this.shadowRoot.querySelector("[data-tabs]"),
-			error: this.shadowRoot.querySelector("[data-error]"),
-			body: this.shadowRoot.querySelector("[data-body]"),
-			empty: this.shadowRoot.querySelector("[data-empty]"),
-		};
-		this.els.refresh.addEventListener("click", () => this.resync());
-		this.addEventListener("liteagent:tab-show", this.onTabShow);
-		globalThis.addEventListener?.("liteagent:session-changed", this.onSessionChanged);
-		globalThis.addEventListener?.("liteagent:turn-settled", this.onTurnSettled);
+		super.connectedCallback();
+		this.addEventListener("liteagent:tab-show", this.#onTabShow);
+		globalThis.addEventListener?.("liteagent:session-changed", this.#onSessionChanged);
+		globalThis.addEventListener?.("liteagent:turn-settled", this.#onTurnSettled);
 		this.requestActiveSession();
 		if (!this.loading) this.resync();
 	}
 
 	disconnectedCallback() {
-		this.removeEventListener("liteagent:tab-show", this.onTabShow);
-		globalThis.removeEventListener?.("liteagent:session-changed", this.onSessionChanged);
-		globalThis.removeEventListener?.("liteagent:turn-settled", this.onTurnSettled);
+		this.removeEventListener("liteagent:tab-show", this.#onTabShow);
+		globalThis.removeEventListener?.("liteagent:session-changed", this.#onSessionChanged);
+		globalThis.removeEventListener?.("liteagent:turn-settled", this.#onTurnSettled);
 		clearTimeout(this.refreshTimer);
+		super.disconnectedCallback();
 	}
 
+	// 跨面板共享的“当前活动会话”信号由 Session UI 广播；晚挂载的组件通过
+	// session-request 主动查询一次，避免依赖挂载顺序。
 	requestActiveSession() {
 		try {
 			globalThis.dispatchEvent?.(new CustomEvent("liteagent:session-request"));
@@ -474,16 +458,15 @@ class PrompterContext extends HTMLElement {
 		this.sessionId = next;
 		this.data = null;
 		this.error = "";
-		this.expanded.clear();
+		this.expanded = new Set();
 		this.messageWindow = 40;
 		this.loadSeq += 1;
 		clearTimeout(this.refreshTimer);
-		this.render();
 		if (!this.hidden) this.resync();
 	}
 
 	async resync() {
-		if (!this.els) return undefined;
+		if (!this.isConnected) return undefined;
 		if (this.loading) {
 			this.pending = true;
 			return this.loadingPromise;
@@ -491,8 +474,6 @@ class PrompterContext extends HTMLElement {
 		const seq = ++this.loadSeq;
 		const sessionId = this.sessionId;
 		this.loading = true;
-		this.els.refresh.setAttribute("disabled", "");
-		this.render();
 		this.loadingPromise = this.load(sessionId)
 			.then((data) => {
 				if (seq !== this.loadSeq) return;
@@ -505,8 +486,6 @@ class PrompterContext extends HTMLElement {
 			})
 			.finally(() => {
 				this.loading = false;
-				this.els?.refresh?.removeAttribute("disabled");
-				this.render();
 				if (this.pending) {
 					this.pending = false;
 					this.resync();
@@ -517,7 +496,17 @@ class PrompterContext extends HTMLElement {
 
 	async load(sessionId = this.sessionId) {
 		if (!sessionId) return { source: "none", messages: [], tools: [] };
-		return callPrompter("context.get", { session_id: sessionId });
+		return this.call("context.get", { session_id: sessionId });
+	}
+
+	// The platform bridge dispatches through Lit context and falls back to
+	// globalThis.LiteAgent, so capability/method names stay identical to the
+	// pre-Lit component.
+	async call(method, payload = {}) {
+		if (!this.bridge || typeof this.bridge.call !== "function") {
+			throw new Error("LiteAgent bridge is unavailable");
+		}
+		return this.bridge.call("prompter", method, payload ?? {});
 	}
 
 	setData(state) {
@@ -535,139 +524,108 @@ class PrompterContext extends HTMLElement {
 		}
 	}
 
-	render() {
-		if (!this.els) return;
-		const data = this.data;
-		const source = data?.source || "none";
-		this.els.source.textContent = sourceLabel(source);
-		this.els.source.dataset.kind = source;
-		this.els.source.title = source;
-		this.els.updated.textContent = data?.assembled_at ? clockTime(data.assembled_at) : "";
-		this.renderMeta(data, source);
-		this.renderUsage(data?.usage);
-		this.renderTabs(data);
-		this.renderError();
-
-		clear(this.els.body);
-		const messages = Array.isArray(data?.messages) ? data.messages : [];
-		const tools = Array.isArray(data?.tools) ? data.tools : [];
-		const hasData = Boolean(data) && source !== "none";
-
-		if (!this.sessionId) {
-			this.showEmpty("选择一个会话后，这里会显示它最近一次模型可见的上下文。");
-			return;
-		}
-		if (this.loading && !data) {
-			this.showEmpty("加载中…");
-			return;
-		}
-		if (!hasData) {
-			this.showEmpty("还没有模型可见的上下文。运行一轮对话后再查看。");
-			return;
-		}
-		this.els.empty.hidden = true;
-
-		if (this.section === "tools") {
-			this.renderTools(tools);
-			return;
-		}
-		if (this.section === "snapshot") {
-			this.renderSnapshot(data);
-			return;
-		}
-		this.renderMessages(messages);
+	#selectSection(value) {
+		if (this.section === value) return;
+		this.section = value;
 	}
 
-	showEmpty(text) {
-		this.els.empty.textContent = text;
-		this.els.empty.hidden = Boolean(this.error);
+	#showEarlier() {
+		this.messageWindow += 40;
 	}
 
-	renderMeta(data, source) {
-		clear(this.els.meta);
-		if (!data || source === "none") {
-			this.els.meta.title = "";
-			return;
-		}
-		const parts = [];
-		if (data.session_id) parts.push(["ctx-session", shortId(data.session_id)]);
-		if (data.model) parts.push(["ctx-model", data.model]);
-		parts.forEach(([className, text], index) => {
-			if (index > 0) this.els.meta.append(node("span", "ctx-dot", "·"));
-			this.els.meta.append(node("span", className, text));
-		});
-		this.els.meta.title = `session ${data.session_id || "—"}${data.turn_id ? ` · turn ${data.turn_id}` : ""}`;
+	#toggleMessage(seq) {
+		const next = !this.expanded.has(seq);
+		const expanded = new Set(this.expanded);
+		if (next) expanded.add(seq);
+		else expanded.delete(seq);
+		this.expanded = expanded;
 	}
 
-	renderUsage(usage) {
-		clear(this.els.usage);
-		if (!usage) return;
-		const prompt = Number(usage.prompt_tokens) || 0;
-		const completion = Number(usage.completion_tokens) || 0;
-		const total = Number(usage.total_tokens) || 0;
-		const window = Number(usage.context_window) || 0;
-		const percent = Number(usage.percent) || 0;
-		const messages = Number(usage.message_count) || 0;
-		const tools = Number(usage.tool_count) || 0;
-
-		const line = node("div", "ctx-usage-line");
-		if (total > 0 || prompt > 0) {
-			line.append(node("strong", "", formatCompact(prompt || total)));
-			if (window > 0) line.append(node("span", "muted", `/ ${formatCompact(window)} tokens`));
-			else line.append(node("span", "muted", "prompt tokens"));
-			if (window > 0 && prompt > 0) line.append(node("span", "ctx-percent", `${percent}%`));
-		} else {
-			line.append(node("span", "muted", "尚无真实用量记录"));
-		}
-		this.els.usage.append(line);
-		if (window > 0 && prompt > 0) {
-			const bar = node("div", "ctx-progress");
-			const fill = node("div", "ctx-progress-fill");
-			fill.style.width = `${Math.min(100, Math.max(0, percent))}%`;
-			bar.append(fill);
-			this.els.usage.append(bar);
-		}
-		const meta = [`${messages} 条消息`, `${tools} 个工具`];
-		if (completion > 0) meta.push(`输出 ${formatCompact(completion)}`);
-		this.els.usage.append(node("div", "ctx-usage-meta", meta.join(" · ")));
-	}
-
-	renderTabs(data) {
-		clear(this.els.tabs);
+	#tabs(data) {
 		const messages = Array.isArray(data?.messages) ? data.messages.length : 0;
 		const tools = Array.isArray(data?.tools) ? data.tools.length : 0;
-		const entries = [
+		return [
 			["messages", "消息", messages],
 			["tools", "工具", tools],
 			["snapshot", "快照", null],
 		];
-		for (const [value, label, count] of entries) {
-			const active = this.section === value;
-			const button = node("button", `tab${active ? " active" : ""}`, label);
-			button.type = "button";
-			button.dataset.section = value;
-			button.setAttribute("role", "tab");
-			button.setAttribute("aria-selected", String(active));
-			if (count !== null) button.append(node("span", "count", String(count)));
-			button.addEventListener("click", () => {
-				if (this.section === value) return;
-				this.section = value;
-				this.render();
-			});
-			this.els.tabs.append(button);
-		}
 	}
 
-	renderError() {
-		this.els.error.hidden = !this.error;
-		this.els.error.textContent = this.error;
+	#emptyText(data, messages, tools, hasData) {
+		if (!this.sessionId) return "选择一个会话后，这里会显示它最近一次模型可见的上下文。";
+		if (this.loading && !data) return "加载中…";
+		if (!hasData) return "还没有模型可见的上下文。运行一轮对话后再查看。";
+		if (this.section === "tools" && tools.length === 0) return "本轮没有暴露工具。";
+		if (this.section === "snapshot" && !data?.snapshot) return "本次请求没有快照。";
+		if (this.section === "messages" && messages.length === 0) return "模型可见消息为空。";
+		return "";
 	}
 
-	renderMessages(messages) {
-		if (messages.length === 0) {
-			this.showEmpty("模型可见消息为空。");
-			return;
+	#renderMeta(data, source) {
+		const hasMeta = Boolean(data) && source !== "none";
+		const parts = [];
+		if (hasMeta) {
+			if (data.session_id) parts.push(["ctx-session", shortId(data.session_id)]);
+			if (data.model) parts.push(["ctx-model", data.model]);
 		}
+		const title = hasMeta
+			? `session ${data.session_id || "—"}${data.turn_id ? ` · turn ${data.turn_id}` : ""}`
+			: "";
+		return html`
+			<div class="ctx-meta" title=${title}>
+				${parts.map(([className, text], index) => html`
+					${index > 0 ? html`<span class="ctx-dot">·</span>` : null}
+					<span class=${className}>${text}</span>
+				`)}
+			</div>
+		`;
+	}
+
+	#renderUsage(usage) {
+		if (!usage) return null;
+		const prompt = Number(usage.prompt_tokens) || 0;
+		const completion = Number(usage.completion_tokens) || 0;
+		const total = Number(usage.total_tokens) || 0;
+		const contextWindow = Number(usage.context_window) || 0;
+		const percent = Number(usage.percent) || 0;
+		const messages = Number(usage.message_count) || 0;
+		const tools = Number(usage.tool_count) || 0;
+		const meta = [`${messages} 条消息`, `${tools} 个工具`];
+		if (completion > 0) meta.push(`输出 ${formatCompact(completion)}`);
+		const showBar = contextWindow > 0 && prompt > 0;
+		return html`
+			<div class="ctx-usage">
+				<div class="ctx-usage-line">
+					${total > 0 || prompt > 0
+						? html`
+							<strong>${formatCompact(prompt || total)}</strong>
+							${contextWindow > 0
+								? html`<span class="muted">/ ${formatCompact(contextWindow)} tokens</span>`
+								: html`<span class="muted">prompt tokens</span>`}
+							${showBar ? html`<span class="ctx-percent">${percent}%</span>` : null}
+						`
+						: html`<span class="muted">尚无真实用量记录</span>`}
+				</div>
+				${showBar
+					? html`
+						<div class="ctx-progress">
+							<div class="ctx-progress-fill" style="width:${Math.min(100, Math.max(0, percent))}%"></div>
+						</div>
+					`
+					: null}
+				<div class="ctx-usage-meta">${meta.join(" · ")}</div>
+			</div>
+		`;
+	}
+
+	#renderBody(data, messages, tools, hasData) {
+		if (!this.sessionId || (this.loading && !data) || !hasData) return null;
+		if (this.section === "tools") return this.#renderTools(tools);
+		if (this.section === "snapshot") return data?.snapshot ? this.#renderSnapshot(data) : null;
+		return messages.length > 0 ? this.#renderMessages(messages) : null;
+	}
+
+	#renderMessages(messages) {
 		const pinned = [];
 		if (messages[0]?.role === "system") pinned.push(messages[0]);
 		if (messages[1]?.role === "user" && String(messages[1].text || "").trim().startsWith("<runtime_context>")) {
@@ -675,112 +633,89 @@ class PrompterContext extends HTMLElement {
 		}
 		const rest = messages.slice(pinned.length);
 		const start = Math.max(0, rest.length - this.messageWindow);
-		const shownRest = rest.slice(start);
-
-		for (const message of pinned) this.els.body.append(this.renderMessage(message));
-		if (start > 0) {
-			const more = node("div", "msg-more");
-			const button = node("button", "", `显示更早的 ${start} 条`);
-			button.type = "button";
-			button.addEventListener("click", () => {
-				this.messageWindow += 40;
-				this.render();
-			});
-			more.append(button);
-			this.els.body.append(more);
-		}
-		for (const message of shownRest) this.els.body.append(this.renderMessage(message));
+		const shown = rest.slice(start);
+		return html`
+			${repeat(pinned, (message, index) => `pinned-${index}-${message?.seq || 0}`, (message) => this.#renderMessage(message))}
+			${when(start > 0, () => html`
+				<div class="msg-more">
+					<button type="button" @click=${() => this.#showEarlier()}>显示更早的 ${start} 条</button>
+				</div>
+			`)}
+			${repeat(shown, (message, index) => message?.seq ? `seq-${message.seq}` : `tail-${index}`, (message) => this.#renderMessage(message))}
+		`;
 	}
 
-	renderMessage(message) {
+	#renderMessage(message) {
 		const seq = Number(message?.seq) || 0;
 		const role = String(message?.role || "unknown");
 		const open = this.expanded.has(seq);
-		const row = node("div", `msg${open ? " open" : ""}`);
-		const head = node("button", "msg-head");
-		head.type = "button";
-		head.setAttribute("aria-expanded", String(open));
-		head.append(
-			node("span", `role role-${role.replace(/[^a-z0-9_-]/gi, "")}`, role),
-			node("span", "msg-seq", seq ? `#${seq}` : ""),
-			node("span", "msg-preview", oneLine(messagePreview(message))),
-			node("span", "chevron", "›"),
-		);
-		row.append(head);
-
-		const body = node("div", "msg-body");
-		body.hidden = !open;
 		const text = String(message?.text || "");
-		if (text) {
-			body.append(node("pre", "msg-text", text));
-		}
 		const note = [];
 		if (message?.truncated) note.push("正文已截断");
 		if (message?.tool_call_id) note.push(`工具调用 ${message.tool_call_id}`);
-		if (note.length) body.append(node("div", "msg-note", note.join(" · ")));
-
-		if (message?.reasoning) {
-			const details = node("details", "msg-sub");
-			details.append(
-				node("summary", "", `思考过程 · ${String(message.reasoning).length.toLocaleString()} 字符`),
-				node("pre", "", String(message.reasoning)),
-			);
-			body.append(details);
-		}
-		if (Array.isArray(message?.tool_calls) && message.tool_calls.length > 0) {
-			const details = node("details", "msg-sub");
-			details.append(
-				node("summary", "", `工具调用 · ${message.tool_calls.length}`),
-				node("pre", "", stringify(message.tool_calls)),
-			);
-			body.append(details);
-		}
-		if (Array.isArray(message?.files) && message.files.length > 0) {
-			const details = node("details", "msg-sub");
-			details.append(
-				node("summary", "", `文件 · ${message.files.length}`),
-				node("pre", "", stringify(message.files)),
-			);
-			body.append(details);
-		}
-		row.append(body);
-
-		head.addEventListener("click", () => {
-			const next = !this.expanded.has(seq);
-			if (next) this.expanded.add(seq);
-			else this.expanded.delete(seq);
-			row.classList.toggle("open", next);
-			body.hidden = !next;
-			head.setAttribute("aria-expanded", String(next));
-		});
-		return row;
+		const toolCalls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
+		const files = Array.isArray(message?.files) ? message.files : [];
+		return html`
+			<div class=${classMap({ msg: true, open })}>
+				<button
+					type="button"
+					class="msg-head"
+					aria-expanded=${String(open)}
+					@click=${() => this.#toggleMessage(seq)}
+				>
+					<span class=${`role role-${role.replace(/[^a-z0-9_-]/gi, "")}`}>${role}</span>
+					<span class="msg-seq">${seq ? `#${seq}` : ""}</span>
+					<span class="msg-preview">${oneLine(messagePreview(message))}</span>
+					<span class="chevron">›</span>
+				</button>
+				<div class="msg-body" ?hidden=${!open}>
+					${text ? html`<pre class="msg-text">${text}</pre>` : null}
+					${note.length ? html`<div class="msg-note">${note.join(" · ")}</div>` : null}
+					${message?.reasoning
+						? html`
+							<details class="msg-sub">
+								<summary>思考过程 · ${String(message.reasoning).length.toLocaleString()} 字符</summary>
+								<pre>${String(message.reasoning)}</pre>
+							</details>
+						`
+						: null}
+					${toolCalls.length > 0
+						? html`
+							<details class="msg-sub">
+								<summary>工具调用 · ${toolCalls.length}</summary>
+								<pre>${stringify(toolCalls)}</pre>
+							</details>
+						`
+						: null}
+					${files.length > 0
+						? html`
+							<details class="msg-sub">
+								<summary>文件 · ${files.length}</summary>
+								<pre>${stringify(files)}</pre>
+							</details>
+						`
+						: null}
+				</div>
+			</div>
+		`;
 	}
 
-	renderTools(tools) {
-		if (tools.length === 0) {
-			this.showEmpty("本轮没有暴露工具。");
-			return;
-		}
-		for (const tool of tools) {
-			const details = node("details", "ctx-tool");
-			const summary = node("summary");
-			summary.append(
-				node("span", "ctx-tool-name", tool.name || "tool"),
-				node("span", "ctx-tool-desc", oneLine(tool.description || "")),
-			);
-			details.append(summary);
-			if (tool.parameters) details.append(node("pre", "", stringify(tool.parameters)));
-			this.els.body.append(details);
-		}
+	#renderTools(tools) {
+		return html`
+			${repeat(tools, (tool, index) => `${tool?.name || "tool"}-${index}`, (tool) => html`
+				<details class="ctx-tool">
+					<summary>
+						<span class="ctx-tool-name">${tool.name || "tool"}</span>
+						<span class="ctx-tool-desc">${oneLine(tool.description || "")}</span>
+					</summary>
+					${tool.parameters ? html`<pre>${stringify(tool.parameters)}</pre>` : null}
+				</details>
+			`)}
+		`;
 	}
 
-	renderSnapshot(data) {
-		const snapshot = data?.snapshot;
-		if (!snapshot) {
-			this.showEmpty("本次请求没有快照。");
-			return;
-		}
-		const grid = node("dl", "ctx-snapshot");
+	#renderSnapshot(data) {
+		const snapshot = data.snapshot;
 		const fields = [
 			["turn", shortId(data.turn_id || "—"), data.turn_id || ""],
 			["surface seqs", Array.isArray(snapshot.surface_seqs) && snapshot.surface_seqs.length
@@ -794,14 +729,64 @@ class PrompterContext extends HTMLElement {
 				? snapshot.tool_names.join(", ")
 				: "—", ""],
 		];
-		for (const [label, value, full] of fields) {
-			grid.append(node("dt", "", label));
-			const wrap = label === "tool names" || label === "surface seqs";
-			const cell = node("dd", wrap ? "wrap" : "", String(value));
-			if (full && full !== value) cell.title = String(full);
-			grid.append(cell);
-		}
-		this.els.body.append(grid);
+		return html`
+			<dl class="ctx-snapshot">
+				${fields.map(([label, value, full]) => {
+					const wrap = label === "tool names" || label === "surface seqs";
+					return html`
+						<dt>${label}</dt>
+						<dd class=${wrap ? "wrap" : ""} title=${full && full !== value ? String(full) : ""}>${String(value)}</dd>
+					`;
+				})}
+			</dl>
+		`;
+	}
+
+	render() {
+		const data = this.data;
+		const source = data?.source || "none";
+		const messages = Array.isArray(data?.messages) ? data.messages : [];
+		const tools = Array.isArray(data?.tools) ? data.tools : [];
+		const hasData = Boolean(data) && source !== "none";
+		const empty = this.#emptyText(data, messages, tools, hasData);
+		return html`
+			<div class="panel">
+				<header class="head">
+					<div class="head-line">
+						<span class="title">上下文</span>
+						<span class="badge" data-kind=${source} title=${source}>${sourceLabel(source)}</span>
+						<span class="spacer"></span>
+						<span class="updated">${data?.assembled_at ? clockTime(data.assembled_at) : ""}</span>
+						<button
+							type="button"
+							title="刷新上下文"
+							aria-label="刷新上下文"
+							?disabled=${this.loading}
+							@click=${() => this.resync()}
+						>↻</button>
+					</div>
+					${this.#renderMeta(data, source)}
+					${this.#renderUsage(data?.usage)}
+				</header>
+				<div class="tabs" role="tablist" aria-label="上下文分区">
+					${repeat(this.#tabs(data), ([value]) => value, ([value, label, count]) => html`
+						<button
+							type="button"
+							class=${classMap({ tab: true, active: this.section === value })}
+							data-section=${value}
+							role="tab"
+							aria-selected=${String(this.section === value)}
+							@click=${() => this.#selectSection(value)}
+						>${label}${count !== null ? html`<span class="count">${count}</span>` : null}</button>
+					`)}
+				</div>
+				<div class="error" ?hidden=${!this.error}>${this.error}</div>
+				<div class="scroll">
+					<div class="ctx-body">${this.#renderBody(data, messages, tools, hasData)}</div>
+					<div class="ctx-empty" ?hidden=${!empty || Boolean(this.error)}>${empty}</div>
+				</div>
+			</div>
+		`;
 	}
 }
 

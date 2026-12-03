@@ -12,7 +12,11 @@ import (
 type plugin struct {
 	sdk               *pluginsdk.Plugin
 	cfg               config
+	configPath        string
 	configDiagnostics []diagnostic
+
+	configMu       sync.RWMutex
+	configRevision int64
 
 	mu          sync.Mutex
 	catalog     *catalog
@@ -32,6 +36,28 @@ func createPlugin() *plugin {
 	return &plugin{
 		sdk:               pluginsdk.NewPlugin("tools"),
 		cfg:               cfg,
+		configPath:        configPath,
 		configDiagnostics: diagnostics,
 	}
+}
+
+func (p *plugin) currentConfig() config {
+	p.configMu.RLock()
+	defer p.configMu.RUnlock()
+	return p.cfg
+}
+
+func (p *plugin) replaceConfig(cfg config) {
+	p.configMu.Lock()
+	p.cfg = cfg
+	p.configMu.Unlock()
+}
+
+// invalidateCatalog forces the next list/call to rebuild the catalog and
+// discards a refresh that started with the previous configuration.
+func (p *plugin) invalidateCatalog() {
+	p.mu.Lock()
+	p.catalog = nil
+	p.configRevision++
+	p.mu.Unlock()
 }

@@ -24,12 +24,15 @@ type callAttachMeta struct {
 	Capability string          `json:"capability"`
 	Method     string          `json:"method"`
 	Request    json.RawMessage `json:"request,omitempty"`
-	Status     string          `json:"status"`
-	StartedAt  int64           `json:"started_at"`
-	FinishedAt int64           `json:"finished_at,omitempty"`
-	FirstSeq   uint64          `json:"first_seq"`
-	NextSeq    uint64          `json:"next_seq"`
-	Truncated  bool            `json:"truncated"`
+	// SessionID is authoritative even when the replay below is truncated: a
+	// refreshed page binds the recovered turn to its session from this header.
+	SessionID  string `json:"session_id,omitempty"`
+	Status     string `json:"status"`
+	StartedAt  int64  `json:"started_at"`
+	FinishedAt int64  `json:"finished_at,omitempty"`
+	FirstSeq   uint64 `json:"first_seq"`
+	NextSeq    uint64 `json:"next_seq"`
+	Truncated  bool   `json:"truncated"`
 }
 
 type callAttachEvent struct {
@@ -103,6 +106,7 @@ func (s *Server) serveCallAttach(w http.ResponseWriter, r *http.Request) {
 		Capability: snapshot.Capability,
 		Method:     snapshot.Method,
 		Request:    snapshot.Request,
+		SessionID:  snapshot.SessionID,
 		Status:     snapshot.Status,
 		StartedAt:  snapshot.StartedAt.UnixMilli(),
 		FirstSeq:   snapshot.FirstSeq,

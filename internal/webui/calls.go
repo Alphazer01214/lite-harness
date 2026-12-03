@@ -43,8 +43,12 @@ type callRecord struct {
 	maxEvents  int
 	maxBytes   int
 
-	mu         sync.Mutex
-	status     string // running | finished | failed
+	mu     sync.Mutex
+	closed bool   // hub shutdown: no new attach, live subscribers retired
+	status string // running | finished | failed
+	// sessionID is learned from the first loop.started event and kept outside
+	// the replay buffer: recovery must not depend on events that may be trimmed.
+	sessionID  string
 	events     []callEvent
 	bytes      int
 	hasEvents  bool
@@ -62,6 +66,7 @@ type callSummary struct {
 	Capability string          `json:"capability"`
 	Method     string          `json:"method"`
 	Request    json.RawMessage `json:"request,omitempty"`
+	SessionID  string          `json:"session_id,omitempty"`
 	Status     string          `json:"status"`
 	StartedAt  int64           `json:"started_at"`
 	FinishedAt int64           `json:"finished_at,omitempty"`
@@ -75,6 +80,7 @@ type callAttachSnapshot struct {
 	Capability string
 	Method     string
 	Request    json.RawMessage
+	SessionID  string
 	Status     string
 	StartedAt  time.Time
 	FinishedAt time.Time
@@ -138,6 +144,22 @@ func (h *callHub) lookup(id string) (*callRecord, bool) {
 	return rec, ok
 }
 
+// closeAll retires live attach streams at shutdown. Without it a served
+// GET /bridge/calls/{call} response would keep the HTTP server waiting for a
+// connection that only ends when the call finishes.
+func (h *callHub) closeAll() {
+	h.mu.Lock()
+	recs := make([]*callRecord, 0, len(h.calls))
+	for _, rec := range h.calls {
+		recs = append(recs, rec)
+	}
+	h.mu.Unlock()
+
+	for _, rec := range recs {
+		rec.closeSubscribers()
+	}
+}
+
 func (h *callHub) list() []callSummary {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -182,6 +204,7 @@ func (r *callRecord) summaryLocked() callSummary {
 		Capability: r.capability,
 		Method:     r.method,
 		Request:    append(json.RawMessage(nil), r.request...),
+		SessionID:  r.sessionID,
 		Status:     r.status,
 		StartedAt:  r.startedAt.UnixMilli(),
 		EventCount: len(r.events),
@@ -201,16 +224,27 @@ func (r *callRecord) expired(now time.Time, ttl time.Duration) bool {
 	return r.status != "running" && !r.finishedAt.IsZero() && now.Sub(r.finishedAt) > ttl
 }
 
-// appendFrame stores one browser-shaped event. The first event also announces
-// the call on the UI bus so sidebars can show a running marker.
-func (r *callRecord) appendFrame(frame *protocol.Frame) {
+// appendFrame stores one browser-shaped event and returns its per-call seq.
+// The first event also announces the call on the UI bus so sidebars can show
+// a running marker. A zero seq means the call is no longer accepting events.
+func (r *callRecord) appendFrame(frame *protocol.Frame) uint64 {
 	r.mu.Lock()
 	if r.status != "running" {
 		r.mu.Unlock()
-		return
+		return 0
 	}
 	r.nextSeq++
 	event := callEvent{Seq: r.nextSeq, Frame: cloneFrame(frame)}
+	// Capture the session announced by loop.started outside the bounded event
+	// buffer; a trimmed replay must still know which session the call belongs to.
+	if r.sessionID == "" && frame != nil && frame.Type == protocol.FrameEvent && frame.Method == "started" {
+		var started struct {
+			SessionID string `json:"session_id"`
+		}
+		if json.Unmarshal(frame.Payload, &started) == nil && started.SessionID != "" {
+			r.sessionID = started.SessionID
+		}
+	}
 	r.events = append(r.events, event)
 	r.bytes += frameBytes(frame)
 	if r.firstSeq == 0 {
@@ -229,6 +263,7 @@ func (r *callRecord) appendFrame(frame *protocol.Frame) {
 	if first && onStart != nil {
 		onStart(r)
 	}
+	return event.Seq
 }
 
 func (r *callRecord) trimLocked() {
@@ -288,10 +323,12 @@ func (r *callRecord) fanoutLocked(event callEvent) {
 // retained event.
 func (r *callRecord) attach(after uint64) (callAttachSnapshot, <-chan callEvent, func()) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	snap := callAttachSnapshot{
 		Capability: r.capability,
 		Method:     r.method,
 		Request:    append(json.RawMessage(nil), r.request...),
+		SessionID:  r.sessionID,
 		Status:     r.status,
 		StartedAt:  r.startedAt,
 		FinishedAt: r.finishedAt,
@@ -305,8 +342,7 @@ func (r *callRecord) attach(after uint64) (callAttachSnapshot, <-chan callEvent,
 			snap.Replay = append(snap.Replay, event)
 		}
 	}
-	if r.status != "running" {
-		r.mu.Unlock()
+	if r.status != "running" || r.closed {
 		return snap, nil, func() {}
 	}
 	sub := &callSubscriber{ch: make(chan callEvent, defaultCallSubscriberBuffer)}
@@ -319,8 +355,18 @@ func (r *callRecord) attach(after uint64) (callAttachSnapshot, <-chan callEvent,
 		}
 		r.mu.Unlock()
 	}
-	r.mu.Unlock()
 	return snap, sub.ch, cancel
+}
+
+// closeSubscribers terminates every live attach stream and refuses new ones.
+func (r *callRecord) closeSubscribers() {
+	r.mu.Lock()
+	r.closed = true
+	for sub := range r.subs {
+		delete(r.subs, sub)
+		close(sub.ch)
+	}
+	r.mu.Unlock()
 }
 
 func cloneFrame(frame *protocol.Frame) *protocol.Frame {

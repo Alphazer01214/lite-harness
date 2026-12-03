@@ -78,6 +78,32 @@ func helperArgs(args ...string) []string {
 	return append([]string{"-test.run=TestHelperProcess", "--"}, args...)
 }
 
+func TestRunProcessDetachReturnsImmediately(t *testing.T) {
+	spec := helperSpec(t, "sleep", "500")
+	spec.Detach = true
+	started := time.Now()
+	result, err := runProcess(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("run detach: %v", err)
+	}
+	if result.IsError {
+		t.Fatalf("detach result = %+v", result)
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("detach waited %s", elapsed)
+	}
+	if !strings.Contains(result.Content, "detached") {
+		t.Fatalf("content = %q", result.Content)
+	}
+	var meta map[string]any
+	if err := json.Unmarshal(result.Meta, &meta); err != nil {
+		t.Fatalf("meta: %v", err)
+	}
+	if meta["detached"] != true {
+		t.Fatalf("meta = %+v", meta)
+	}
+}
+
 func helperSpec(t *testing.T, args ...string) processSpec {
 	t.Helper()
 	env, err := mergedEnv(map[string]string{"GO_WANT_SHELL_HELPER": "1"})

@@ -22,6 +22,7 @@ const (
 	factTypeTurnStart    = "turn_start"
 	factTypeTurnEnd      = "turn_end"
 	factTypeUsage        = "usage"
+	factTypePlan         = "plan"
 )
 
 // fromWebUI 由前端发出的请求，包括 session 等相关信息
@@ -111,6 +112,15 @@ type llmStreamMeta struct {
 	TurnId    string `json:"turn_id,omitempty"`
 	Workspace string `json:"workspace,omitempty"`
 	Model     string `json:"model,omitempty"`
+	// Budget 是可选的预算提示，prompter 只在 checkpoint 非空时渲染检查点段落。
+	Budget *llmBudgetMeta `json:"budget,omitempty"`
+}
+
+type llmBudgetMeta struct {
+	Step       int    `json:"step,omitempty"`
+	MaxSteps   int    `json:"max_steps,omitempty"`
+	ElapsedMS  int64  `json:"elapsed_ms,omitempty"`
+	Checkpoint string `json:"checkpoint,omitempty"`
 }
 
 type llmStreamResp struct {
@@ -144,6 +154,15 @@ type turnResp struct {
 type loopStartedEvent struct {
 	SessionId string `json:"session_id"`
 	TurnId    string `json:"turn_id"`
+}
+
+// loopProgressEvent 是检查点上的轻量进度事件，供 Session UI 显示可见进度。
+type loopProgressEvent struct {
+	Step      int   `json:"step"`
+	MaxSteps  int   `json:"max_steps"`
+	ElapsedMS int64 `json:"elapsed_ms"`
+	PlanDone  int   `json:"plan_done"`
+	PlanTotal int   `json:"plan_total"`
 }
 
 type cancelReq struct {
@@ -181,8 +200,9 @@ type toolCallReq struct {
 }
 
 type toolCallResp struct {
-	Content   string          `json:"content"`
-	IsError   bool            `json:"is_error"`
-	Truncated bool            `json:"truncated"`
-	Meta      json.RawMessage `json:"meta,omitempty"`
+	Content   string           `json:"content"`
+	IsError   bool             `json:"is_error"`
+	Truncated bool             `json:"truncated"`
+	Meta      json.RawMessage  `json:"meta,omitempty"`
+	Files     []pluginsdk.File `json:"files,omitempty"`
 }

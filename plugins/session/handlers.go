@@ -102,7 +102,7 @@ func (p *plugin) handleList(ctx context.Context, req *pluginsdk.Request) (json.R
 
 // session.messages
 func (p *plugin) handleMessages(ctx context.Context, req *pluginsdk.Request) (json.RawMessage, error) {
-	var input infoReq
+	var input messagesReq
 	if err := pluginsdk.Decode(req, &input); err != nil {
 		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, err.Error())
 	}

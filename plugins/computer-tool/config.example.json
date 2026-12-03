@@ -1,0 +1,11 @@
+{
+  "inline_screenshots": true,
+  "save_screenshots": true,
+  "screenshot_max_width": 1600,
+  "screenshot_retention": 100,
+  "browser_path": "",
+  "browser_profile_dir": "",
+  "browser_headless": false,
+  "browser_launch_timeout_ms": 20000,
+  "browser_command_timeout_ms": 30000
+}

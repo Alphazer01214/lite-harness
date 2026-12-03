@@ -7,6 +7,14 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/tomori/my-go-lite-agent/pluginsdk"
+)
+
+const (
+	maxToolResultBytes = 16 << 20
+	maxToolFiles       = 8
+	maxToolFileBytes   = 8 << 20
 )
 
 var (
@@ -146,11 +154,15 @@ func validateToolResult(raw json.RawMessage) error {
 	if len(raw) == 0 {
 		return errors.New("empty tool result")
 	}
+	if len(raw) > maxToolResultBytes {
+		return fmt.Errorf("tool result exceeds %d bytes", maxToolResultBytes)
+	}
 	var result struct {
-		Content   *string         `json:"content"`
-		IsError   *bool           `json:"is_error"`
-		Truncated *bool           `json:"truncated"`
-		Meta      json.RawMessage `json:"meta"`
+		Content   *string          `json:"content"`
+		IsError   *bool            `json:"is_error"`
+		Truncated *bool            `json:"truncated"`
+		Meta      json.RawMessage  `json:"meta"`
+		Files     []pluginsdk.File `json:"files"`
 	}
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return fmt.Errorf("invalid tool result: %w", err)
@@ -169,6 +181,21 @@ func validateToolResult(raw json.RawMessage) error {
 		var object map[string]json.RawMessage
 		if err := json.Unmarshal(meta, &object); err != nil || object == nil {
 			return errors.New("meta must be a JSON object")
+		}
+	}
+	if len(result.Files) > maxToolFiles {
+		return fmt.Errorf("files exceeds %d entries", maxToolFiles)
+	}
+	for index, file := range result.Files {
+		mime := strings.ToLower(strings.TrimSpace(file.Mime))
+		if !strings.HasPrefix(mime, "image/") {
+			return fmt.Errorf("files[%d].mime must start with image/", index)
+		}
+		if len(file.Data) == 0 && strings.TrimSpace(file.URL) == "" {
+			return fmt.Errorf("files[%d] carries neither data nor url", index)
+		}
+		if len(file.Data) > maxToolFileBytes {
+			return fmt.Errorf("files[%d].data exceeds %d bytes", index, maxToolFileBytes)
 		}
 	}
 	return nil

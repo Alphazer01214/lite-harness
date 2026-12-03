@@ -1,4 +1,9 @@
-export const panelStyles = `
+import { css } from "/platform/ui/lit.js";
+
+// Shared base styles for the prompter panels. Kept as a Lit CSSResult so both
+// components can compose it into their static styles array, preserving the
+// original cascade order (panel styles first, component styles second).
+export const panelStyles = css`
 :host {
 	display: flex;
 	flex-direction: column;
@@ -137,7 +142,7 @@ pre {
 	padding: 6px 8px;
 	border: 1px solid rgba(220, 80, 80, .5);
 	border-radius: 5px;
-	color: #d36;
+	color: var(--danger);
 	overflow-wrap: anywhere;
 }
 .grid {
@@ -196,6 +201,6 @@ pre {
 	margin-top: 6px;
 }
 .config-status { opacity: .7; overflow-wrap: anywhere; }
-.config-status.ok { color: #2f9e44; }
-.config-status.error { color: #d36; }
+.config-status.ok { color: var(--success); }
+.config-status.error { color: var(--danger); }
 `;

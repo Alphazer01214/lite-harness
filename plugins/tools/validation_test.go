@@ -74,6 +74,17 @@ func TestValidateToolResult(t *testing.T) {
 	if err := validateToolResult(json.RawMessage(`{"content":"ok","meta":{"code":"x"}}`)); err != nil {
 		t.Fatalf("valid meta: %v", err)
 	}
+	if err := validateToolResult(json.RawMessage(`{"content":"ok","files":[{"name":"shot.png","mime":"image/png","data":"aGVsbG8="}]}`)); err != nil {
+		t.Fatalf("valid image file: %v", err)
+	}
+	for _, raw := range []string{
+		`{"content":"ok","files":[{"name":"a.txt","mime":"text/plain","data":"aGVsbG8="}]}`,
+		`{"content":"ok","files":[{"name":"a.png","mime":"image/png"}]}`,
+	} {
+		if err := validateToolResult(json.RawMessage(raw)); err == nil {
+			t.Fatalf("raw=%s should be rejected", raw)
+		}
+	}
 	for _, raw := range []string{
 		`{"is_error":false}`,
 		`{"content":null}`,

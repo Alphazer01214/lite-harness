@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -269,6 +270,10 @@ func (p *Plugin) Listen() error {
 		frame, err := protocol.ReadFrame(p.stdin)
 		if err != nil {
 			p.fail()
+			if errors.Is(err, io.EOF) {
+				// Host closed stdin: the documented shutdown path, not a failure.
+				return nil
+			}
 			return err
 		}
 		switch frame.Type {
@@ -420,7 +425,22 @@ func (p *Plugin) dispatch(frame *protocol.Frame) {
 		res.ErrorCode = reasonCode(entry.reason)
 		res.ErrorMsg = "call " + entry.reason
 	}
-	_ = p.writeFrame(res)
+	if err := p.writeFrame(res); err != nil {
+		// 响应写不出去（典型是 frame_too_large）也必须终止调用方等待：
+		// 用一个不携带 payload 的错误 res 兜底，绝不能让 Host 永久挂起。
+		fmt.Fprintf(os.Stderr, "plugin: write %s.%s response: %v\n", res.Capability, res.Method, err)
+		fallback := &protocol.Frame{
+			Version:    protocol.FrameVersion,
+			ID:         res.ID,
+			Type:       protocol.FrameResponse,
+			Capability: res.Capability,
+			Method:     res.Method,
+			Priority:   res.Priority,
+			ErrorCode:  CodeHandlerError,
+			ErrorMsg:   fmt.Sprintf("response write failed: %v", err),
+		}
+		_ = p.writeFrame(fallback)
+	}
 }
 
 // handleCancel cancels one inbound Handler context and never writes a Response.

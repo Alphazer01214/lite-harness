@@ -52,6 +52,7 @@
   "compact_threshold": 0.8,
   "retain_recent_tokens": 0,
   "compact_max_chars": 12000,
+  "max_context_images": 4,
   "skills": [],
   "mcpServers": {}
 }

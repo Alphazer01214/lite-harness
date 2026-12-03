@@ -21,6 +21,7 @@ type plugin struct {
 	configMu sync.Mutex
 	cfg      config
 	turns    map[string]*activeTurn
+	plans    map[string]planSnapshot
 	seq      atomic.Int64
 }
 
@@ -34,5 +35,6 @@ func createPlugin() *plugin {
 		sdk:   pluginsdk.NewPlugin("agent"),
 		cfg:   cfg,
 		turns: make(map[string]*activeTurn),
+		plans: make(map[string]planSnapshot),
 	}
 }

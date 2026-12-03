@@ -10,7 +10,7 @@ Session 只记录事实，Prompter 决定所有模型可见内容。
 | 方法 | 说明 |
 |---|---|
 | `session.create` | 补初始 `system_prompt`、`runtime_context` 两类 Fact |
-| `llm.stream` | 装配 messages/tools 后 `Proceed` |
+| `llm.stream` | 装配 messages/tools 后 `Proceed`；可选读取 `meta.budget.checkpoint` |
 | `prompter.context.get` | 返回最近一次或派生的 LLM 可见上下文和用量 |
 | `prompter.compact` | 手动压缩指定会话，返回压缩前后估算和覆盖范围 |
 | `prompter.resources.list` | 返回 Skills / MCP 状态 |
@@ -60,6 +60,7 @@ live 视图只采用与装配 `turn_id` 一致的用量；派生视图采用最�
 | `compact_threshold` | `0.8` | 触发阈值占窗口比例，取值 0 到 1 |
 | `retain_recent_tokens` | `0` | 保留尾部 token 数；0 表示窗口的 16% |
 | `compact_max_chars` | `12000` | 摘要最大字符数；模型摘要超限也退回确定性摘要 |
+| `max_context_images` | `4` | 模型上下文中保留的最近工具图片数，范围 0～16；0 使用默认值 |
 
 ## Skills
 
@@ -97,6 +98,30 @@ server 配置使用 Claude 的 `mcpServers` 结构，直接写在 `config.json` 
 - 可选扩展字段：`description`、`enabled`、`cwd`、`timeout_ms`、`tools`。
 - 当前不实现 HTTP transport、per-tool 工具定义和自动重连；配置保存或 `resources.refresh` 会重连。
 
+## 运行时策略
+
+runtime context 除环境、Skills 和 MCP 外，固定包含以下策略段：
+
+| 段落 | 内容 |
+|---|---|
+| `## Task plan` | 多步任务先 `update_plan`；状态变化时给用户一行进度；最终逐项核验 |
+| `## Stages and acceptance` | 把需求和交付物转成验收项；检查、实现、验证后再交付 |
+| `## Tool discipline` | 只用目录内工具；不可用或重复失败时换方案；文本工具不读图片 |
+| `## Visual verification` | 能看见截图时先检查再声明完成；否则说明跳过了哪些视觉验证 |
+| `## Environment discovery` | 先看 workspace；避免全盘递归搜索；命令 quoting 失败时换调用形式 |
+| `## GUI automation` | 窗口句柄随调用变化；优先窗口/区域截图；使用截图坐标映射；注意子进程回收 |
+| `## Vision` | 按 `llm.models.list` 的 `capabilities.vision` 告知模型图片是否可见；不可见时禁止用浏览器/HTML 继续尝试看图 |
+
+两个按需段落：
+
+- `## Checkpoint`：Agent 在 `llm.stream` 的 `meta.budget.checkpoint` 里给出触发原因（例如 `step 20/128`），Prompter 负责措辞。Agent 决定何时检查，Prompter 不感知步数配置。
+- `## Failure guard`：Prompter 从当前 turn 的 message / tool Fact 计算；连续 3 次失败、同一调用失败 2 次、单一工具失败至少 3 次，或本 turn 累计失败至少 3 次时出现。守卫在 turn 内保持，不因后续成功而消失。
+
+检查点与失败守卫不再写 `runtime_context` Fact，而是作为一次性的 user 消息附加在本次模型请求末尾（`<harness_checkpoint>` / `<harness_failure_guard>`），不进入会话历史，也不触发 runtime context 重写。
+
+图片预算：投影 messages 时只保留最近 `max_context_images` 张工具图片，更早的工具图片替换为一行省略说明；用户附件不裁。Session 中的原图不受影响。
+MCP 提示预算：每个 server 在 runtime context 最多列出 12 个工具名，其余以 `+N more` 表示；工具定义本身仍按目录进入模型 tools 列表。MCP 段落同时提示“只在任务领域匹配时使用，不要用它探索”。
+
 ## UI
 
 | 组件 | slot | 说明 |
@@ -121,15 +146,21 @@ Context 面板消费 Session UI 的 `liteagent:session-changed` 信号。
 | `system_prompt` | `system` | 静态轨全文，`meta.hash` 记录内容哈希 |
 | `runtime_context` | `user` | `<runtime_context>` 包裹的环境、skills、MCP |
 | `context_compaction` | `host` | 检查点正文与 `covered_to_seq`；投影为一条 user 消息 |
+| `plan` | `host` | 最新任务计划；投影为一条 user 消息，正文用 `<plan>` 包裹 |
 | `context_snapshot` | `host` | 本次实际送出的 surface seqs、hash、消息数；不投影 |
 | `usage` | `host` | Agent 写入的真实用量；Prompter 只读，不投影 |
+
+运行时上下文固定包含 `## Task plan`、验收门、工具纪律、视觉验证、环境发现和 GUI 自动化规则。
+按需包含 `## Checkpoint` 与 `## Failure guard`。
+最新 `plan` Fact 会紧跟运行时上下文投影，确保每一步都能看到当前计划。
+`runtime_context` 的 hash 变化时才写入新 Fact；检查点出现和消失会各写一次。
 
 ## 配置
 
 `config.json` 可选；缺省使用内嵌的 `config.example.json`。
 
 - `prompt_sections`、`skills`、`mcpServers`、压缩配置：写在 `config.json` 里。
-- `skills_global_dir`、`skills_workspace_dir`、`mcp_enabled`（默认开启）、`mcp_timeout_ms`：通过 settings 修改，下一次调用生效。
+- `skills_global_dir`、`skills_workspace_dir`、`mcp_enabled`（默认开启）、`mcp_timeout_ms`、`max_context_images`：通过 settings 修改，下一次调用生效。
 - 压缩配置通过 `config.json` 修改；settings 保存时保留这些字段。
 - `mcpServers`：通过底部面板的 JSON 编辑器修改，结构与 Claude 配置一致。
 

@@ -1,9 +1,30 @@
 import { el } from "./dom.js";
 
-const INLINE_PATTERN = /(\*\*[^*]+\*\*|`[^`\n]+`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))/g;
+const INLINE_PATTERN = /(!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)|\*\*[^*]+\*\*|`[^`\n]+`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))/g;
 
 function addText(parent, text) {
 	if (text) parent.append(document.createTextNode(text));
+}
+
+async function copyText(text) {
+	if (navigator.clipboard?.writeText) {
+		try {
+			await navigator.clipboard.writeText(text);
+			return true;
+		} catch {
+			// 剪贴板权限被拒绝时退回 execCommand。
+		}
+	}
+	const textarea = document.createElement("textarea");
+	textarea.value = text;
+	textarea.setAttribute("readonly", "");
+	textarea.style.position = "fixed";
+	textarea.style.opacity = "0";
+	document.body.append(textarea);
+	textarea.select();
+	const copied = document.execCommand("copy");
+	textarea.remove();
+	return copied;
 }
 
 function appendInline(parent, text) {
@@ -11,16 +32,24 @@ function appendInline(parent, text) {
 	for (const match of text.matchAll(INLINE_PATTERN)) {
 		addText(parent, text.slice(last, match.index));
 		const token = match[0];
-		if (token.startsWith("**")) {
+		if (token.startsWith("![")) {
+			const img = el("img", {
+				class: "md-inline-image",
+				src: match[3],
+				alt: match[2] || "",
+				loading: "lazy",
+			});
+			parent.append(img);
+		} else if (token.startsWith("**")) {
 			parent.append(el("strong", { text: token.slice(2, -2) }));
 		} else if (token.startsWith("`")) {
 			parent.append(el("code", { class: "md-inline", text: token.slice(1, -1) }));
 		} else {
 			parent.append(el("a", {
-				href: match[3],
+				href: match[5],
 				target: "_blank",
 				rel: "noreferrer noopener",
-				text: match[2],
+				text: match[4],
 			}));
 		}
 		last = match.index + token.length;
@@ -33,7 +62,9 @@ function isBlockStart(line) {
 		|| /^#{1,4}\s+/.test(line)
 		|| /^\s*[-*]\s+/.test(line)
 		|| /^\s*\d+[.)]\s+/.test(line)
-		|| /^\s*>\s?/.test(line);
+		|| /^\s*>\s?/.test(line)
+		|| /^\s*\|.*\|\s*$/.test(line)
+		|| /^!\[[^\]]*\]\(https?:\/\//.test(line.trim());
 }
 
 const LIST_ITEM = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
@@ -91,6 +122,83 @@ function parseList(lines, start, ordered) {
 	return { node: list, next: index };
 }
 
+function splitRow(line) {
+	let text = line.trim();
+	if (text.startsWith("|")) text = text.slice(1);
+	if (text.endsWith("|")) text = text.slice(0, -1);
+	return text.split("|").map((cell) => cell.trim());
+}
+
+function isTableSeparator(line) {
+	const text = line.trim();
+	if (!text.includes("-") || !text.includes("|")) return false;
+	return /^\|?[\s:|-]+\|[\s:|-]*$/.test(text);
+}
+
+function parseTable(lines, start) {
+	const header = splitRow(lines[start]);
+	const aligns = splitRow(lines[start + 1]).map((cell) => {
+		const left = cell.startsWith(":");
+		const right = cell.endsWith(":");
+		if (left && right) return "center";
+		if (right) return "right";
+		return "";
+	});
+	const table = el("table", { class: "md-table" });
+	const thead = el("thead");
+	const headRow = el("tr");
+	header.forEach((cell, index) => {
+		const th = el("th");
+		if (aligns[index]) th.style.textAlign = aligns[index];
+		appendInline(th, cell);
+		headRow.append(th);
+	});
+	thead.append(headRow);
+	table.append(thead);
+	const tbody = el("tbody");
+	let index = start + 2;
+	while (index < lines.length) {
+		const line = lines[index];
+		if (!line.trim() || (!line.includes("|") && !line.trim().startsWith("|"))) break;
+		const cells = splitRow(line);
+		const row = el("tr");
+		for (let column = 0; column < Math.max(cells.length, header.length); column += 1) {
+			const td = el("td");
+			if (aligns[column]) td.style.textAlign = aligns[column];
+			appendInline(td, cells[column] ?? "");
+			row.append(td);
+		}
+		tbody.append(row);
+		index += 1;
+	}
+	table.append(tbody);
+	const wrap = el("div", { class: "md-table-wrap" });
+	wrap.append(table);
+	return { node: wrap, next: index };
+}
+
+function codeBlock(language, code) {
+	const pre = el("pre", { class: "md-code" });
+	const head = el("div", { class: "md-code-head" });
+	head.append(el("span", { class: "md-code-lang", text: language || "text" }));
+	const button = el("button", {
+		class: "md-copy",
+		type: "button",
+		title: "复制代码",
+		text: "复制",
+	});
+	button.addEventListener("click", async () => {
+		const ok = await copyText(code);
+		button.textContent = ok ? "已复制" : "复制失败";
+		setTimeout(() => {
+			button.textContent = "复制";
+		}, 1200);
+	});
+	head.append(button);
+	pre.append(head, el("code", { text: code }));
+	return pre;
+}
+
 export function renderMarkdown(text) {
 	const fragment = document.createDocumentFragment();
 	const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
@@ -113,11 +221,7 @@ export function renderMarkdown(text) {
 				index += 1;
 			}
 			if (index < lines.length) index += 1;
-			const pre = el("pre", { class: "md-code" },
-				language ? el("div", { class: "md-code-lang", text: language }) : null,
-				el("code", { text: code.join("\n") }),
-			);
-			fragment.append(pre);
+			fragment.append(codeBlock(language, code.join("\n")));
 			continue;
 		}
 
@@ -128,6 +232,27 @@ export function renderMarkdown(text) {
 			appendInline(node, heading[2]);
 			fragment.append(node);
 			index += 1;
+			continue;
+		}
+
+		const blockImage = line.trim().match(/^!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)$/);
+		if (blockImage) {
+			const figure = el("figure", { class: "md-image" });
+			figure.append(el("img", {
+				src: blockImage[2],
+				alt: blockImage[1] || "",
+				loading: "lazy",
+			}));
+			if (blockImage[1]) figure.append(el("figcaption", { text: blockImage[1] }));
+			fragment.append(figure);
+			index += 1;
+			continue;
+		}
+
+		if (line.includes("|") && index + 1 < lines.length && isTableSeparator(lines[index + 1])) {
+			const { node, next } = parseTable(lines, index);
+			fragment.append(node);
+			index = next;
 			continue;
 		}
 
@@ -162,6 +287,11 @@ export function renderMarkdown(text) {
 			const next = lines[index];
 			if (!next.trim() || isBlockStart(next)) break;
 			paragraph.push(next);
+			index += 1;
+		}
+		if (paragraph.length === 0) {
+			// 防御：块起始判断和当前分支矛盾时避免死循环。
+			paragraph.push(line);
 			index += 1;
 		}
 		const node = el("p", { class: "md-p" });

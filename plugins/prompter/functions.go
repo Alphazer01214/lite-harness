@@ -26,7 +26,7 @@ func (p *plugin) consumeSessionCreate(ctx context.Context, req *pluginsdk.Reques
 		return req.Proceed(ctx, nil)
 	}
 
-	baseline, err := p.baselineFacts(workspace, strings.TrimSpace(in.Model))
+	baseline, err := p.baselineFacts(workspace, strings.TrimSpace(in.Model), runtimeHints{})
 	if err != nil {
 		logf("session.create baseline skipped: %v", err)
 		return req.Proceed(ctx, nil)
@@ -74,7 +74,16 @@ func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) e
 	if model == "" {
 		model = strings.TrimSpace(in.Model)
 	}
-	baseline, err := p.baselineFacts(info.Workspace, model)
+	checkpoint := ""
+	if in.Meta.Budget != nil {
+		checkpoint = strings.TrimSpace(in.Meta.Budget.Checkpoint)
+	}
+	guard := failureGuardSummary(facts)
+	hints := runtimeHints{}
+	if vision, ok := p.modelVision(ctx, model); ok {
+		hints.ModelVision = &vision
+	}
+	baseline, err := p.baselineFacts(info.Workspace, model, hints)
 	if err != nil {
 		return prompterError("render prompt", err)
 	}
@@ -88,6 +97,7 @@ func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) e
 	}
 
 	messages := projectMessages(facts)
+	messages = trimToolImages(messages, p.currentConfig().maxContextImages())
 	if len(messages) == 0 {
 		return pluginsdk.ErrCode(pluginsdk.CodeHandlerError, "prompter has no model-visible messages")
 	}
@@ -101,6 +111,9 @@ func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) e
 			return err
 		}
 	}
+	// 压缩会重新投影 messages，这里再裁一次，确保图片预算在两条路径上都生效。
+	messages = trimToolImages(messages, p.currentConfig().maxContextImages())
+	messages = appendHarnessHints(messages, checkpoint, guard)
 	snapshot := buildSnapshotMeta(sessionID, model, baseline, messages, tools)
 	p.writeSnapshot(ctx, sessionID, snapshot)
 	p.rememberContext(sessionID, turnID, model, messages, tools, snapshot)
@@ -341,6 +354,7 @@ func (p *plugin) sessionFacts(ctx context.Context, sessionID string) ([]sessionF
 			factTypeMessage,
 			factTypeSystemPrompt,
 			factTypeRuntimeContext,
+			factTypePlan,
 			factTypeContextCompaction,
 			factTypeUsage,
 		},

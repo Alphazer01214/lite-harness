@@ -117,6 +117,7 @@ Session Chat 默认折叠思考过程，并在 summary 中显示字符数。
 message fact 可保存 `tool_calls` 和 `tool_call_id`。
 Agent 用 `role=tool` 的 message Fact 保存工具结果。
 工具结果的 `is_error`、`truncated` 和 `meta` 保留在 Fact 中。
+工具结果携带的图片 `files` 会在工具卡片里直接显示缩略图，点击可放大；原图随 Fact 持久化。
 
 ## 大输出与长会话
 

@@ -1,7 +1,11 @@
-import { el, timeOfDay } from "./dom.js";
+// Facts 面板（Lit 重写）：按会话窗口渲染 facts，列表用 keyed repeat；
+// store 的 state 事件只在 facts 版本 / 筛选 / 加载状态变化时才触发渲染。
+import { PluginElement } from "/platform/ui/base.js";
+import { html, nothing, repeat } from "/platform/ui/lit.js";
+import { timeOfDay } from "./dom.js";
 import { icon } from "./icons.js";
-import { TRACE_CSS } from "./styles.js";
-import { state, on, init, resync, refreshCurrent, setFactsFilter, notify, reportError } from "./store.js";
+import { TRACE_STYLES } from "./styles.js";
+import { state, on, init, resync as storeResync, refreshCurrent, setFactsFilter, notify, reportError, loadEarlierFacts } from "./store.js";
 import { factsExportFilename, serializeFactsExport } from "./facts-export.js";
 
 function matchesFilter(fact, filter) {
@@ -55,14 +59,19 @@ function factPreview(fact) {
 	return "";
 }
 
-export class SessionTrace extends HTMLElement {
-	static tabTitle = "Facts";
+export class SessionTrace extends PluginElement {
+	static tabTitle = "记录";
 	static tabOrder = 10;
+	static styles = TRACE_STYLES;
+
+	#dirty = false;
+	#observer = null;
+	#ui = null;
+	// 上一次渲染读取到的 facts 版本，用来过滤无关的 state 事件。
+	#seen = { facts: null, filter: "", sessionId: null, total: -1, loading: null };
 
 	constructor() {
 		super();
-		this.attachShadow({ mode: "open" });
-		this.shadowRoot.append(el("style", { text: TRACE_CSS }));
 		this.off = [];
 		this.expanded = new Set();
 		this.selected = new Set();
@@ -70,102 +79,83 @@ export class SessionTrace extends HTMLElement {
 		this.factWindow = FACT_WINDOW;
 		this.factWindowSession = "";
 		this.factWindowFilter = "";
-		this.build();
-	}
-
-	build() {
-		this.countBadge = el("span", { class: "count", text: "0" });
-		this.refreshButton = el("button", {
-			class: "icon-button",
-			type: "button",
-			title: "刷新 facts",
-			onclick: () => refreshCurrent(),
-		}, icon("refresh", 15));
-
-		this.filterButtons = new Map();
-		const filters = el("div", { class: "filters" });
-		for (const [value, label] of [["all", "全部"], ["message", "消息"], ["other", "非消息"]]) {
-			const button = el("button", {
-				class: "filter",
-				type: "button",
-				dataset: { filter: value },
-				text: label,
-				onclick: () => setFactsFilter(value),
-			});
-			this.filterButtons.set(value, button);
-			filters.append(button);
-		}
-
-		this.selectAllCheckbox = el("input", {
-			class: "select-all-box",
-			type: "checkbox",
-			attrs: { "aria-label": "全选当前筛选结果" },
-			onchange: () => this.toggleVisibleSelection(this.selectAllCheckbox.checked),
-		});
-		this.selectionCount = el("span", { class: "selection-count", text: "未选择" });
-		this.clearButton = el("button", {
-			class: "text-button",
-			type: "button",
-			text: "清空",
-			onclick: () => this.clearSelection(),
-		});
-		this.copyButton = el("button", {
-			class: "text-button",
-			type: "button",
-			text: "复制",
-			title: "复制已选 facts JSON",
-			onclick: () => this.copySelected(),
-		});
-		this.exportButton = el("button", {
-			class: "export-button",
-			type: "button",
-			text: "导出",
-			title: "导出已选 facts",
-			onclick: () => this.exportSelected(),
-		});
-		this.selectionBar = el("div", { class: "selection-bar" },
-			el("label", { class: "select-all" }, this.selectAllCheckbox, el("span", { text: "全选" })),
-			this.selectionCount,
-			el("div", { class: "selection-actions" }, this.clearButton, this.copyButton, this.exportButton),
-		);
-
-		this.list = el("div", { class: "list" });
-		this.list.addEventListener("click", (event) => this.handleClick(event));
-		this.list.addEventListener("keydown", (event) => this.handleKey(event));
-
-		const root = el("div", { class: "trace" },
-			el("div", { class: "head" },
-				el("span", { class: "head-title", text: "Facts" }),
-				this.countBadge,
-				this.refreshButton,
-			),
-			filters,
-			this.selectionBar,
-			this.list,
-		);
-		this.shadowRoot.append(root);
+		this.#ui = { refresh: icon("refresh", 15) };
 	}
 
 	connectedCallback() {
-		this.off.push(on("state", () => this.render()));
+		super.connectedCallback();
+		this.off.push(on("state", () => this.#onState()));
 		this.off.push(on("progress", () => this.renderLiveCount()));
+		this.#observer = new MutationObserver(() => this.#onVisibility());
+		this.#observer.observe(this, { attributes: true, attributeFilter: ["hidden"] });
+		this.addEventListener("liteagent:tab-show", this.#onVisibility);
+		this.#remember();
 		init();
-		this.render();
 	}
 
 	disconnectedCallback() {
+		this.removeEventListener("liteagent:tab-show", this.#onVisibility);
+		this.#observer?.disconnect();
+		this.#observer = null;
 		for (const off of this.off) off();
 		this.off = [];
+		super.disconnectedCallback();
 	}
 
 	resync() {
-		return resync();
+		return storeResync();
 	}
 
-	renderLiveCount() {
-		const facts = state.facts;
-		this.countBadge.textContent = String(state.factsTotal || facts.length);
+	#onVisibility = () => {
+		if (this.hidden || !this.isConnected) return;
+		if (this.#dirty) {
+			this.#dirty = false;
+			this.requestUpdate();
+		}
+	};
+
+	#schedule() {
+		if (!this.isConnected) return;
+		if (this.hidden) {
+			this.#dirty = true;
+			return;
+		}
+		this.requestUpdate();
 	}
+
+	#remember() {
+		this.#seen = {
+			facts: state.facts,
+			filter: state.factsFilter,
+			sessionId: state.sessionId,
+			total: state.factsTotal,
+			loading: state.loading.facts,
+		};
+	}
+
+	#onState() {
+		const seen = this.#seen;
+		if (seen.facts === state.facts
+			&& seen.filter === state.factsFilter
+			&& seen.sessionId === state.sessionId
+			&& seen.total === state.factsTotal
+			&& seen.loading === state.loading.facts) {
+			return;
+		}
+		this.#remember();
+		this.#schedule();
+	}
+
+	// 轮询只改总数徽标，不动 facts 列表。
+	renderLiveCount() {
+		if (this.hidden) return;
+		const badge = this.renderRoot.querySelector(".count");
+		if (!badge) return;
+		const value = String(state.factsTotal || state.facts.length);
+		if (badge.textContent !== value) badge.textContent = value;
+	}
+
+	// ---- 渲染 ---------------------------------------------------------------
 
 	render() {
 		if (this.selectionSessionId !== state.sessionId) {
@@ -182,135 +172,154 @@ export class SessionTrace extends HTMLElement {
 			this.factWindowFilter = state.factsFilter;
 			this.factWindow = FACT_WINDOW;
 		}
+		const shown = visible.slice(Math.max(0, visible.length - this.factWindow));
+		const hiddenCount = visible.length - shown.length;
 		const selectedCount = facts.filter((fact) => this.selected.has(Number(fact?.seq))).length;
 		const selectedVisible = visible.filter((fact) => this.selected.has(Number(fact?.seq))).length;
-		this.countBadge.textContent = String(state.factsTotal || facts.length);
-		this.refreshButton.disabled = !state.sessionId || state.loading.facts;
-		this.selectAllCheckbox.checked = visible.length > 0 && selectedVisible === visible.length;
-		this.selectAllCheckbox.indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
-		this.selectAllCheckbox.disabled = !state.sessionId || state.loading.facts || visible.length === 0;
-		this.selectionCount.textContent = selectedCount > 0
-			? `已选 ${selectedCount} / ${facts.length}`
-			: "未选择";
-		this.clearButton.disabled = selectedCount === 0;
-		this.copyButton.disabled = selectedCount === 0 || state.loading.facts;
-		this.exportButton.disabled = selectedCount === 0 || state.loading.facts;
-
+		const ready = Boolean(state.sessionId);
+		const loading = state.loading.facts;
+		const allChecked = visible.length > 0 && selectedVisible === visible.length;
+		const indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
 		const counts = { all: facts.length, message: messages, other: others };
-		for (const [value, button] of this.filterButtons) {
-			button.classList.toggle("active", state.factsFilter === value);
-			button.textContent = `${value === "all" ? "全部" : value === "message" ? "消息" : "非消息"} ${counts[value]}`;
-		}
+		const labels = { all: "全部", message: "消息", other: "非消息" };
+		return html`
+			<div class="trace">
+				<div class="head">
+					<span class="head-title">记录</span>
+					<span class="count">${state.factsTotal || facts.length}</span>
+					<button class="icon-button" type="button" title="刷新记录" ?disabled=${!ready || loading} @click=${this.#onRefresh}>${this.#ui.refresh}</button>
+				</div>
+				<div class="filters">
+					${["all", "message", "other"].map((value) => html`
+						<button
+							class="filter${state.factsFilter === value ? " active" : ""}"
+							type="button"
+							data-filter=${value}
+							@click=${this.#onFilter}
+						>${`${labels[value]} ${counts[value]}`}</button>
+					`)}
+				</div>
+				<div class="selection-bar">
+					<label class="select-all">
+						<input
+							class="select-all-box"
+							type="checkbox"
+							aria-label="全选当前筛选结果"
+							.checked=${allChecked}
+							.indeterminate=${indeterminate}
+							?disabled=${!ready || loading || visible.length === 0}
+							@change=${this.#onSelectAll}
+						/>
+						<span>全选</span>
+					</label>
+					<span class="selection-count">${selectedCount > 0 ? `已选 ${selectedCount} / ${facts.length}` : "未选择"}</span>
+					<div class="selection-actions">
+						<button class="text-button" type="button" ?disabled=${selectedCount === 0} @click=${this.#clearSelection}>清空</button>
+						<button class="text-button" type="button" title="复制已选 facts JSON" ?disabled=${selectedCount === 0 || loading} @click=${this.#copySelected}>复制</button>
+						<button class="export-button" type="button" title="导出已选 facts" ?disabled=${selectedCount === 0 || loading} @click=${this.#exportSelected}>导出</button>
+					</div>
+				</div>
+				<div class="list" @click=${this.#onListClick} @keydown=${this.#onListKey}>
+					${this.#listBody(ready, facts, visible, shown, hiddenCount, loading, state.factsHasMore)}
+				</div>
+			</div>
+		`;
+	}
 
-		const scrollTop = this.list.scrollTop;
-		this.list.replaceChildren();
-
-		if (!state.sessionId) {
-			this.list.append(el("div", { class: "empty", text: "选择或新建一个会话后，这里会显示它的全部 facts。" }));
-			return;
+	#listBody(ready, facts, visible, shown, hiddenCount, loading, serverMore = false) {
+		if (!ready) {
+			return html`<div class="empty">选择或新建一个会话后，这里会显示它的全部 facts。</div>`;
 		}
 		if (facts.length === 0) {
-			this.list.append(el("div", {
-				class: `empty${state.loading.facts ? " loading" : ""}`,
-				text: state.loading.facts ? "加载中…" : "当前会话还没有 facts。",
-			}));
-			return;
+			return html`<div class="empty${loading ? " loading" : ""}">${loading ? "加载中…" : "当前会话还没有 facts。"}</div>`;
 		}
-
 		if (visible.length === 0) {
-			this.list.append(el("div", { class: "empty", text: "这个分类下没有 facts。" }));
-			return;
+			return html`<div class="empty">这个分类下没有 facts。</div>`;
 		}
-		const shown = visible.slice(Math.max(0, visible.length - this.factWindow));
-		const hidden = visible.length - shown.length;
-		if (hidden > 0) {
-			this.list.append(el("button", {
-				class: "load-earlier",
-				type: "button",
-				text: `加载更早的 ${hidden} 条`,
-				onclick: () => this.loadEarlierFacts(),
-			}));
-		}
-		for (const fact of shown) this.list.append(this.renderFact(fact));
-		this.list.scrollTop = scrollTop;
+		const earlier = hiddenCount > 0 || serverMore;
+		return html`
+			${earlier ? html`
+				<button class="load-earlier" type="button" @click=${this.#onLoadEarlier}>加载更早的${hiddenCount > 0 ? ` ${hiddenCount} 条` : "记录"}</button>
+			` : nothing}
+			${repeat(shown, (fact) => `f:${fact.seq}`, (fact) => this.#factTpl(fact))}
+		`;
 	}
 
-	loadEarlierFacts() {
-		const before = this.list.scrollHeight;
-		const top = this.list.scrollTop;
-		this.factWindow += FACT_WINDOW;
-		this.render();
-		const after = this.list.scrollHeight;
-		this.list.scrollTop = top + Math.max(0, after - before);
-	}
-
-	renderFact(fact) {
+	#factTpl(fact) {
 		const seq = Number(fact?.seq) || 0;
 		const open = this.expanded.has(seq);
 		const selected = this.selected.has(seq);
-		const checkbox = el("input", {
-			class: "select-box",
-			type: "checkbox",
-			checked: selected,
-			attrs: { "aria-label": `选择 fact #${seq}` },
-			onchange: (event) => this.setSelected(seq, event.currentTarget.checked),
-		});
-		const row = el("div", { class: `fact${fact?.type === "message" ? " message" : ""}${open ? " open" : ""}${selected ? " selected" : ""}` },
-			el("div", { class: "fact-main" },
-				checkbox,
-				el("div", {
-					class: "fact-head",
-					dataset: { seq },
-					role: "button",
-					tabIndex: 0,
-					attrs: { "aria-expanded": String(open) },
-				},
-					el("span", { class: "seq", text: `#${seq}` }),
-					el("span", { class: `type${fact?.type === "message" ? " message" : ""}`, text: String(fact?.type || "unknown") }),
-					fact?.role ? el("span", { class: "role", text: String(fact.role) }) : null,
-					el("span", { class: "time", text: timeOfDay(fact?.timestamp) }),
-					el("span", { class: "chevron" }, icon("chevron", 12)),
-				),
-			),
-			el("div", { class: "preview", text: factPreview(fact) }),
-		);
-		if (open) {
-			row.append(el("pre", { class: "raw", text: JSON.stringify(fact, null, 2) }));
-		}
-		return row;
+		return html`
+			<div class="fact${fact?.type === "message" ? " message" : ""}${open ? " open" : ""}${selected ? " selected" : ""}" data-seq=${seq}>
+				<div class="fact-main">
+					<input
+						class="select-box"
+						type="checkbox"
+						aria-label=${`选择 fact #${seq}`}
+						data-select-seq=${seq}
+						.checked=${selected}
+						@change=${this.#onRowSelect}
+					/>
+					<div class="fact-head" data-seq=${seq} role="button" tabindex="0" aria-expanded=${String(open)}>
+						<span class="seq">#${seq}</span>
+						<span class="type${fact?.type === "message" ? " message" : ""}">${String(fact?.type || "unknown")}</span>
+						${fact?.role ? html`<span class="role">${String(fact.role)}</span>` : nothing}
+						<span class="time">${timeOfDay(fact?.timestamp)}</span>
+						<span class="chevron">${icon("chevron", 12)}</span>
+					</div>
+				</div>
+				<div class="preview">${factPreview(fact)}</div>
+				${open ? html`<pre class="raw">${JSON.stringify(fact, null, 2)}</pre>` : nothing}
+			</div>
+		`;
 	}
 
-	handleClick(event) {
+	// ---- 交互 ---------------------------------------------------------------
+
+	#onRefresh = () => refreshCurrent();
+
+	#onFilter = (event) => setFactsFilter(event.currentTarget.dataset.filter);
+
+	#onRowSelect = (event) => {
+		const seq = Number(event.currentTarget.dataset.selectSeq) || 0;
+		this.#setSelected(seq, event.currentTarget.checked);
+	};
+
+	#onSelectAll = (event) => this.#toggleVisibleSelection(event.currentTarget.checked);
+
+	#onListClick = (event) => {
 		const target = event.target;
 		if (!(target instanceof Element)) return;
 		const head = target.closest(".fact-head[data-seq]");
 		if (!head) return;
-		this.toggle(Number(head.dataset.seq));
-	}
+		this.#toggle(Number(head.dataset.seq));
+	};
 
-	handleKey(event) {
+	#onListKey = (event) => {
 		const head = event.target.closest?.(".fact-head[data-seq]");
 		if (!head) return;
 		if (event.key !== "Enter" && event.key !== " ") return;
 		event.preventDefault();
-		this.toggle(Number(head.dataset.seq));
-	}
+		this.#toggle(Number(head.dataset.seq));
+	};
 
-	toggle(seq) {
+	#toggle(seq) {
 		if (!seq) return;
 		if (this.expanded.has(seq)) this.expanded.delete(seq);
 		else this.expanded.add(seq);
-		this.render();
+		this.#remember();
+		this.requestUpdate();
 	}
 
-	setSelected(seq, selected) {
+	#setSelected(seq, selected) {
 		if (!seq) return;
 		if (selected) this.selected.add(seq);
 		else this.selected.delete(seq);
-		this.render();
+		this.#remember();
+		this.requestUpdate();
 	}
 
-	toggleVisibleSelection(select) {
+	#toggleVisibleSelection(select) {
 		const visible = state.facts.filter((fact) => matchesFilter(fact, state.factsFilter));
 		for (const fact of visible) {
 			const seq = Number(fact?.seq);
@@ -318,19 +327,34 @@ export class SessionTrace extends HTMLElement {
 			if (select) this.selected.add(seq);
 			else this.selected.delete(seq);
 		}
-		this.render();
+		this.#remember();
+		this.requestUpdate();
 	}
 
-	clearSelection() {
+	#clearSelection = () => {
 		this.selected.clear();
-		this.render();
+		this.#remember();
+		this.requestUpdate();
+	};
+
+	async #onLoadEarlier() {
+		const list = this.renderRoot.querySelector(".list");
+		const before = list ? list.scrollHeight : 0;
+		const top = list ? list.scrollTop : 0;
+		if (state.factsHasMore) await loadEarlierFacts();
+		this.factWindow += FACT_WINDOW;
+		this.#remember();
+		this.requestUpdate();
+		await this.updateComplete;
+		const after = list ? list.scrollHeight : 0;
+		if (list) list.scrollTop = top + Math.max(0, after - before);
 	}
 
 	selectedFacts() {
 		return state.facts.filter((fact) => this.selected.has(Number(fact?.seq)));
 	}
 
-	async copySelected() {
+	#copySelected = async () => {
 		const facts = this.selectedFacts();
 		if (!state.sessionId || facts.length === 0) return;
 		try {
@@ -339,9 +363,9 @@ export class SessionTrace extends HTMLElement {
 		} catch (error) {
 			reportError("复制 Facts", error);
 		}
-	}
+	};
 
-	exportSelected() {
+	#exportSelected = () => {
 		const facts = this.selectedFacts();
 		if (!state.sessionId || facts.length === 0) return;
 		try {
@@ -361,6 +385,10 @@ export class SessionTrace extends HTMLElement {
 		} catch (error) {
 			reportError("导出 Facts", error);
 		}
+	};
+
+	updated() {
+		this.#remember();
 	}
 }
 

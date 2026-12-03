@@ -171,7 +171,7 @@ func TestBaselineFactsAddsReadableSkillHint(t *testing.T) {
 	globalDir := t.TempDir()
 	writeSkill(t, globalDir, "demo", "demo", "Demo skill", "body")
 	p := &plugin{cfg: skillsTestConfig(globalDir, "")}
-	facts, err := p.baselineFacts(t.TempDir(), "model-a")
+	facts, err := p.baselineFacts(t.TempDir(), "model-a", runtimeHints{})
 	if err != nil {
 		t.Fatalf("baselineFacts: %v", err)
 	}

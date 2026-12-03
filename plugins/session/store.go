@@ -15,8 +15,8 @@ import (
 
 // truncate 边界校验失败哨兵；handler 层映射为 bad_arguments。
 var (
-	errBoundaryNotFound        = errors.New("boundary fact not found")
-	errBoundaryNotUserMessage  = errors.New("boundary fact is not a user message")
+	errBoundaryNotFound       = errors.New("boundary fact not found")
+	errBoundaryNotUserMessage = errors.New("boundary fact is not a user message")
 )
 
 // store 活跃的 session（即已加载到内存的会话日志）。

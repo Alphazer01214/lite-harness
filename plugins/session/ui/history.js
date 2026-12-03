@@ -1,11 +1,15 @@
-import { el, relativeTime, dayBucket, shortPath } from "./dom.js";
+// 会话历史面板（Lit 重写）：会话/子会话用 keyed repeat 渲染，
+// 只有列表数据（会话、查询、展开、运行状态）真正变化时才重新渲染。
+import { PluginElement } from "/platform/ui/base.js";
+import { html, nothing, repeat } from "/platform/ui/lit.js";
+import { relativeTime, dayBucket, shortPath } from "./dom.js";
 import { icon } from "./icons.js";
-import { HISTORY_CSS } from "./styles.js";
+import { HISTORY_STYLES } from "./styles.js";
 import {
 	state,
 	on,
 	init,
-	resync,
+	resync as storeResync,
 	selectSession,
 	newChat,
 	selectWorkspace,
@@ -85,137 +89,89 @@ function searchVisible(sessions, childrenOf, query) {
 	return visible;
 }
 
-export class SessionHistory extends HTMLElement {
+export class SessionHistory extends PluginElement {
+	static styles = HISTORY_STYLES;
+
+	#sig = "";
+	#dirty = false;
+	#observer = null;
+	#ui = null;
+
 	constructor() {
 		super();
-		this.attachShadow({ mode: "open" });
-		this.shadowRoot.append(el("style", { text: HISTORY_CSS }));
 		this.off = [];
 		this.query = "";
 		this.editing = "";
 		this.confirming = "";
 		this.collapsed = new Set();
-		this.workspaceSignature = "";
-		this.listSignature = "";
-		this.build();
-	}
-
-	build() {
-		this.workspaceSelect = el("select", {
-			class: "workspace-select",
-			title: "选择工作区",
-			onchange: () => selectWorkspace(this.workspaceSelect.value),
-		});
-		this.list = el("div", { class: "list" });
-		this.list.addEventListener("click", (event) => this.handleClick(event));
-		this.list.addEventListener("keydown", (event) => this.handleKey(event));
-		this.status = el("div", { class: "status", hidden: true });
-		this.searchInput = el("input", {
-			type: "search",
-			placeholder: "搜索会话",
-			oninput: () => {
-				this.query = this.searchInput.value.trim();
-				this.renderList();
-			},
-		});
-
-		const root = el("div", { class: "history" },
-			el("div", { class: "head" },
-				el("div", { class: "eyebrow" },
-					el("span", { text: "会话" }),
-					this.countBadge = el("span", { class: "count", text: "0" }),
-				),
-				el("button", { class: "new-chat", type: "button", onclick: () => newChat() },
-					icon("plus", 15),
-					el("span", { text: "新建会话" }),
-				),
-				el("div", { class: "workspace-row" },
-					this.workspaceSelect,
-					el("button", {
-						class: "icon-button",
-						type: "button",
-						title: "添加工作区",
-						onclick: () => addWorkspace(),
-					}, icon("folder", 16)),
-				),
-			),
-			el("div", { class: "search" }, icon("search", 14), this.searchInput),
-			this.list,
-			this.status,
-		);
-		this.shadowRoot.append(root);
+		this.#ui = {
+			plus15: icon("plus", 15),
+			folder: icon("folder", 16),
+			search: icon("search", 14),
+			x12: icon("x", 12),
+		};
 	}
 
 	connectedCallback() {
-		this.off.push(on("state", () => this.render()));
-		this.off.push(on("progress", () => this.renderList()));
+		super.connectedCallback();
+		this.off.push(on("state", () => this.#onState()));
+		this.off.push(on("progress", () => this.#onState()));
+		this.#observer = new MutationObserver(() => this.#onVisibility());
+		this.#observer.observe(this, { attributes: true, attributeFilter: ["hidden"] });
+		this.addEventListener("liteagent:tab-show", this.#onVisibility);
+		this.#sig = this.#signature();
 		init();
-		this.render();
 	}
 
 	disconnectedCallback() {
+		this.removeEventListener("liteagent:tab-show", this.#onVisibility);
+		this.#observer?.disconnect();
+		this.#observer = null;
 		for (const off of this.off) off();
 		this.off = [];
+		super.disconnectedCallback();
 	}
 
 	resync() {
-		return resync();
+		return storeResync();
 	}
 
-	render() {
-		this.renderWorkspace();
-		this.renderStatus();
-		this.renderList();
-	}
-
-	renderWorkspace() {
-		const signature = state.workspaces
-			.map((workspace) => `${workspace.path}\u0000${workspace.name || ""}`)
-			.join("\u0001") + `\u0002${state.workspace}`;
-		if (signature !== this.workspaceSignature) {
-			this.workspaceSignature = signature;
-			const options = state.workspaces.map((workspace) => el("option", {
-				value: workspace.path,
-				text: workspace.name || shortPath(workspace.path) || workspace.path,
-				title: workspace.path,
-			}));
-			if (options.length === 0) {
-				options.push(el("option", { value: "", text: "未选择工作区" }));
-			}
-			this.workspaceSelect.replaceChildren(...options);
-			this.workspaceSelect.disabled = state.workspaces.length === 0;
+	// 隐藏面板只记脏标记，激活时再渲染一次。
+	#onVisibility = () => {
+		if (this.hidden || !this.isConnected) return;
+		if (this.#dirty) {
+			this.#dirty = false;
+			this.requestUpdate();
 		}
-		if (this.workspaceSelect.value !== state.workspace) {
-			this.workspaceSelect.value = state.workspace;
-		}
-	}
+	};
 
-	renderStatus() {
-		const message = state.error || state.notice;
-		if (!message) {
-			this.status.hidden = true;
-			this.status.replaceChildren();
+	#schedule() {
+		if (!this.isConnected) return;
+		if (this.hidden) {
+			this.#dirty = true;
 			return;
 		}
-		this.status.hidden = false;
-		this.status.className = `status ${state.error ? "error" : "notice"}`;
-		this.status.replaceChildren(
-			el("span", { text: message }),
-			el("button", {
-				class: "icon-button",
-				type: "button",
-				title: "关闭",
-				onclick: () => {
-					if (state.error) clearError();
-					else notify("");
-				},
-			}, icon("x", 12)),
-		);
+		this.requestUpdate();
 	}
 
-	renderList() {
-		this.countBadge.textContent = String(state.sessions.length);
-		const signature = JSON.stringify({
+	#touch() {
+		this.requestUpdate();
+	}
+
+	#onState() {
+		const sig = this.#signature();
+		if (sig === this.#sig) return;
+		this.#sig = sig;
+		this.#schedule();
+	}
+
+	// 列表签名覆盖渲染读到的全部外部状态，避免无关 state 事件触发重排。
+	#signature() {
+		return JSON.stringify({
+			workspace: state.workspace,
+			workspaces: state.workspaces.map((workspace) => `${workspace.path}\u0000${workspace.name || ""}`),
+			error: state.error,
+			notice: state.notice,
 			query: this.query,
 			editing: this.editing,
 			confirming: this.confirming,
@@ -233,30 +189,86 @@ export class SessionHistory extends HTMLElement {
 				isSessionRunning(session.session_id),
 			]),
 		});
-		if (signature === this.listSignature) return;
-		this.listSignature = signature;
-		this.list.replaceChildren();
+	}
 
+	// ---- 渲染 ---------------------------------------------------------------
+
+	render() {
+		return html`
+			<div class="history">
+				<div class="head">
+					<div class="eyebrow">
+						<span>会话</span>
+						<span class="count">${state.sessions.length}</span>
+					</div>
+					<button class="new-chat" type="button" @click=${this.#onNewChat}>
+						${this.#ui.plus15}
+						<span>新建会话</span>
+					</button>
+					${this.#workspaceTpl()}
+				</div>
+				<div class="search">
+					${this.#ui.search}
+					<input type="search" placeholder="搜索会话" @input=${this.#onSearchInput} />
+				</div>
+				${this.#listTpl()}
+				${this.#statusTpl()}
+			</div>
+		`;
+	}
+
+	#workspaceTpl() {
+		const workspaces = Array.isArray(state.workspaces) ? state.workspaces : [];
+		const options = workspaces.length
+			? workspaces.map((workspace) => ({
+				path: workspace.path,
+				label: workspace.name || shortPath(workspace.path) || workspace.path,
+			}))
+			: [{ path: "", label: "未选择工作区" }];
+		return html`
+			<div class="workspace-row">
+				<select
+					class="workspace-select"
+					title="选择工作区"
+					?disabled=${workspaces.length === 0}
+					@change=${this.#onWorkspaceChange}
+				>
+					${repeat(options, (option) => option.path, (option) => html`
+						<option value=${option.path} title=${option.path}>${option.label}</option>
+					`)}
+				</select>
+				<button class="icon-button" type="button" title="添加工作区" @click=${this.#onAddWorkspace}>${this.#ui.folder}</button>
+			</div>
+		`;
+	}
+
+	#statusTpl() {
+		const message = state.error || state.notice;
+		return html`
+			<div class="status ${state.error ? "error" : "notice"}" ?hidden=${!message}>
+				<span>${message || ""}</span>
+				<button class="icon-button" type="button" title="关闭" @click=${this.#onDismissStatus}>${this.#ui.x12}</button>
+			</div>
+		`;
+	}
+
+	#listTpl() {
 		const query = this.query.toLowerCase();
 		const { roots, childrenOf } = buildTree(state.sessions);
 		const visible = searchVisible(state.sessions, childrenOf, query);
 		const shown = visible ? roots.filter((root) => visible.has(root.session_id)) : roots;
-
 		if (shown.length === 0) {
 			const text = state.loading.sessions && state.sessions.length === 0
 				? "加载中…"
 				: state.sessions.length === 0
 					? "还没有会话\n点击上方「新建会话」开始。"
 					: "没有匹配的会话。";
-			this.list.append(el("div", { class: "empty-list", text }));
-			return;
+			return html`<div class="list"><div class="empty-list">${text}</div></div>`;
 		}
-
 		const ctx = { childrenOf, visible, query };
 		const pinned = shown.filter((session) => session.pinned);
-		if (pinned.length) {
-			this.appendGroup("置顶", pinned, ctx);
-		}
+		const groups = [];
+		if (pinned.length) groups.push({ label: "置顶", sessions: pinned });
 		const buckets = new Map();
 		for (const session of shown) {
 			if (session.pinned) continue;
@@ -266,151 +278,137 @@ export class SessionHistory extends HTMLElement {
 		}
 		for (const label of ["今天", "昨天", "7 天内", "更早"]) {
 			const items = buckets.get(label);
-			if (items?.length) this.appendGroup(label, items, ctx);
+			if (items?.length) groups.push({ label, sessions: items });
 		}
+		return html`
+			<div class="list" @click=${this.#onListClick} @keydown=${this.#onListKey}>
+				${repeat(groups, (group) => group.label, (group) => html`
+					<div class="group">
+						<div class="group-title">${group.label}</div>
+						${repeat(group.sessions, (session) => session.session_id, (session) => this.#nodeTpl(session, ctx))}
+					</div>
+				`)}
+			</div>
+		`;
 	}
 
-	appendGroup(label, sessions, ctx) {
-		const group = el("div", { class: "group" },
-			el("div", { class: "group-title", text: label }),
-		);
-		for (const session of sessions) group.append(this.renderNode(session, ctx));
-		this.list.append(group);
-	}
-
-	renderNode(session, ctx) {
+	#nodeTpl(session, ctx) {
 		const id = session.session_id;
 		const total = ctx.childrenOf.get(id) || [];
 		let kids = total;
 		if (ctx.visible) kids = kids.filter((kid) => ctx.visible.has(kid.session_id));
 		const open = Boolean(ctx.query) || !this.collapsed.has(id);
-		const node = el("div", { class: "node" });
-		node.append(this.renderRow(session, {
-			childCount: total.length,
-			toggle: !ctx.query && kids.length > 0,
-			open,
-		}));
-		if (kids.length && open) {
-			const box = el("div", { class: "children" });
-			for (const kid of kids) box.append(this.renderNode(kid, ctx));
-			node.append(box);
-		}
-		return node;
+		const toggle = !ctx.query && kids.length > 0;
+		return html`
+			<div class="node">
+				${this.#rowTpl(session, { childCount: total.length, toggle, open })}
+				${kids.length && open ? html`
+					<div class="children">
+						${repeat(kids, (kid) => kid.session_id, (kid) => this.#nodeTpl(kid, ctx))}
+					</div>
+				` : nothing}
+			</div>
+		`;
 	}
 
-	renderRow(session, tree = {}) {
+	#rowTpl(session, tree = {}) {
 		const id = session.session_id;
 		const active = state.sessionId === id;
 		const running = isSessionRunning(id);
-		const row = el("div", {
-			class: `row${active ? " active" : ""}${this.confirming === id ? " confirming" : ""}`,
-			dataset: { id },
-			role: "button",
-			tabIndex: 0,
-		});
-
 		if (this.editing === id) {
-			const input = el("input", {
-				class: "rename-input",
-				value: sessionTitle(session),
-				attrs: { "aria-label": "重命名会话" },
-			});
-			row.append(el("div", { class: "row-main" }, input));
-			const commit = () => {
-				if (this.editing !== id) return;
-				const value = input.value;
-				this.editing = "";
-				this.renderList();
-				renameSession(id, value);
-			};
-			input.addEventListener("keydown", (event) => {
-				if (event.isComposing) return;
-				if (event.key === "Enter") {
-					event.preventDefault();
-					commit();
-				} else if (event.key === "Escape") {
-					event.preventDefault();
-					this.editing = "";
-					this.renderList();
-				}
-			});
-			input.addEventListener("blur", () => {
-				if (this.editing === id) {
-					this.editing = "";
-					this.renderList();
-				}
-			});
-			queueMicrotask(() => {
-				input.focus();
-				input.select();
-			});
-			return row;
+			return html`
+				<div class="row${active ? " active" : ""}" data-id=${id} role="button" tabindex="0">
+					<div class="row-main">
+						<input
+							class="rename-input"
+							.value=${sessionTitle(session)}
+							aria-label="重命名会话"
+							@keydown=${(event) => this.#onRenameKey(event, id)}
+							@blur=${() => this.#onRenameBlur(id)}
+						/>
+					</div>
+				</div>
+			`;
 		}
-
-		row.append(
-			el("div", { class: "row-main" },
-				tree.toggle
-					? el("button", {
-						class: `toggle${tree.open ? " open" : ""}`,
-						type: "button",
-						title: tree.open ? "收起子会话" : "展开子会话",
-						dataset: { action: "toggle", id },
-						attrs: { "aria-expanded": tree.open ? "true" : "false" },
-					}, icon("chevron", 12))
-					: null,
-				running ? el("span", { class: "running-dot", title: "正在生成" }) : null,
-				session.origin === "subagent"
-					? el("span", {
-						class: "origin-badge",
-						text: "子代理",
-						title: session.parent_session_id
-							? `父会话：${session.parent_session_id}`
-							: "Subagent session",
-					})
-					: null,
-				el("span", { class: "row-title", text: sessionTitle(session), title: sessionTitle(session) }),
-			),
-			el("div", { class: "row-meta", text: sessionMeta(session, tree.childCount) }),
-		);
-
-		const actions = el("div", { class: "actions" });
-		if (this.confirming === id) {
-			actions.append(
-				el("div", { class: "confirm" },
-					el("button", { class: "danger", type: "button", dataset: { action: "confirm-delete", id }, text: "删除" }),
-					el("button", { type: "button", dataset: { action: "cancel-delete", id }, text: "取消" }),
-				),
-			);
-		} else {
-			actions.append(
-				session.origin === "subagent"
-					? null
-					: el("button", {
-						class: "icon-button",
-						type: "button",
-						title: session.pinned ? "取消置顶" : "置顶",
-						dataset: { action: "pin", id },
-					}, icon("bookmark", 14)),
-				el("button", {
-					class: "icon-button",
-					type: "button",
-					title: "重命名",
-					dataset: { action: "rename", id },
-				}, icon("edit", 14)),
-				el("button", {
-					class: "icon-button",
-					type: "button",
-					title: running ? "生成中不可删除" : "删除会话",
-					dataset: { action: "delete", id },
-					disabled: running,
-				}, icon("trash", 14)),
-			);
-		}
-		row.append(actions);
-		return row;
+		const confirming = this.confirming === id;
+		const actions = confirming
+			? html`
+				<div class="actions">
+					<div class="confirm">
+						<button class="danger" type="button" data-action="confirm-delete" data-id=${id}>删除</button>
+						<button type="button" data-action="cancel-delete" data-id=${id}>取消</button>
+					</div>
+				</div>
+			`
+			: html`
+				<div class="actions">
+					${session.origin === "subagent" ? nothing : html`
+						<button
+							class="icon-button"
+							type="button"
+							title=${session.pinned ? "取消置顶" : "置顶"}
+							data-action="pin"
+							data-id=${id}
+						>${icon("bookmark", 14)}</button>
+					`}
+					<button class="icon-button" type="button" title="重命名" data-action="rename" data-id=${id}>${icon("edit", 14)}</button>
+					<button
+						class="icon-button"
+						type="button"
+						title=${running ? "生成中不可删除" : "删除会话"}
+						data-action="delete"
+						data-id=${id}
+						?disabled=${running}
+					>${icon("trash", 14)}</button>
+				</div>
+			`;
+		return html`
+			<div class="row${active ? " active" : ""}${confirming ? " confirming" : ""}" data-id=${id} role="button" tabindex="0">
+				<div class="row-main">
+					${tree.toggle ? html`
+						<button
+							class="toggle${tree.open ? " open" : ""}"
+							type="button"
+							title=${tree.open ? "收起子会话" : "展开子会话"}
+							data-action="toggle"
+							data-id=${id}
+							aria-expanded=${tree.open ? "true" : "false"}
+						>${icon("chevron", 12)}</button>
+					` : nothing}
+					${running ? html`<span class="running-dot" title="正在生成"></span>` : nothing}
+					${session.origin === "subagent" ? html`
+						<span
+							class="origin-badge"
+							title=${session.parent_session_id ? `父会话：${session.parent_session_id}` : "Subagent session"}
+						>子代理</span>
+					` : nothing}
+					<span class="row-title" title=${sessionTitle(session)}>${sessionTitle(session)}</span>
+				</div>
+				<div class="row-meta">${sessionMeta(session, tree.childCount)}</div>
+				${actions}
+			</div>
+		`;
 	}
 
-	handleClick(event) {
+	// ---- 交互 ---------------------------------------------------------------
+
+	#onSearchInput = (event) => {
+		this.query = event.currentTarget.value.trim();
+		this.#touch();
+	};
+
+	#onWorkspaceChange = (event) => selectWorkspace(event.currentTarget.value);
+
+	#onAddWorkspace = () => addWorkspace();
+
+	#onNewChat = () => newChat();
+
+	#onDismissStatus = () => {
+		if (state.error) clearError();
+		else notify("");
+	};
+
+	#onListClick = (event) => {
 		const target = event.target;
 		if (!(target instanceof Element)) return;
 		const actionNode = target.closest("[data-action]");
@@ -421,7 +419,7 @@ export class SessionHistory extends HTMLElement {
 				case "toggle":
 					if (this.collapsed.has(id)) this.collapsed.delete(id);
 					else this.collapsed.add(id);
-					this.renderList();
+					this.#touch();
 					break;
 				case "pin":
 					togglePin(id);
@@ -429,20 +427,20 @@ export class SessionHistory extends HTMLElement {
 				case "rename":
 					this.editing = id;
 					this.confirming = "";
-					this.renderList();
+					this.#touch();
 					break;
 				case "delete":
 					this.editing = "";
 					this.confirming = id;
-					this.renderList();
+					this.#touch();
 					break;
 				case "cancel-delete":
 					this.confirming = "";
-					this.renderList();
+					this.#touch();
 					break;
 				case "confirm-delete":
 					this.confirming = "";
-					this.renderList();
+					this.#touch();
 					deleteSession(id);
 					break;
 				default:
@@ -455,9 +453,9 @@ export class SessionHistory extends HTMLElement {
 		this.editing = "";
 		this.confirming = "";
 		selectSession(row.dataset.id);
-	}
+	};
 
-	handleKey(event) {
+	#onListKey = (event) => {
 		if (event.target instanceof HTMLInputElement) return;
 		const row = event.target.closest?.(".row[data-id]");
 		if (!row || row !== event.target) return;
@@ -465,6 +463,45 @@ export class SessionHistory extends HTMLElement {
 			event.preventDefault();
 			selectSession(row.dataset.id);
 		}
+	};
+
+	#onRenameKey = (event, id) => {
+		if (event.isComposing) return;
+		if (event.key === "Enter") {
+			event.preventDefault();
+			this.#commitRename(id, event.currentTarget.value);
+		} else if (event.key === "Escape") {
+			event.preventDefault();
+			this.editing = "";
+			this.#touch();
+		}
+	};
+
+	#onRenameBlur = (id) => {
+		if (this.editing === id) {
+			this.editing = "";
+			this.#touch();
+		}
+	};
+
+	#commitRename(id, value) {
+		if (this.editing !== id) return;
+		this.editing = "";
+		this.#touch();
+		renameSession(id, value);
+	}
+
+	updated() {
+		const select = this.renderRoot.querySelector(".workspace-select");
+		if (select && select.value !== state.workspace) select.value = state.workspace;
+		if (this.editing) {
+			const input = this.renderRoot.querySelector(".rename-input");
+			if (input && document.activeElement !== input) {
+				input.focus();
+				input.select();
+			}
+		}
+		this.#sig = this.#signature();
 	}
 }
 

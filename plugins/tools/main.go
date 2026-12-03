@@ -8,6 +8,8 @@ import (
 func (p *plugin) registerHandlers() {
 	p.sdk.Register("tool", "list", p.handleList)
 	p.sdk.Register("tool", "call", p.handleCall)
+	p.sdk.Register("tool", "settings.get", p.handleSettingsGet)
+	p.sdk.Register("tool", "settings.save", p.handleSettingsSave)
 }
 
 func main() {

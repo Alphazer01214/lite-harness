@@ -1,13 +1,43 @@
+<div align="center">
+
+<img src="site/assets/logo.svg" width="88" alt="LiteAgent" />
+
 # LiteAgent
 
-LiteAgent 是一个本地优先的 Go Agent 平台。
-Host 只负责插件进程、Frame 路由和 WebUI 平台壳，业务能力由进程外插件提供。
+**本地优先的 Agent 工作台。**
 
-## 快速开始
+在浏览器里对话、调用工具、派子代理、看 Git diff。工作区留在本机，能力来自插件。
 
-要求 Go 1.25.6 或更高版本。使用 Git 面板时还需要本机安装 Git。
+[开发](#开发) · [核心特性](#核心特性) · [界面](#界面) · [文档](#文档)
+
+</div>
+
+![LiteAgent 工作台](site/assets/screenshots/app-session.png)
+
+LiteAgent 是一个用 Go 写的本地 Agent 平台。Host 只负责启动插件、路由消息和提供 UI 壳；对话、模型、文件、命令、Python、Git、子代理都在进程外插件里。
+
+## 核心特性
+
+- **对话 + 工具调用**：读写文件、执行命令、运行 Python，都在当前工作区里。
+- **记录可回放**：每个会话一个事实日志，重启后 UI 从记录重建，可筛选、可导出。
+- **上下文压缩**：长会话自动压缩，切点不打断工具调用。
+- **子代理**：把自足任务派给独立子会话，父会话不被过程污染。
+- **Git 面板**：分支、状态、逐行 diff，只做本地操作。
+- **MCP / Skills**：外部工具和内置工具进入同一套目录与裁决。
+
+## 界面
+
+| 插件中心 | 上下文 |
+|---|---|
+| ![插件中心](site/assets/screenshots/app-plugins.png) | ![上下文](site/assets/screenshots/app-context.png) |
+
+## 开发
+
+需要 Go 1.25.6+。使用 Git 面板时另需本机安装 Git。
 
 ```bash
+git clone https://github.com/Alphazer01214/my-go-lite-agent.git
+cd my-go-lite-agent
 bash scripts/build.sh
 ./dist/liteagent-server
 ```
@@ -15,63 +45,30 @@ bash scripts/build.sh
 Windows：
 
 ```powershell
+git clone https://github.com/Alphazer01214/my-go-lite-agent.git
+cd my-go-lite-agent
 powershell -File scripts\build.ps1
 .\dist\liteagent-server.exe
 ```
 
-启动后打开 `http://127.0.0.1:2333`。
-监听地址可用 `LITEAGENT_HTTP_ADDR` 覆盖。
+打开 <http://127.0.0.1:2333>。
 
-首次运行前，按需把 `plugins/<name>/config.example.json` 复制为
-`plugins/<name>/config.json`。真实密钥只保存在本地，`config.json` 不会进入 Git。
+## 技术栈
 
-## 插件
-
-| 插件 | 作用 |
-|---|---|
-| `agent` | Turn 循环、工具调用和控制 |
-| `session` | 工作区、会话事实和会话 UI |
-| `llm-openai` | OpenAI 兼容模型 Provider |
-| `prompter` | Prompt 装配、Skills 和 MCP |
-| `tools` | 工具目录和分发 |
-| `file-tools`、`shell-tools`、`python` | 具体工具 |
-| `subagent` | 子会话委派 |
-| `git-tool` | 分支状态和 diff 面板 |
-| `sandbox` | 可选调用策略 |
-
-## 目录
-
-| 目录 | 内容 |
-|---|---|
-| `cmd/liteagent-server` | Host 入口 |
-| `internal/host`、`internal/webui`、`internal/plugin` | Host 平台 |
-| `pluginsdk`、`protocol` | 插件 SDK 与 Frame 协议 |
-| `plugins/` | 插件及其 WebUI |
-| `docs/` | 平台、插件和设计文档 |
-| `scripts/` | 构建脚本和目标清单 |
+- **Host**：Go 1.25，薄内核，负责插件生命周期、Frame 路由和 WebUI 壳。
+- **Plugins**：独立进程，stdio 上的长度前缀 JSON Frame。
+- **WebUI**：浏览器里的原生 Custom Elements，无前端框架。
+- **Models**：任意 OpenAI 兼容端点，包括本地模型。
 
 ## 文档
 
-- [AGENT.md](AGENT.md)：根目录文档导读
 - [ARCHITECTURE.md](ARCHITECTURE.md)：平台结构
 - [CONTEXT.md](CONTEXT.md)：平台术语
-- [CONSTRAINT.md](CONSTRAINT.md)：协作与测试规则
-- [docs/platform/](docs/platform/)：平台契约
+- [CONSTRAINT.md](CONSTRAINT.md)：协作规则
 - `plugins/<name>/README.md`：插件契约
 
-## 测试
 
-```bash
-go test ./...
-```
 
-可选安装 Node.js 后运行 UI 测试：
+---
 
-```bash
-node --test plugins/session/session-list.test.mjs
-```
-
-## 范围
-
-v1 面向本机浏览器，不提供多用户、远程访问、跨设备同步或插件市场。
-插件 JS 按本机可信代码处理。
+如果 LiteAgent 对你有用，欢迎点一个 Star。

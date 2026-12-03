@@ -94,7 +94,7 @@ func TestCreateAppendRecover(t *testing.T) {
 	if page.Facts[0].Timestamp != 1700000000123 {
 		t.Fatalf("caller timestamp lost: %d", page.Facts[0].Timestamp)
 	}
-	messages, err := p.messages(ctx, &infoReq{SessionId: meta.SessionId})
+	messages, err := p.messages(ctx, &messagesReq{SessionId: meta.SessionId})
 	if err != nil {
 		t.Fatalf("messages: %v", err)
 	}
@@ -242,7 +242,7 @@ func TestMessagesProjectsOnlyMessageFacts(t *testing.T) {
 		t.Fatalf("append: %v", err)
 	}
 
-	out, err := p.messages(ctx, &infoReq{SessionId: meta.SessionId})
+	out, err := p.messages(ctx, &messagesReq{SessionId: meta.SessionId})
 	if err != nil {
 		t.Fatalf("messages: %v", err)
 	}
@@ -254,6 +254,126 @@ func TestMessagesProjectsOnlyMessageFacts(t *testing.T) {
 	}
 	if out.Messages[1].Seq != 4 || out.Messages[1].Role != "assistant" || out.Messages[1].Text != "hello" {
 		t.Fatalf("second message = %+v", out.Messages[1])
+	}
+}
+
+func TestMessagesPaginateNewestAndBeforeSeq(t *testing.T) {
+	p := newPluginAtDir(t.TempDir())
+	defer p.close()
+	ctx := context.Background()
+
+	meta, err := p.create(ctx, &createReq{Title: "paging", Workspace: t.TempDir()})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	var facts []factIn
+	for _, text := range []string{"m1", "m2", "m3", "m4", "m5"} {
+		facts = append(facts, factIn{Type: TypeMessage, Role: "user", TextContent: text})
+	}
+	if _, err := p.appendFacts(ctx, &appendReq{SessionId: meta.SessionId, Facts: facts}); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+
+	page, err := p.messages(ctx, &messagesReq{SessionId: meta.SessionId, Limit: 2})
+	if err != nil {
+		t.Fatalf("messages page: %v", err)
+	}
+	if page.Total != 5 || !page.HasMore || len(page.Messages) != 2 {
+		t.Fatalf("unexpected newest page: total=%d more=%v n=%d", page.Total, page.HasMore, len(page.Messages))
+	}
+	if page.Messages[0].Text != "m4" || page.Messages[1].Text != "m5" {
+		t.Fatalf("newest page = %+v", page.Messages)
+	}
+
+	older, err := p.messages(ctx, &messagesReq{SessionId: meta.SessionId, Limit: 2, BeforeSeq: page.Messages[0].Seq})
+	if err != nil {
+		t.Fatalf("messages before: %v", err)
+	}
+	if !older.HasMore || len(older.Messages) != 2 || older.Messages[0].Text != "m2" || older.Messages[1].Text != "m3" {
+		t.Fatalf("older page = %+v more=%v", older.Messages, older.HasMore)
+	}
+
+	oldest, err := p.messages(ctx, &messagesReq{SessionId: meta.SessionId, Limit: 2, BeforeSeq: older.Messages[0].Seq})
+	if err != nil {
+		t.Fatalf("messages oldest: %v", err)
+	}
+	if oldest.HasMore || len(oldest.Messages) != 1 || oldest.Messages[0].Text != "m1" {
+		t.Fatalf("oldest page = %+v more=%v", oldest.Messages, oldest.HasMore)
+	}
+}
+
+func TestFactsNewestPageAndBeforeSeq(t *testing.T) {
+	p := newPluginAtDir(t.TempDir())
+	defer p.close()
+	ctx := context.Background()
+
+	meta, err := p.create(ctx, &createReq{Title: "facts", Workspace: t.TempDir()})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err := p.appendFacts(ctx, &appendReq{
+		SessionId: meta.SessionId,
+		Facts: []factIn{
+			{Type: TypeMessage, Role: "user", TextContent: "f1"},
+			{Type: TypeMessage, Role: "assistant", TextContent: "f2"},
+			{Type: TypeTurnEnd},
+			{Type: TypeMessage, Role: "user", TextContent: "f3"},
+		},
+	}); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+
+	newest, err := p.facts(ctx, &factsReq{SessionId: meta.SessionId, Limit: 2})
+	if err != nil {
+		t.Fatalf("facts newest: %v", err)
+	}
+	if newest.Total != 4 || !newest.HasMore || len(newest.Facts) != 2 {
+		t.Fatalf("unexpected newest facts: total=%d more=%v n=%d", newest.Total, newest.HasMore, len(newest.Facts))
+	}
+	if newest.Facts[0].Seq >= newest.Facts[1].Seq {
+		t.Fatalf("facts must stay ascending: %+v", newest.Facts)
+	}
+	older, err := p.facts(ctx, &factsReq{SessionId: meta.SessionId, Limit: 2, BeforeSeq: newest.Facts[0].Seq})
+	if err != nil {
+		t.Fatalf("facts before: %v", err)
+	}
+	if older.HasMore || len(older.Facts) != 2 || older.Facts[1].Seq >= newest.Facts[0].Seq {
+		t.Fatalf("older facts = %+v more=%v", older.Facts, older.HasMore)
+	}
+}
+
+func TestMessagesOmitOversizedInlineFiles(t *testing.T) {
+	p := newPluginAtDir(t.TempDir())
+	defer p.close()
+	ctx := context.Background()
+
+	meta, err := p.create(ctx, &createReq{Title: "files", Workspace: t.TempDir()})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	big := make([]byte, maxInlineFileBytes+1)
+	if _, err := p.appendFacts(ctx, &appendReq{
+		SessionId: meta.SessionId,
+		Facts: []factIn{{
+			Type:        TypeMessage,
+			Role:        "tool",
+			Files:       []pluginsdk.File{{Name: "big.png", Mime: "image/png", Data: big}},
+			TextContent: "image",
+		}},
+	}); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+
+	out, err := p.messages(ctx, &messagesReq{SessionId: meta.SessionId})
+	if err != nil {
+		t.Fatalf("messages: %v", err)
+	}
+	if len(out.Messages) != 1 || len(out.Messages[0].Files) != 1 {
+		t.Fatalf("messages = %+v", out.Messages)
+	}
+	file := out.Messages[0].Files[0]
+	if file.Name != "big.png" || !file.Omitted || len(file.Data) != 0 {
+		t.Fatalf("oversized file not trimmed: %+v", file)
 	}
 }
 
@@ -462,7 +582,7 @@ func TestTruncateSessionRollsBackFacts(t *testing.T) {
 	if info.FactCnt != 3 || info.MessageCnt != 3 || info.NextSeq != boundary+1 {
 		t.Fatalf("info after truncate = %d/%d/%d, want 3/3/%d", info.FactCnt, info.MessageCnt, info.NextSeq, boundary+1)
 	}
-	messages, err := p.messages(ctx, &infoReq{SessionId: meta.SessionId})
+	messages, err := p.messages(ctx, &messagesReq{SessionId: meta.SessionId})
 	if err != nil {
 		t.Fatalf("messages: %v", err)
 	}
@@ -530,7 +650,7 @@ func TestForkSessionCreatesChildWithPrefix(t *testing.T) {
 	if child.CopiedFacts != 3 {
 		t.Fatalf("copied facts = %d, want 3", child.CopiedFacts)
 	}
-	childMessages, err := p.messages(ctx, &infoReq{SessionId: child.SessionId})
+	childMessages, err := p.messages(ctx, &messagesReq{SessionId: child.SessionId})
 	if err != nil {
 		t.Fatalf("child messages: %v", err)
 	}

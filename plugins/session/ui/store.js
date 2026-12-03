@@ -8,6 +8,10 @@ async function call(capability, method, payload) {
 	return bridge().call(capability, method, payload ?? {});
 }
 
+// 会话页按窗口请求：一次只拉最新一页，避免截图/长文本把响应撑爆帧上限。
+const MESSAGE_PAGE = 80;
+const FACTS_PAGE = 200;
+
 export const state = {
 	ready: false,
 	workspaces: [],
@@ -17,8 +21,10 @@ export const state = {
 	tabs: [],
 	meta: null,
 	messages: [],
+	messagesHasMore: false,
 	messageCount: 0,
 	facts: [],
+	factsHasMore: false,
 	factsTotal: 0,
 	factsFilter: "all",
 	models: [],
@@ -481,6 +487,8 @@ function latestAssistantMessage() {
 
 // A persisted assistant message supersedes the matching prefix of the live
 // draft. Stripping only the prefix keeps chunks from a newer step attached.
+// When a truncated replay was the only source of the draft, the draft is only
+// a suffix of the persisted message; dropping it avoids rendering it twice.
 function stripPersistedDraft(turn) {
 	if (!turn) return;
 	const last = latestAssistantMessage();
@@ -490,9 +498,13 @@ function stripPersistedDraft(turn) {
 	const reasoning = String(last.reasoning || "");
 	const draftText = String(turn.assistantText || "");
 	const draftReasoning = String(turn.assistantReasoning || "");
-	if (text && draftText.startsWith(text)) turn.assistantText = draftText.slice(text.length);
-	if (reasoning && draftReasoning.startsWith(reasoning)) {
-		turn.assistantReasoning = draftReasoning.slice(reasoning.length);
+	if (text && draftText) {
+		if (draftText.startsWith(text)) turn.assistantText = draftText.slice(text.length);
+		else if (text.endsWith(draftText)) turn.assistantText = "";
+	}
+	if (reasoning && draftReasoning) {
+		if (draftReasoning.startsWith(reasoning)) turn.assistantReasoning = draftReasoning.slice(reasoning.length);
+		else if (reasoning.endsWith(draftReasoning)) turn.assistantReasoning = "";
 	}
 }
 
@@ -536,7 +548,9 @@ async function recoverCalls() {
 		const callId = String(call.call_id || "");
 		if (!callId) continue;
 		const request = call.request && typeof call.request === "object" ? call.request : {};
-		const sessionId = String(request.session_id || "");
+		// call.session_id 是 Host 从 loop.started 里固化到元数据的归属，
+		// 即使 replay 被裁剪也不会丢；request.session_id 在新会话里是空串。
+		const sessionId = String(call.session_id || request.session_id || "");
 		const existing = findTurnByCall(callId) || (sessionId ? state.turns.get(`s:${sessionId}`) : null);
 		if (existing) {
 			if (existing.watchFailed && !existing.finished && !existing.watchActive) {
@@ -561,7 +575,7 @@ async function recoverCalls() {
 function recoverCall(call) {
 	const callId = String(call.call_id || "");
 	const request = call.request && typeof call.request === "object" ? call.request : {};
-	const sessionId = String(request.session_id || "");
+	const sessionId = String(call.session_id || request.session_id || "");
 	const key = sessionId ? `s:${sessionId}` : `new:${callId}`;
 	if (state.turns.has(key) || findTurnByCall(callId)) return;
 	const turn = {
@@ -579,6 +593,7 @@ function recoverCall(call) {
 		lastAssistantSeq: 0,
 		lastCallSeq: 0,
 		recovered: true,
+		replaying: false,
 		finished: false,
 		watchActive: false,
 		watchFailed: false,
@@ -587,9 +602,28 @@ function recoverCall(call) {
 	startTurnPoll();
 	emit("state");
 	void watchRecoveredCall(turn);
-	if (sessionId && state.sessionId === sessionId) {
-		void refreshRecoveredSession(turn);
+	if (sessionId) void attachRecoveredSession(turn);
+}
+
+// attachRecoveredSession binds a recovered turn to its durable snapshot.
+// The session id comes from call metadata, so this works even when the replay
+// buffer no longer contains the loop.started event that announced it.
+async function attachRecoveredSession(turn) {
+	const sessionId = turn.sessionId;
+	if (!sessionId || turn.finished) return;
+	rememberTab(sessionId);
+	await refreshSessions();
+	if (turn.finished) return;
+	if (state.sessionId === sessionId) {
+		await refreshRecoveredSession(turn);
+		return;
 	}
+	if (!state.sessionId && state.tabs.length <= 1) {
+		// 全新的页面（没有恢复的标签页）：直接落到正在运行的会话。
+		await selectSession(sessionId);
+		return;
+	}
+	emit("state");
 }
 
 async function watchRecoveredCall(turn) {
@@ -622,10 +656,20 @@ function handleRecoveredCallFrame(turn, frame) {
 	if (type === "replay") {
 		const startedAt = Number(frame.started_at);
 		if (startedAt) turn.startedAt = startedAt;
-		if (frame.truncated) turn.draftTruncated = true;
+		turn.replaying = true;
+		if (frame.session_id) void bindRecoveredSession(turn, String(frame.session_id));
+		if (frame.truncated) {
+			turn.draftTruncated = true;
+			// 裁剪后的 replay 只是半截草稿，拼进消息列表会造成重复或缺口：
+			// 丢弃它，以持久化快照为准，只接收 replay_end 之后的增量。
+			turn.assistantText = "";
+			turn.assistantReasoning = "";
+		}
+		emit("state");
 		return;
 	}
 	if (type === "replay_end") {
+		turn.replaying = false;
 		if (!turn.userPersisted) {
 			turn.userPersisted = state.messages.some((message) =>
 				message?.role === "user" && String(message.text || "") === turn.userText);
@@ -643,6 +687,7 @@ function handleRecoveredCallFrame(turn, frame) {
 	const seq = Number(frame.seq) || 0;
 	if (seq > 0 && seq <= (turn.lastCallSeq || 0)) return;
 	if (seq > 0) turn.lastCallSeq = seq;
+	if (turn.replaying && turn.draftTruncated) return;
 	const event = frame.event;
 	if (!event || event.type !== "evt") return;
 	let payload = event.payload;
@@ -671,9 +716,7 @@ function handleRecoveredCallFrame(turn, frame) {
 async function bindRecoveredSession(turn, sessionId) {
 	if (turn.finished || !sessionId || turn.sessionId === sessionId) return;
 	adopt(turn, sessionId);
-	await refreshSessions();
-	if (state.sessionId === sessionId) await refreshRecoveredSession(turn);
-	else emit("state");
+	await attachRecoveredSession(turn);
 }
 
 async function refreshRecoveredSession(turn) {
@@ -713,10 +756,17 @@ async function finishRecoveredTurn(turn, reason) {
 	}
 }
 
+// 同一会话的 meta / messages / facts 会被选择、恢复、轮询并发刷新；
+// 只允许最新一次请求落库，避免慢响应覆盖更新的快照。
+let metaLoadVersion = 0;
+let messagesLoadVersion = 0;
+let factsLoadVersion = 0;
+
 async function loadMeta(id, seq) {
+	const version = ++metaLoadVersion;
 	try {
 		const info = await call("session", "info", { session_id: id });
-		if (seq !== selectionSeq) return;
+		if (seq !== selectionSeq || version !== metaLoadVersion) return;
 		state.meta = info;
 		if (info?.message_count !== undefined) {
 			state.messageCount = Number(info.message_count) || 0;
@@ -727,22 +777,24 @@ async function loadMeta(id, seq) {
 		}
 		emit("state");
 	} catch (error) {
-		if (seq === selectionSeq) reportError("会话信息", error);
+		if (seq === selectionSeq && version === metaLoadVersion) reportError("会话信息", error);
 	}
 }
 
 async function loadMessages(id, seq = selectionSeq) {
+	const version = ++messagesLoadVersion;
 	state.loading.messages = true;
 	emit("state");
 	try {
-		const payload = await call("session", "messages", { session_id: id });
-		if (seq !== selectionSeq) return;
+		const payload = await call("session", "messages", { session_id: id, limit: MESSAGE_PAGE });
+		if (seq !== selectionSeq || version !== messagesLoadVersion) return;
 		state.messages = Array.isArray(payload?.messages) ? payload.messages : [];
-		state.messageCount = state.messages.length;
+		state.messagesHasMore = Boolean(payload?.has_more);
+		state.messageCount = Number(payload?.total) || state.messages.length;
 	} catch (error) {
-		if (seq === selectionSeq) reportError("消息", error);
+		if (seq === selectionSeq && version === messagesLoadVersion) reportError("消息", error);
 	} finally {
-		if (seq === selectionSeq) {
+		if (seq === selectionSeq && version === messagesLoadVersion) {
 			state.loading.messages = false;
 			emit("state");
 		}
@@ -750,20 +802,80 @@ async function loadMessages(id, seq = selectionSeq) {
 }
 
 async function loadFacts(id, seq = selectionSeq) {
+	const version = ++factsLoadVersion;
 	state.loading.facts = true;
 	emit("state");
 	try {
-		const payload = await call("session", "facts", { session_id: id });
-		if (seq !== selectionSeq) return;
+		const payload = await call("session", "facts", { session_id: id, limit: FACTS_PAGE });
+		if (seq !== selectionSeq || version !== factsLoadVersion) return;
 		state.facts = Array.isArray(payload?.facts) ? payload.facts : [];
+		state.factsHasMore = Boolean(payload?.has_more);
 		state.factsTotal = Number(payload?.total) || state.facts.length;
 	} catch (error) {
-		if (seq === selectionSeq) reportError("Facts", error);
+		if (seq === selectionSeq && version === factsLoadVersion) reportError("Facts", error);
 	} finally {
-		if (seq === selectionSeq) {
+		if (seq === selectionSeq && version === factsLoadVersion) {
 			state.loading.facts = false;
 			emit("state");
 		}
+	}
+}
+
+// loadEarlierMessages 取当前最早消息之前的一页并前插；返回新增条数。
+export async function loadEarlierMessages() {
+	if (!state.sessionId || !state.messagesHasMore || state.loading.messages) return 0;
+	const oldest = Number(state.messages[0]?.seq) || 0;
+	if (!oldest) return 0;
+	const id = state.sessionId;
+	const seq = selectionSeq;
+	const version = ++messagesLoadVersion;
+	try {
+		const payload = await call("session", "messages", {
+			session_id: id,
+			before_seq: oldest,
+			limit: MESSAGE_PAGE,
+		});
+		if (seq !== selectionSeq || version !== messagesLoadVersion) return 0;
+		const older = Array.isArray(payload?.messages) ? payload.messages : [];
+		const known = new Set(state.messages.map((message) => message?.seq));
+		const fresh = older.filter((message) => !known.has(message?.seq));
+		state.messages = [...fresh, ...state.messages];
+		state.messagesHasMore = Boolean(payload?.has_more);
+		state.messageCount = Number(payload?.total) || state.messageCount;
+		emit("state");
+		return fresh.length;
+	} catch (error) {
+		reportError("更早消息", error);
+		return 0;
+	}
+}
+
+// loadEarlierFacts 取当前最早 fact 之前的一页并前插；返回新增条数。
+export async function loadEarlierFacts() {
+	if (!state.sessionId || !state.factsHasMore || state.loading.facts) return 0;
+	const oldest = Number(state.facts[0]?.seq) || 0;
+	if (!oldest) return 0;
+	const id = state.sessionId;
+	const seq = selectionSeq;
+	const version = ++factsLoadVersion;
+	try {
+		const payload = await call("session", "facts", {
+			session_id: id,
+			before_seq: oldest,
+			limit: FACTS_PAGE,
+		});
+		if (seq !== selectionSeq || version !== factsLoadVersion) return 0;
+		const older = Array.isArray(payload?.facts) ? payload.facts : [];
+		const known = new Set(state.facts.map((fact) => fact?.seq));
+		const fresh = older.filter((fact) => !known.has(fact?.seq));
+		state.facts = [...fresh, ...state.facts];
+		state.factsHasMore = Boolean(payload?.has_more);
+		state.factsTotal = Number(payload?.total) || state.factsTotal;
+		emit("state");
+		return fresh.length;
+	} catch (error) {
+		reportError("更早记录", error);
+		return 0;
 	}
 }
 
@@ -1012,6 +1124,8 @@ function terminalTurnEnd() {
 	return latest;
 }
 
+
+
 let turnPollTimer = 0;
 let turnPollBusy = false;
 
@@ -1159,6 +1273,19 @@ export async function sendTurn(text, model = "", files = [], rollbackSeq = 0) {
 					emit("state");
 					refreshSessions();
 					pollRunningTurns();
+					// 新会话在 started 时已有 baseline facts；先加载一次，
+					// 避免记录面板在整个 turn 内显示“还没有 facts”。
+					if (state.sessionId === turn.sessionId) void refreshCurrent();
+					return;
+				}
+				if (event?.method === "progress") {
+					turn.progress = {
+						step: Number(payload.step) || 0,
+						maxSteps: Number(payload.max_steps) || 0,
+						planDone: Number(payload.plan_done) || 0,
+						planTotal: Number(payload.plan_total) || 0,
+					};
+					emit("state");
 					return;
 				}
 				if (event?.method !== "chunk") return;

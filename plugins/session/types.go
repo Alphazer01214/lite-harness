@@ -81,6 +81,18 @@ type infoResp struct {
 
 type messageResp struct {
 	Messages []pluginsdk.ChatMessage `json:"messages"`
+	// Total counts every message fact, so a windowed page still lets the UI
+	// know how much history exists.
+	Total   int  `json:"total"`
+	HasMore bool `json:"has_more"`
+}
+
+// messagesReq pages the chat projection. before_seq loads the page before the
+// oldest loaded message; limit=0 keeps the old "everything" behavior.
+type messagesReq struct {
+	SessionId string `json:"session_id"`
+	BeforeSeq int    `json:"before_seq,omitempty"`
+	Limit     int    `json:"limit,omitempty"`
 }
 
 type createReq struct {
@@ -166,8 +178,11 @@ type deleteResp struct {
 }
 
 type factsReq struct {
-	SessionId string   `json:"session_id"`
-	AfterSeq  int      `json:"after_seq,omitempty"`
+	SessionId string `json:"session_id"`
+	AfterSeq  int    `json:"after_seq,omitempty"`
+	// BeforeSeq pages backwards (facts with seq < before_seq). With neither
+	// cursor, limit returns the newest N facts.
+	BeforeSeq int      `json:"before_seq,omitempty"`
 	Limit     int      `json:"limit,omitempty"`
 	Types     []string `json:"types,omitempty"`
 }
@@ -176,6 +191,7 @@ type factsResp struct {
 	Facts   []Fact `json:"facts"`
 	NextSeq int    `json:"next_seq"`
 	Total   int    `json:"total"`
+	HasMore bool   `json:"has_more"`
 }
 
 // workspaceReq 是 workspace capability 的统一输入；各 method 只读取自己用到的字段。
