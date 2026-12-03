@@ -69,12 +69,18 @@ func (p *plugin) stream(ctx context.Context, req *pluginsdk.Request, in *streamR
 	if err != nil {
 		return nil, err
 	}
-	if !model.Capabilities.Vision && messagesHaveFiles(in.Messages) {
-		return nil, pluginsdk.ErrCode(codeLLMVisionUnsupported,
-			fmt.Sprintf("model %s does not support image input", model.ID))
+	messages := in.Messages
+	if !model.Capabilities.Vision {
+		// Tool results may carry screenshots. Drop them so a non-vision model
+		// can continue the turn; explicit user attachments still fail loudly.
+		messages = stripToolImages(messages)
+		if messagesHaveFiles(messages) {
+			return nil, pluginsdk.ErrCode(codeLLMVisionUnsupported,
+				fmt.Sprintf("model %s does not support image input", model.ID))
+		}
 	}
 
-	body, err := json.Marshal(buildChatRequest(model.ID, in.Messages, in.Tools, model.MaxTokens))
+	body, err := json.Marshal(buildChatRequest(model.ID, messages, in.Tools, model.MaxTokens))
 	if err != nil {
 		return nil, err
 	}
@@ -132,15 +138,44 @@ func (p *plugin) stream(ctx context.Context, req *pluginsdk.Request, in *streamR
 	reader = &cappedReader{reader: reader, remaining: cfg.maxResponseBytes()}
 
 	var text, reasoning strings.Builder
+	var pendingThinking, pendingContent strings.Builder
+	flush := func() error {
+		if pendingThinking.Len() > 0 {
+			payload, _ := json.Marshal(chunkEvent{Channel: "thinking", Delta: pendingThinking.String()})
+			pendingThinking.Reset()
+			if err := p.sdk.EmitWithID(req.ID, "llm", "chunk", payload); err != nil {
+				return err
+			}
+		}
+		if pendingContent.Len() > 0 {
+			payload, _ := json.Marshal(chunkEvent{Channel: "content", Delta: pendingContent.String()})
+			pendingContent.Reset()
+			if err := p.sdk.EmitWithID(req.ID, "llm", "chunk", payload); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	// Coalescing deltas keeps the transport and the browser reactive loop from
+	// running once per token; ordering inside a channel is preserved.
+	lastFlush := time.Now()
 	toolCalls, usage, err := readSSE(reader, func(channel, delta string) error {
 		if channel == "thinking" {
 			reasoning.WriteString(delta)
+			pendingThinking.WriteString(delta)
 		} else {
 			text.WriteString(delta)
+			pendingContent.WriteString(delta)
 		}
-		payload, _ := json.Marshal(chunkEvent{Channel: channel, Delta: delta})
-		return p.sdk.EmitWithID(req.ID, "llm", "chunk", payload)
+		if time.Since(lastFlush) < 25*time.Millisecond {
+			return nil
+		}
+		lastFlush = time.Now()
+		return flush()
 	})
+	if err == nil {
+		err = flush()
+	}
 	if err != nil {
 		return nil, p.streamFailure(ctx, totalCtx, &idleExpired, url, err, idleTimeout)
 	}
@@ -393,6 +428,26 @@ func messagesHaveFiles(messages []pluginsdk.ChatMessage) bool {
 		}
 	}
 	return false
+}
+
+// stripToolImages removes image attachments from tool messages. The note keeps
+// the model aware that the tool produced an image it cannot inspect.
+func stripToolImages(messages []pluginsdk.ChatMessage) []pluginsdk.ChatMessage {
+	out := make([]pluginsdk.ChatMessage, len(messages))
+	copy(out, messages)
+	for index := range out {
+		if out[index].Role != pluginsdk.RoleTool || len(out[index].Files) == 0 {
+			continue
+		}
+		out[index].Files = nil
+		note := "[image attachment omitted: the selected model has no vision capability. Do not try to view it through a browser or HTML; use text or state checks instead.]"
+		if strings.TrimSpace(out[index].Text) == "" {
+			out[index].Text = note
+		} else {
+			out[index].Text += "\n" + note
+		}
+	}
+	return out
 }
 
 func toolArgumentsText(raw json.RawMessage) string {

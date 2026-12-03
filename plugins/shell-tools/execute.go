@@ -77,6 +77,7 @@ func (p *plugin) execute(ctx context.Context, req *providerRequest, in *executeA
 		Stdin:          in.Stdin,
 		TimeoutMS:      timeoutMS,
 		MaxOutputBytes: maxOutput,
+		Detach:         in.Detach,
 	})
 }
 

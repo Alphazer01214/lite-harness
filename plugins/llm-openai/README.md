@@ -143,6 +143,9 @@ API Key 不使用 `secret` 类型：`settings.get` 返回明文，面板明文�
 http(s) `File.URL` 直接透传。非 vision 模型带图时请求被拒绝，返回
 `llm_vision_unsupported`，不投递到上游。
 
+`role=tool` 的图片是工具副产物。非 vision 模型调用时，这些附件被移除并在
+`text` 末尾追加省略说明，回合继续执行。用户附件仍按上述规则报错。
+
 ## 错误码
 
 | 错误码 | 场景 |

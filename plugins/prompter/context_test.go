@@ -32,6 +32,120 @@ func TestProjectMessagesOrdersBaselineBeforeHistory(t *testing.T) {
 	}
 }
 
+func TestProjectMessagesIncludesLatestPlan(t *testing.T) {
+	facts := []sessionFact{
+		{Seq: 1, Type: factTypeSystemPrompt, Role: pluginsdk.RoleSystem, TextContent: "system"},
+		{Seq: 2, Type: factTypeRuntimeContext, Role: pluginsdk.RoleUser, TextContent: "runtime"},
+		{Seq: 3, Type: factTypePlan, Role: "host", TextContent: "任务计划（1/2 已完成）\n1. [x] 完成代码\n2. [ ] 代码截图"},
+		{Seq: 4, Type: factTypeMessage, Role: pluginsdk.RoleUser, TextContent: "hello"},
+	}
+	messages := projectMessages(facts)
+	if len(messages) != 4 {
+		t.Fatalf("message count = %d, want 4", len(messages))
+	}
+	if messages[2].Seq != 3 || !strings.Contains(messages[2].Text, "<plan>") ||
+		!strings.Contains(messages[2].Text, "代码截图") {
+		t.Fatalf("plan message = %+v", messages[2])
+	}
+	if contextPrefixCount(facts) != 3 {
+		t.Fatalf("prefix count = %d, want 3", contextPrefixCount(facts))
+	}
+}
+
+func TestFailureGuardSummary(t *testing.T) {
+	facts := []sessionFact{
+		{Seq: 1, Type: factTypeMessage, Role: pluginsdk.RoleUser, TextContent: "do it"},
+		{Seq: 2, Type: factTypeMessage, Role: pluginsdk.RoleAssistant, ToolCalls: []pluginsdk.ToolCall{
+			{ID: "c1", FunctionCall: pluginsdk.FunctionCall{Name: "shell_execute", Arguments: json.RawMessage(`{"command":"run"}`)}},
+			{ID: "c2", FunctionCall: pluginsdk.FunctionCall{Name: "shell_execute", Arguments: json.RawMessage(`{"command":"run"}`)}},
+			{ID: "c3", FunctionCall: pluginsdk.FunctionCall{Name: "file_read", Arguments: json.RawMessage(`{"path":"a"}`)}},
+		}},
+		{Seq: 3, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "c1", Meta: json.RawMessage(`{"is_error":true}`)},
+		{Seq: 4, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "c2", Meta: json.RawMessage(`{"is_error":true}`)},
+		{Seq: 5, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "c3", Meta: json.RawMessage(`{"is_error":false}`)},
+	}
+	got := failureGuardSummary(facts)
+	if !strings.Contains(got, "same call failed 2 times") {
+		t.Fatalf("summary = %q", got)
+	}
+	if strings.Contains(got, "consecutive") {
+		t.Fatalf("summary = %q, trailing errors should be zero", got)
+	}
+}
+
+func TestFailureGuardSummaryTrailingAndCleanTurn(t *testing.T) {
+	trailing := []sessionFact{
+		{Seq: 1, Type: factTypeMessage, Role: pluginsdk.RoleUser, TextContent: "do it"},
+		{Seq: 2, Type: factTypeMessage, Role: pluginsdk.RoleAssistant, ToolCalls: []pluginsdk.ToolCall{
+			{ID: "a", FunctionCall: pluginsdk.FunctionCall{Name: "shell_execute", Arguments: json.RawMessage(`{"command":"a"}`)}},
+			{ID: "b", FunctionCall: pluginsdk.FunctionCall{Name: "python_execute", Arguments: json.RawMessage(`{"code":"b"}`)}},
+			{ID: "c", FunctionCall: pluginsdk.FunctionCall{Name: "file_read", Arguments: json.RawMessage(`{"path":"c"}`)}},
+		}},
+		{Seq: 3, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "a", Meta: json.RawMessage(`{"is_error":true}`)},
+		{Seq: 4, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "b", Meta: json.RawMessage(`{"is_error":true}`)},
+		{Seq: 5, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "c", Meta: json.RawMessage(`{"is_error":true}`)},
+	}
+	if got := failureGuardSummary(trailing); !strings.Contains(got, "3 consecutive tool calls failed") {
+		t.Fatalf("summary = %q", got)
+	}
+
+	clean := []sessionFact{
+		{Seq: 1, Type: factTypeMessage, Role: pluginsdk.RoleUser, TextContent: "do it"},
+		{Seq: 2, Type: factTypeMessage, Role: pluginsdk.RoleAssistant, ToolCalls: []pluginsdk.ToolCall{
+			{ID: "a", FunctionCall: pluginsdk.FunctionCall{Name: "file_read", Arguments: json.RawMessage(`{"path":"a"}`)}},
+		}},
+		{Seq: 3, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "a", Meta: json.RawMessage(`{"is_error":false}`)},
+	}
+	if got := failureGuardSummary(clean); got != "" {
+		t.Fatalf("clean summary = %q, want empty", got)
+	}
+}
+
+func TestFailureGuardSummaryStickyAfterSuccess(t *testing.T) {
+	facts := []sessionFact{
+		{Seq: 1, Type: factTypeMessage, Role: pluginsdk.RoleUser, TextContent: "do it"},
+		{Seq: 2, Type: factTypeMessage, Role: pluginsdk.RoleAssistant, ToolCalls: []pluginsdk.ToolCall{
+			{ID: "a", FunctionCall: pluginsdk.FunctionCall{Name: "shell_execute", Arguments: json.RawMessage(`{"command":"a"}`)}},
+			{ID: "b", FunctionCall: pluginsdk.FunctionCall{Name: "python_execute", Arguments: json.RawMessage(`{"code":"b"}`)}},
+			{ID: "c", FunctionCall: pluginsdk.FunctionCall{Name: "file_read", Arguments: json.RawMessage(`{"path":"c"}`)}},
+			{ID: "d", FunctionCall: pluginsdk.FunctionCall{Name: "computer_screenshot", Arguments: json.RawMessage(`{"inline":true}`)}},
+		}},
+		{Seq: 3, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "a", Meta: json.RawMessage(`{"is_error":true}`)},
+		{Seq: 4, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "b", Meta: json.RawMessage(`{"is_error":true}`)},
+		{Seq: 5, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "c", Meta: json.RawMessage(`{"is_error":true}`)},
+		{Seq: 6, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "d", Meta: json.RawMessage(`{"is_error":false}`)},
+	}
+	got := failureGuardSummary(facts)
+	if !strings.Contains(got, "3 tool calls failed in this turn so far") {
+		t.Fatalf("summary = %q", got)
+	}
+}
+
+func TestTrimToolImagesKeepsNewestImages(t *testing.T) {
+	image := func(name string) pluginsdk.File {
+		return pluginsdk.File{Name: name, Mime: "image/png", Data: []byte("x")}
+	}
+	messages := []pluginsdk.ChatMessage{
+		{Role: pluginsdk.RoleTool, Text: "old", Files: []pluginsdk.File{image("1.png")}},
+		{Role: pluginsdk.RoleUser, Files: []pluginsdk.File{image("user.png")}},
+		{Role: pluginsdk.RoleTool, Text: "mid", Files: []pluginsdk.File{image("2.png")}},
+		{Role: pluginsdk.RoleTool, Text: "new", Files: []pluginsdk.File{image("3.png")}},
+	}
+	out := trimToolImages(messages, 2)
+	if len(out[0].Files) != 0 || !strings.Contains(out[0].Text, "omitted") {
+		t.Fatalf("old message = %+v", out[0])
+	}
+	if len(out[1].Files) != 1 {
+		t.Fatalf("user attachment was trimmed: %+v", out[1])
+	}
+	if len(out[2].Files) != 1 || len(out[3].Files) != 1 {
+		t.Fatalf("newest images were trimmed: %+v %+v", out[2], out[3])
+	}
+	if len(messages[0].Files) != 1 {
+		t.Fatalf("input message was mutated: %+v", messages[0])
+	}
+}
+
 func TestProjectMessagesUsesLatestBaselineFact(t *testing.T) {
 	facts := []sessionFact{
 		{Seq: 1, Type: factTypeSystemPrompt, Role: pluginsdk.RoleSystem, TextContent: "old"},

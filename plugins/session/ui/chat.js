@@ -1,12 +1,18 @@
+// 会话聊天面板（Lit 重写）：
+// - 消息列表用 keyed repeat，key 取消息 seq / turn key，集合变化时只增删对应行；
+// - 流式 chunk 直接改写草稿的文本节点，不触发 Lit 重渲染；
+// - store 的 on("state") 只在真正影响列表的引用变化后才安排一次渲染。
+import { PluginElement } from "/platform/ui/base.js";
+import { html, nothing, repeat } from "/platform/ui/lit.js";
 import { el } from "./dom.js";
 import { icon } from "./icons.js";
 import { renderMarkdown } from "./markdown.js";
-import { CHAT_CSS } from "./styles.js";
+import { CHAT_STYLES } from "./styles.js";
 import {
 	state,
 	on,
 	init,
-	resync,
+	resync as storeResync,
 	sendTurn,
 	stopTurn,
 	currentTurn,
@@ -27,6 +33,7 @@ import {
 	closeTab,
 	tabTitle,
 	friendlyErrorMessage,
+	loadEarlierMessages,
 } from "./store.js";
 
 function shouldRenderTurn(turn, messages) {
@@ -65,6 +72,18 @@ function buildTimeline(messages, facts) {
 		.sort((a, b) => Number(a.seq) - Number(b.seq));
 	const ordered = [...(Array.isArray(messages) ? messages : [])]
 		.sort((a, b) => Number(a.seq) - Number(b.seq));
+	const callIds = new Set();
+	const results = new Map();
+	for (const message of ordered) {
+		if (message?.role === "assistant" && Array.isArray(message.tool_calls)) {
+			for (const call of message.tool_calls) {
+				if (call?.id) callIds.add(call.id);
+			}
+		}
+		if (message?.role === "tool" && message.tool_call_id) {
+			results.set(message.tool_call_id, message);
+		}
+	}
 	const items = [];
 	let lastUser = "";
 	let endIndex = 0;
@@ -76,8 +95,22 @@ function buildTimeline(messages, facts) {
 		}
 	};
 	for (const message of ordered) {
+		// 已配对到 assistant.tool_calls 的工具结果由工具卡片渲染，不再单列。
+		if (message?.role === "tool" && message.tool_call_id && callIds.has(message.tool_call_id)) {
+			continue;
+		}
 		flush(Number(message.seq));
-		items.push({ kind: "message", message });
+		if (message?.role === "assistant" && Array.isArray(message.tool_calls) && message.tool_calls.length > 0) {
+			const tools = message.tool_calls.map((call) => ({
+				call,
+				result: call?.id ? results.get(call.id) || null : null,
+			}));
+			items.push({ kind: "message", message, tools });
+		} else if (message?.role === "tool") {
+			items.push({ kind: "message", message, orphanTool: true });
+		} else {
+			items.push({ kind: "message", message });
+		}
 		if (message?.role === "user") lastUser = String(message.text || "");
 	}
 	flush(Infinity);
@@ -94,6 +127,27 @@ function reasoningSummaryText(length, live = false) {
 	const count = Number(length) || 0;
 	const suffix = count > 0 ? ` · ${count.toLocaleString()} 字符` : "";
 	return `思考过程${suffix}${live ? " · 生成中" : ""}`;
+}
+
+// 已落库消息里的思考过程：默认折叠，首次展开时才渲染 markdown。
+function reasoningBlock(reasoning, open = false) {
+	const text = String(reasoning);
+	const body = el("div", { class: "reasoning-body" });
+	const details = el("details", { class: "reasoning", open },
+		el("summary", { text: reasoningSummaryText(text.length) }),
+		body,
+	);
+	let rendered = false;
+	const ensure = () => {
+		if (rendered) return;
+		rendered = true;
+		renderReasoningBody(body, text);
+	};
+	details.addEventListener("toggle", () => {
+		if (details.open) ensure();
+	});
+	if (open) ensure();
+	return details;
 }
 
 function renderReasoningBody(body, text) {
@@ -127,6 +181,7 @@ function formatBytes(size) {
 	return `${value} B`;
 }
 
+// 非 assistant/user 的消息（工具结果等）沿用旧的纯文本预览 + 展开全文。
 function appendOtherBody(role, text) {
 	const body = el("div", { class: "body" });
 	const prefix = `${role.toUpperCase()} · `;
@@ -159,351 +214,229 @@ function appendOtherBody(role, text) {
 function messageText(message) {
 	const text = String(message?.text || "");
 	if (text) return text;
-	if (message?.tool_calls?.length) return `[tool calls] ${message.tool_calls.length}`;
+	if (message?.files?.length) return "";
+	if (message?.tool_calls?.length) return "";
+	if (message?.role === "tool") return "";
 	return "(空)";
 }
 
-function reasoningBlock(reasoning, open = false) {
-	const text = String(reasoning);
-	const body = el("div", { class: "reasoning-body" });
-	const details = el("details", { class: "reasoning", open },
-		el("summary", { text: reasoningSummaryText(text.length) }),
-		body,
-	);
-	let rendered = false;
-	const ensure = () => {
-		if (rendered) return;
-		rendered = true;
-		renderReasoningBody(body, text);
-	};
-	details.addEventListener("toggle", () => {
-		if (details.open) ensure();
-	});
-	if (open) ensure();
-	return details;
+function toolArgumentSummary(name, args) {
+	if (args === null || args === undefined) return "";
+	let value = args;
+	if (typeof value === "string") {
+		try {
+			value = JSON.parse(value);
+		} catch {
+			return value.replace(/\s+/g, " ").trim().slice(0, 120);
+		}
+	}
+	if (typeof value !== "object") return String(value).slice(0, 120);
+	const command = value.command ?? value.cmd;
+	if (command !== undefined) {
+		const extra = Array.isArray(value.args) ? value.args.join(" ") : "";
+		return `${command} ${extra}`.replace(/\s+/g, " ").trim().slice(0, 120);
+	}
+	const preferred = ["query", "pattern", "path", "file_path", "filepath", "url", "name", "code", "prompt", "task", "description"];
+	for (const key of preferred) {
+		if (typeof value[key] === "string" && value[key].trim()) {
+			return `${key}: ${value[key].replace(/\s+/g, " ").trim().slice(0, 110)}`;
+		}
+	}
+	for (const [key, entry] of Object.entries(value)) {
+		if (typeof entry === "string" && entry.trim()) {
+			return `${key}: ${entry.replace(/\s+/g, " ").trim().slice(0, 110)}`;
+		}
+	}
+	return "";
 }
 
-export class SessionChat extends HTMLElement {
+function toolStatusText(result) {
+	if (!result) return { kind: "pending", label: "等待结果" };
+	const text = String(result.text || "");
+	const exit = text.match(/^\s*exit_code:\s*(-?\d+)/);
+	if (exit) return Number(exit[1]) === 0
+		? { kind: "ok", label: "完成" }
+		: { kind: "error", label: `失败（exit ${exit[1]}）` };
+	if (/^\s*(error|Error|ERROR)[:：]/.test(text)) return { kind: "error", label: "失败" };
+	return { kind: "ok", label: "完成" };
+}
+
+function toolDuration(message, result) {
+	const start = Number(message?.timestamp || 0);
+	const end = Number(result?.timestamp || 0);
+	if (!start || !end || end < start) return "";
+	const ms = end - start;
+	return ms >= 1000 ? `${(ms / 1000).toFixed(1)} 秒` : `${Math.round(ms)} 毫秒`;
+}
+
+function toolPre(text) {
+	const pre = el("pre", { class: "tool-pre" });
+	pre.textContent = String(text || "");
+	return pre;
+}
+
+const TOOL_RESULT_LIMIT = 8 * 1024;
+
+// 工具结果默认只挂前 8KB 文本，展开时再补全，长结果不会拖慢列表渲染。
+function toolResultBlock(text) {
+	const raw = String(text || "");
+	const wrap = el("div", { class: "tool-result" });
+	const pre = el("pre", { class: "tool-pre" });
+	let expanded = false;
+	const apply = () => {
+		pre.textContent = expanded ? raw : raw.slice(0, TOOL_RESULT_LIMIT);
+	};
+	apply();
+	wrap.append(pre);
+	if (raw.length > TOOL_RESULT_LIMIT) {
+		const note = el("div", {
+			class: "more-note",
+			text: `已省略 ${(raw.length - TOOL_RESULT_LIMIT).toLocaleString()} 字符，共 ${formatBytes(raw.length)}`,
+		});
+		const toggle = el("button", {
+			class: "tool-expand",
+			type: "button",
+			text: `展开全文（${formatBytes(raw.length)}）`,
+		});
+		toggle.addEventListener("click", () => {
+			expanded = !expanded;
+			apply();
+			note.hidden = expanded;
+			toggle.textContent = expanded ? "收起" : `展开全文（${formatBytes(raw.length)}）`;
+		});
+		wrap.append(note, toggle);
+	}
+	return wrap;
+}
+
+export class SessionChat extends PluginElement {
+	static styles = CHAT_STYLES;
+
+	#draft = null;
+	// 行模板按 key 缓存：同一个 key 且数据对象未变时复用上次的模板结果，
+	// Lit 只做值比较，markdown 片段不会被反复插入。
+	#rowCache = new Map();
+	#itemsCache = null;
+	#forceScroll = false;
+	#needsBottom = false;
+	#dirty = false;
+	#observer = null;
+	#appliedInputKey = null;
+	#ui = null;
+
 	constructor() {
 		super();
-		this.attachShadow({ mode: "open" });
-		this.shadowRoot.append(el("style", { text: CHAT_CSS }));
 		this.off = [];
 		this.pinned = true;
 		this.drafts = new Map();
 		this.inputKey = null;
-		this.draftBody = null;
-		this.draftText = null;
-		this.draftReasoningText = null;
-		this.reasoningDetails = null;
-		this.reasoningSummary = null;
-		this.reasoningDomTruncated = false;
-		this.reasoningUserToggled = false;
-		this.lastReasoningSummaryAt = 0;
-		this.draftStatusEl = null;
-		this.tickTimer = 0;
-		this.draftKey = "";
-		this.lastActiveTabKey = null;
 		this.messageWindow = MESSAGE_WINDOW;
 		this.attachments = [];
-		this.build();
-	}
-
-	build() {
-		this.headTitle = el("div", { class: "head-title", text: "新会话" });
-		this.headMeta = el("div", { class: "head-meta", text: "" });
-		this.bannerText = el("span", { text: "" });
-
-		this.column = el("div", { class: "column" });
-		this.column.addEventListener("click", (event) => this.handleColumnClick(event));
-		this.scroll = el("div", { class: "scroll" }, this.column);
-		this.scroll.addEventListener("scroll", () => this.handleScroll());
-		this.jump = el("button", {
-			class: "jump",
-			type: "button",
-			title: "回到最新",
-			hidden: true,
-			onclick: () => this.scrollToBottom(),
-		}, icon("arrowDown", 16));
-
-		this.textarea = el("textarea", {
-			placeholder: "给 agent 发送消息…",
-			rows: 1,
-			attrs: { "aria-label": "消息输入框" },
-		});
-		this.textarea.addEventListener("input", () => {
-			this.autosize();
-			this.saveDraft(this.textarea.value);
-			this.updateButtons();
-		});
-		this.textarea.addEventListener("keydown", (event) => this.handleKeydown(event));
-		this.textarea.addEventListener("paste", (event) => this.handlePaste(event));
-		this.modelSelect = el("select", {
-			class: "model-select",
-			attrs: { "aria-label": "模型" },
-			onchange: () => setSelectedModel(this.modelSelect.value),
-		});
-
-		this.fileInput = el("input", {
-			type: "file",
-			attrs: { accept: "image/*", multiple: "", "aria-hidden": "true" },
-			style: "display: none;",
-		});
-		this.fileInput.addEventListener("change", () => {
-			const files = [...(this.fileInput.files || [])];
-			this.fileInput.value = "";
-			void this.addAttachments(files);
-		});
-		this.attachButton = el("button", {
-			class: "attach",
-			type: "button",
-			title: "添加图片",
-			attrs: { "aria-label": "添加图片附件" },
-			onclick: () => this.fileInput.click(),
-		}, icon("plus", 14));
-		this.attachmentsRow = el("div", { class: "attachments", hidden: true });
-		this.pendingRollback = el("div", { class: "rollback-banner", hidden: true });
-
-		this.sendButton = el("button", {
-			class: "send",
-			type: "button",
-			title: "发送（Enter）",
-			onclick: () => this.send(),
-		}, icon("send", 16));
-		this.stopButton = el("button", {
-			class: "stop",
-			type: "button",
-			title: "停止生成",
-			hidden: true,
-			onclick: () => stopTurn(),
-		}, icon("stop", 12));
-		this.hint = el("span", { class: "hint", text: "" });
-
-		const banner = el("div", { class: "banner", hidden: true },
-			this.bannerText,
-			el("button", {
-				class: "icon-button",
-				type: "button",
-				title: "关闭",
-				onclick: () => clearError(),
-			}, icon("x", 12)),
-		);
-		this.banner = banner;
-
-		this.tabsList = el("div", {
-			class: "tabs-list",
-			attrs: { role: "tablist", "aria-label": "会话标签" },
-		});
-		this.tabsAdd = el("button", {
-			class: "tab-add",
-			type: "button",
-			title: "新建会话",
-			attrs: { "aria-label": "新建会话" },
-			onclick: () => newChat(),
-		}, icon("plus", 14));
-		this.tabsBar = el("div", { class: "tabs-bar", hidden: true },
-			this.tabsList,
-			this.tabsAdd,
-		);
-
-		const root = el("div", { class: "chat" },
-			this.tabsBar,
-			el("div", { class: "head" },
-				el("div", { class: "head-main" }, this.headTitle, this.headMeta),
-			),
-			banner,
-			el("div", { class: "stage" }, this.scroll, this.jump),
-			el("div", { class: "composer" },
-				el("div", { class: "card" },
-					el("div", { class: "model-row" },
-						el("span", { class: "model-label", text: "模型" }),
-						this.modelSelect,
-					),
-					this.pendingRollback,
-					this.attachmentsRow,
-					el("div", { class: "input-row" },
-						this.attachButton,
-						this.textarea,
-					),
-					el("div", { class: "actions" },
-						this.hint,
-						this.stopButton,
-						this.sendButton,
-					),
-				),
-				el("div", { class: "footer", text: "Enter 发送 · Shift+Enter 换行 · 粘贴图片可发送 · 内容由模型生成" }),
-			),
-		);
-		this.shadowRoot.append(root);
+		this.hasText = false;
+		this.tickTimer = 0;
+		this.lastActiveTabKey = null;
+		this.#ui = {
+			jumpIcon: icon("arrowDown", 16),
+			tabsAddIcon: icon("plus", 14),
+			attachIcon: icon("plus", 14),
+			sendIcon: icon("send", 16),
+			stopIcon: icon("stop", 12),
+			bannerX: icon("x", 12),
+		};
 	}
 
 	connectedCallback() {
-		this.off.push(on("state", () => this.render()));
-		this.off.push(on("chunk", (detail) => this.onChunk(detail)));
-		this.off.push(on("progress", () => {
-			this.renderHeader();
-			this.renderTabs();
-			this.updateTick();
-		}));
-		this.settingsSaved = () => resync();
+		super.connectedCallback();
+		this.off.push(on("state", () => this.#sync()));
+		this.off.push(on("chunk", (detail) => this.#onChunk(detail)));
+		this.off.push(on("progress", () => this.#schedule()));
+		this.settingsSaved = () => storeResync();
 		window.addEventListener("liteagent:settings-saved", this.settingsSaved);
+		this.#observer = new MutationObserver(() => this.#onVisibility());
+		this.#observer.observe(this, { attributes: true, attributeFilter: ["hidden"] });
+		this.addEventListener("liteagent:tab-show", this.#onVisibility);
+		this.#sync();
 		init();
-		this.render();
 	}
 
 	disconnectedCallback() {
 		if (this.settingsSaved) window.removeEventListener("liteagent:settings-saved", this.settingsSaved);
-		if (this.tickTimer) {
-			clearInterval(this.tickTimer);
-			this.tickTimer = 0;
-		}
+		this.settingsSaved = null;
+		this.removeEventListener("liteagent:tab-show", this.#onVisibility);
+		this.#observer?.disconnect();
+		this.#observer = null;
+		this.#stopTick();
 		for (const off of this.off) off();
 		this.off = [];
+		super.disconnectedCallback();
 	}
 
 	resync() {
-		return resync();
+		return storeResync();
 	}
 
-	render() {
+	get textarea() {
+		return this.renderRoot.querySelector("textarea");
+	}
+
+	get modelSelect() {
+		return this.renderRoot.querySelector(".model-select");
+	}
+
+	// ---- 可见性 -------------------------------------------------------------
+
+	// 宿主切换 tab 时只改 hidden / display；隐藏期间跳过渲染，激活时 flush 一次。
+	#onVisibility = () => {
+		if (this.hidden || !this.isConnected) return;
+		if (this.#dirty) {
+			this.#dirty = false;
+			this.requestUpdate();
+		}
+	};
+
+	// ---- store 同步 ---------------------------------------------------------
+
+	#sync() {
+		if (!this.isConnected) return;
 		const key = state.sessionId || "new";
-		let keyChanged = false;
 		if (this.inputKey !== key) {
-			if (this.inputKey !== null) this.drafts.set(this.inputKey, this.textarea.value);
+			if (this.inputKey !== null) this.drafts.set(this.inputKey, this.textarea?.value ?? "");
 			this.inputKey = key;
-			this.textarea.value = this.drafts.get(key) || "";
-			this.autosize();
 			this.messageWindow = MESSAGE_WINDOW;
-			keyChanged = true;
+			this.#rowCache.clear();
+			this.#itemsCache = null;
+			this.#forceScroll = true;
 		}
-
-		this.renderHeader();
-
-		if (state.error) {
-			this.banner.hidden = false;
-			this.bannerText.textContent = state.error;
-		} else {
-			this.banner.hidden = true;
-			this.bannerText.textContent = "";
-		}
-
-		this.renderTabs();
-		this.renderMessages();
-		this.renderModels();
-		this.renderAttachments();
-		this.renderRollbackBanner();
-		this.updateButtons();
-		if (keyChanged || this.pinned) this.scrollToBottom();
-		else this.updateJump();
+		this.#schedule();
 	}
 
-	renderHeader() {
-		const meta = state.meta;
-		this.headTitle.textContent = String(meta?.title || "").trim() || "新会话";
-		const workspace = workspaceLabel(meta?.workspace || state.workspace);
-		const count = state.messageCount || state.messages.length;
-		this.headMeta.textContent = state.sessionId
-			? `${workspace} · ${count} 条消息${isBusy() ? " · 生成中" : ""}`
-			: `工作区：${workspace}`;
-		this.hint.textContent = workspace;
-	}
-
-	renderTabs() {
-		const tabs = Array.isArray(state.tabs) ? state.tabs : [];
-		this.tabsBar.hidden = tabs.length === 0;
-		if (tabs.length === 0) {
-			this.tabsList.replaceChildren();
-			this.lastActiveTabKey = null;
+	#schedule() {
+		if (!this.isConnected) return;
+		if (this.hidden) {
+			this.#dirty = true;
 			return;
 		}
-		const activeKey = state.sessionId || "";
-		this.tabsList.replaceChildren(...tabs.map((key) => this.buildTab(key, activeKey)));
-		if (this.lastActiveTabKey !== activeKey) {
-			this.lastActiveTabKey = activeKey;
-			const active = [...this.tabsList.querySelectorAll(".session-tab")]
-				.find((tab) => tab.dataset.tabKey === activeKey);
-			active?.querySelector(".tab-select")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-		}
+		this.#needsBottom = true;
+		this.requestUpdate();
 	}
 
-	buildTab(key, activeKey) {
-		const active = key === activeKey;
-		const running = key ? isSessionRunning(key) : state.sessionId === "" && isBusy();
-		const title = tabTitle(key);
-		const select = el("button", {
-			class: "tab-select",
-			type: "button",
-			title,
-			attrs: { role: "tab", "aria-selected": String(active), "aria-label": title },
-			onclick: () => activateTab(key),
-		},
-			el("span", { class: "tab-label", text: title }),
-			running ? el("span", { class: "tab-running", attrs: { "aria-hidden": "true" } }) : null,
-		);
-		const close = el("button", {
-			class: "tab-close",
-			type: "button",
-			title: running ? "生成中不可关闭" : "关闭标签",
-			attrs: { "aria-label": running ? `${title} 生成中，不能关闭` : `关闭 ${title}` },
-			disabled: running,
-			onclick: (event) => {
-				event.stopPropagation();
-				closeTab(key);
-			},
-		}, icon("x", 12));
-		return el("div", {
-			class: `session-tab${active ? " active" : ""}${running ? " running" : ""}`,
-			dataset: { tabKey: key },
-		}, select, close);
-	}
+	// ---- 列表数据 -----------------------------------------------------------
 
-	renderModels() {
-		const models = Array.isArray(state.models) ? state.models : [];
-		const selected = String(selectedModelForTurn() || "");
-		const options = models.map((model) => ({
-			value: String(model?.id || ""),
-			label: String(model?.label || model?.id || ""),
-		})).filter((option) => option.value);
-		if (selected && !options.some((option) => option.value === selected)) {
-			options.unshift({ value: selected, label: selected });
-		}
-		this.modelSelect.replaceChildren(...options.map((option) => {
-			const node = document.createElement("option");
-			node.value = option.value;
-			node.textContent = option.label;
-			return node;
-		}));
-		this.modelSelect.value = selected || options[0]?.value || "";
-		this.updateButtons();
-	}
-
-	renderMessages() {
+	#items() {
 		const turn = currentTurn();
 		const messages = state.messages;
-		this.stopTick();
-		this.column.replaceChildren();
-		this.draftBody = null;
-		this.draftText = null;
-		this.draftReasoningText = null;
-		this.reasoningDetails = null;
-		this.reasoningSummary = null;
-		this.reasoningDomTruncated = false;
-		this.reasoningUserToggled = false;
-		this.lastReasoningSummaryAt = 0;
-		this.draftStatusEl = null;
-		this.draftKey = "";
-
-		if (messages.length === 0 && !turn) {
-			this.appendEmpty();
-			return;
+		const facts = state.facts;
+		const key = `${state.sessionId}|${this.messageWindow}|${isBusy() ? 1 : 0}|${state.messagesHasMore ? 1 : 0}|${turn ? `${turn.key}:${turn.status}:${turn.userPersisted ? 1 : 0}` : ""}`;
+		const cached = this.#itemsCache;
+		if (cached && cached.messages === messages && cached.facts === facts && cached.key === key) {
+			return cached.result;
 		}
-
-		const items = buildTimeline(messages, state.facts);
-		const hidden = Math.max(0, items.length - this.messageWindow);
-		const visibleItems = hidden ? items.slice(-this.messageWindow) : items;
+		const timeline = buildTimeline(messages, facts);
+		const hidden = Math.max(0, timeline.length - this.messageWindow);
+		const visible = hidden ? timeline.slice(-this.messageWindow) : timeline;
 		let suppressEndSeq = null;
 		if (turn && turn.sessionId === state.sessionId && (turn.status === "error" || turn.status === "stopped")) {
-			const terminalItems = items.filter((item) => item.kind === "turn_end" && item.status);
+			const terminalItems = timeline.filter((item) => item.kind === "turn_end" && item.status);
 			const latest = terminalItems[terminalItems.length - 1];
 			const lastUserSeq = [...messages].reverse().find((message) => message?.role === "user")?.seq;
 			if (latest && turn.userPersisted
@@ -511,223 +444,631 @@ export class SessionChat extends HTMLElement {
 				suppressEndSeq = Number(latest.fact.seq);
 			}
 		}
-		if (hidden) this.column.append(this.buildLoadEarlier(hidden));
-		for (const item of visibleItems) {
-			if (item.kind === "message") this.appendMessage(item.message);
-			else if (item.status && Number(item.fact.seq) !== suppressEndSeq) this.appendTurnStatus(item);
+		const items = [];
+		const used = new Set();
+		const push = (item, base) => {
+			let itemKey = base;
+			let suffix = 1;
+			while (used.has(itemKey)) itemKey = `${base}#${suffix++}`;
+			used.add(itemKey);
+			items.push({ ...item, key: itemKey });
+		};
+		for (let index = 0; index < visible.length; index += 1) {
+			const item = visible[index];
+			if (item.kind === "message") {
+				const seq = Number(item.message?.seq) || 0;
+				push({
+					kind: "message",
+					message: item.message,
+					tools: item.tools,
+					orphanTool: item.orphanTool,
+				}, seq ? `m:${seq}` : `m:i${hidden + index}`);
+				continue;
+			}
+			if (item.status && Number(item.fact.seq) !== suppressEndSeq) {
+				const seq = Number(item.fact?.seq) || 0;
+				push({
+					kind: "turn_end",
+					fact: item.fact,
+					status: item.status,
+					retryText: item.retryText,
+				}, seq ? `e:${seq}` : `e:i${hidden + index}`);
+			}
 		}
 		const userPersisted = Boolean(turn && (turn.userPersisted
 			|| messages.some((message) =>
 				message?.role === "user" && String(message.text || "") === String(turn.userText || ""))));
 		if (turn && !userPersisted) {
-			this.appendUserRow(turn.userText);
+			push({ kind: "user-pending", turn, text: String(turn.userText || "") }, `up:${turn.key}`);
 		}
 		if (turn && shouldRenderTurn(turn, messages)) {
-			this.appendDraft(turn);
+			push({ kind: "draft", turn }, `d:${turn.key}`);
+		}
+		const result = { empty: messages.length === 0 && !turn, hidden, serverMore: Boolean(state.messagesHasMore), items };
+		this.#itemsCache = { messages, facts, key, result };
+		return result;
+	}
+
+	// ---- 渲染 ---------------------------------------------------------------
+
+	render() {
+		const items = this.#items();
+		return html`
+			<div class="chat">
+				${this.#tabsTpl()}
+				${this.#headTpl()}
+				${this.#bannerTpl()}
+				<div class="stage">
+					<div class="scroll" @scroll=${this.#onScroll}>
+						<div class="column" @click=${this.#onColumnClick}>
+							${items.empty ? this.#emptyTpl() : html`
+								${items.hidden || items.serverMore ? this.#earlierTpl(items.hidden, items.serverMore) : nothing}
+								${repeat(items.items, (item) => item.key, (item) => this.#itemTpl(item))}
+							`}
+						</div>
+					</div>
+					<button class="jump" type="button" title="回到最新" ?hidden=${true} @click=${this.#onJump}>${this.#ui.jumpIcon}</button>
+				</div>
+				${this.#composerTpl()}
+			</div>
+		`;
+	}
+
+	#tabsTpl() {
+		const tabs = Array.isArray(state.tabs) ? state.tabs : [];
+		const activeKey = state.sessionId || "";
+		return html`
+			<div class="tabs-bar" ?hidden=${tabs.length === 0}>
+				<div class="tabs-list" role="tablist" aria-label="会话标签">
+					${repeat(tabs, (key) => key, (key) => this.#tabTpl(key, activeKey))}
+				</div>
+				<button class="tab-add" type="button" title="新建会话" aria-label="新建会话" @click=${this.#onNewChat}>${this.#ui.tabsAddIcon}</button>
+			</div>
+		`;
+	}
+
+	#tabTpl(key, activeKey) {
+		const active = key === activeKey;
+		const running = key ? isSessionRunning(key) : state.sessionId === "" && isBusy();
+		const title = tabTitle(key);
+		const extra = `${active}:${running}:${title}`;
+		return this.#cachedRow(`tab:${key}`, null, extra, () => html`
+			<div class="session-tab${active ? " active" : ""}${running ? " running" : ""}" data-tab-key=${key}>
+				<button class="tab-select" type="button" role="tab" aria-selected=${String(active)} aria-label=${title} title=${title} @click=${() => activateTab(key)}>
+					<span class="tab-label">${title}</span>
+					${running ? html`<span class="tab-running" aria-hidden="true"></span>` : nothing}
+				</button>
+				<button
+					class="tab-close"
+					type="button"
+					title=${running ? "生成中不可关闭" : "关闭标签"}
+					aria-label=${running ? `${title} 生成中，不能关闭` : `关闭 ${title}`}
+					?disabled=${running}
+					@click=${(event) => {
+						event.stopPropagation();
+						closeTab(key);
+					}}
+				>${icon("x", 12)}</button>
+			</div>
+		`);
+	}
+
+	#headTpl() {
+		const meta = state.meta;
+		const title = String(meta?.title || "").trim() || "新会话";
+		const workspace = workspaceLabel(meta?.workspace || state.workspace);
+		const count = state.messageCount || state.messages.length;
+		const metaText = state.sessionId
+			? `${workspace} · ${count} 条消息${isBusy() ? " · 生成中" : ""}`
+			: `工作区：${workspace}`;
+		return html`
+			<div class="head">
+				<div class="head-main">
+					<div class="head-title">${title}</div>
+					<div class="head-meta">${metaText}</div>
+				</div>
+			</div>
+		`;
+	}
+
+	#bannerTpl() {
+		return html`
+			<div class="banner" ?hidden=${!state.error}>
+				<span>${state.error || ""}</span>
+				<button class="icon-button" type="button" title="关闭" @click=${this.#onDismissError}>${this.#ui.bannerX}</button>
+			</div>
+		`;
+	}
+
+	#composerTpl() {
+		const busy = isBusy();
+		const turn = currentTurn();
+		const selected = String(selectedModelForTurn() || "");
+		const options = this.#modelOptions(selected);
+		const vision = modelSupportsVision(selectedModelForTurn());
+		const rollback = Number(state.pendingRollbackSeq) || 0;
+		return html`
+			<div class="composer">
+				<div class="card">
+					${rollback ? html`
+						<div class="rollback-banner">
+							<span class="rollback-text">回退模式：发送后将丢弃 #${rollback} 之后的内容</span>
+							<button class="rollback-cancel" type="button" @click=${this.#onCancelRollback}>取消</button>
+						</div>
+					` : nothing}
+					${this.attachments.length ? html`
+						<div class="attachments">
+							${repeat(this.attachments, (file, index) => `${index}:${file.name}`, (file, index) => html`
+								<span class="attachment-chip" title=${file.name}>
+									${String(file.mime || "").startsWith("image/")
+										? html`<img class="attachment-thumb" src=${`data:${file.mime || "image/png"};base64,${file.data}`} alt=${file.name}>`
+										: nothing}
+									<span class="attachment-name">${file.name}</span>
+									<button class="attachment-remove" type="button" title="移除" aria-label=${`移除 ${file.name}`} @click=${() => this.#removeAttachment(index)}>×</button>
+								</span>
+							`)}
+						</div>
+					` : nothing}
+					<textarea
+						placeholder="给 agent 发送消息…"
+						rows="1"
+						aria-label="消息输入框"
+						@input=${this.#onInput}
+						@keydown=${this.#onKeydown}
+						@paste=${this.#onPaste}
+					></textarea>
+					<input
+						type="file"
+						accept="image/*"
+						multiple
+						aria-hidden="true"
+						style="display: none;"
+						@change=${this.#onFilesChange}
+					/>
+					<div class="actions">
+						<button
+							class="attach"
+							type="button"
+							title=${vision ? "添加图片" : "当前模型不支持图像输入"}
+							aria-label="添加图片附件"
+							?disabled=${busy || !vision}
+							@click=${this.#onPickFiles}
+						>${this.#ui.attachIcon}</button>
+						<select
+							class="model-select"
+							aria-label="模型"
+							title="选择模型"
+							?disabled=${busy || state.loading.models || options.length === 0}
+							@change=${this.#onModelChange}
+						>
+							${options.map((option) => html`<option value=${option.value} ?selected=${option.value === selected}>${option.label}</option>`)}
+						</select>
+						<span class="spacer"></span>
+						<button
+							class="stop"
+							type="button"
+							title=${turn?.sessionId ? "停止生成" : "会话建立后可停止"}
+							?hidden=${!busy}
+							?disabled=${busy && !turn?.sessionId}
+							@click=${this.#onStop}
+						>${this.#ui.stopIcon}</button>
+						<button
+							class="send"
+							type="button"
+							title="发送（Enter）"
+							aria-label="发送"
+							?hidden=${busy}
+							?disabled=${!this.hasText || busy}
+							@click=${this.#send}
+						>${this.#ui.sendIcon}</button>
+					</div>
+				</div>
+				<div class="footer">Enter 发送 · Shift+Enter 换行 · 内容由模型生成</div>
+			</div>
+		`;
+	}
+
+	#modelOptions(selected) {
+		const models = Array.isArray(state.models) ? state.models : [];
+		const options = models.map((model) => ({
+			value: String(model?.id || ""),
+			label: String(model?.label || model?.id || ""),
+		})).filter((option) => option.value);
+		if (selected && !options.some((option) => option.value === selected)) {
+			options.unshift({ value: selected, label: selected });
+		}
+		return options;
+	}
+
+	#emptyTpl() {
+		const label = workspaceLabel(state.meta?.workspace || state.workspace);
+		return this.#cachedRow("empty", null, label, () => html`
+			<div class="empty">
+				<h1>有什么可以帮忙的？</h1>
+				<p>当前工作区：${label}</p>
+				<div class="chips">
+					${["介绍一下这个项目", "列出当前目录的结构", "总结最近一次改动"].map((prompt) => html`
+						<button class="chip" type="button" data-prompt=${prompt}>${prompt}</button>
+					`)}
+				</div>
+			</div>
+		`);
+	}
+
+	#earlierTpl(hidden, serverMore = false) {
+		const label = serverMore ? "加载更早的消息" : `加载更早的 ${hidden} 条`;
+		return this.#cachedRow("earlier", null, `${hidden}:${serverMore ? 1 : 0}`, () => html`
+			<button class="load-earlier" type="button" @click=${this.#onLoadEarlier}>${label}</button>
+		`);
+	}
+
+	#itemTpl(item) {
+		switch (item.kind) {
+			case "message":
+				return this.#messageRow(item);
+			case "turn_end": {
+				const extra = `${item.status}:${isBusy() ? 1 : 0}:${item.retryText}`;
+				return this.#cachedRow(`e:${item.key}`, item.fact, extra, () => this.#turnStatusTpl(item));
+			}
+			case "user-pending":
+				return this.#cachedRow(`up:${item.key}`, item.turn, "static", () => this.#userRowTpl(item.text, null));
+			case "draft":
+				return this.#draftTpl(item.turn);
+			default:
+				return nothing;
 		}
 	}
 
-	buildLoadEarlier(hidden) {
-		return el("button", {
-			class: "load-earlier",
-			type: "button",
-			text: `加载更早的 ${hidden} 条`,
-			onclick: () => this.loadEarlierMessages(),
+	// 消息行按“内容”缓存：整表重新拉取时对象会换新，但内容未变就复用旧模板，
+	// 避免把未变化的 markdown/思考过程/工具结果整段重插。
+	#messageRow(item) {
+		const message = item.message;
+		const role = String(message?.role || "assistant");
+		const extra = role === "user" ? (isBusy() ? "busy" : "idle") : "static";
+		const cacheKey = `m:${item.key}`;
+		const text = messageText(message);
+		const reasoning = String(message?.reasoning || "");
+		const tools = Array.isArray(item.tools) ? item.tools : [];
+		const files = Array.isArray(message?.files) ? message.files : [];
+		const toolsSig = tools
+			.map((entry) => {
+				const resultFiles = Array.isArray(entry.result?.files) ? entry.result.files : [];
+				const resultFilesSig = resultFiles
+					.map((file) => `${file?.name || ""}:${file?.mime || ""}:${(file?.data || "").length}:${file?.url || ""}`)
+					.join("|");
+				return `${entry.call?.id || "?"}:${entry.result ? String(entry.result.text || "").length : -1}:${resultFilesSig}`;
+			})
+			.join(",");
+		const filesSig = files.map((file) => `${file?.name || ""}:${file?.mime || ""}:${(file?.data || "").length}`).join(",");
+		const hit = this.#rowCache.get(cacheKey);
+		if (hit && hit.extra === extra
+			&& hit.text === text && hit.reasoning === reasoning
+			&& hit.toolsSig === toolsSig && hit.filesSig === filesSig) {
+			hit.src = message;
+			return hit.tpl;
+		}
+		const tpl = this.#messageTpl(message, tools, files);
+		this.#rowCache.set(cacheKey, {
+			tpl, src: message, extra, role, text, reasoning, toolsSig, filesSig,
 		});
+		return tpl;
 	}
 
-	loadEarlierMessages() {
-		const before = this.scroll.scrollHeight;
-		const top = this.scroll.scrollTop;
-		this.messageWindow += MESSAGE_WINDOW;
-		this.pinned = false;
-		this.renderMessages();
-		const after = this.scroll.scrollHeight;
-		this.scroll.scrollTop = top + Math.max(0, after - before);
-		this.updateJump();
-	}
-
-	appendEmpty() {
-		const chips = [
-			"介绍一下这个项目",
-			"列出当前目录的结构",
-			"总结最近一次改动",
-		];
-		this.column.append(el("div", { class: "empty" },
-			el("h1", { text: "有什么可以帮忙的？" }),
-			el("p", { text: `当前工作区：${workspaceLabel(state.meta?.workspace || state.workspace)}` }),
-			el("div", { class: "chips" },
-				...chips.map((prompt) => el("button", {
-					class: "chip",
-					type: "button",
-					dataset: { prompt },
-					text: prompt,
-				})),
-			),
-		));
-	}
-
-	appendUserRow(text, message = null) {
-		const busy = isBusy();
-		const seq = Number(message?.seq) || 0;
-		const actions = busy || !seq ? null : el("div", { class: "msg-actions" },
-			el("button", {
-				class: "msg-action",
-				type: "button",
-				title: "丢弃这条消息之后的内容，从这里重新开始",
-				text: "重新开始",
-				onclick: () => beginRollback(seq),
-			}),
-			el("button", {
-				class: "msg-action",
-				type: "button",
-				title: "以这条消息为止复制为新的分支会话",
-				text: "由此分支",
-				onclick: () => forkFrom(seq),
-			}),
-		);
-		this.column.append(el("div", { class: "msg user" },
-			el("div", { class: "bubble", text }),
-			actions,
-		));
-	}
-
-	appendMessage(message) {
+	#messageTpl(message, tools = [], files = []) {
 		const role = String(message?.role || "assistant");
 		const text = messageText(message);
-		if (role === "user") {
-			this.appendUserRow(text, message);
-			return;
-		}
+		if (role === "user") return this.#userRowTpl(text, message, files);
 		if (role === "assistant") {
-			const body = el("div", { class: "body" });
-			if (message?.reasoning) body.append(reasoningBlock(String(message.reasoning)));
-			body.append(renderMarkdown(text));
-			this.column.append(el("div", { class: "msg assistant" }, body));
-			return;
+			const body = [];
+			if (message?.reasoning) body.push(reasoningBlock(String(message.reasoning)));
+			if (String(text || "").trim()) body.push(renderMarkdown(text));
+			if (tools.length > 0) {
+				body.push(html`<div class="tool-group">${tools.map((entry) =>
+					this.#toolCardTpl(entry.call, entry.result, message))}</div>`);
+			}
+			if (body.length === 0) body.push(renderMarkdown("(空)"));
+			return html`<div class="msg assistant"><div class="body">${body}</div></div>`;
 		}
-		this.column.append(el("div", { class: "msg other" },
-			appendOtherBody(role, text),
-		));
+		if (role === "tool") {
+			return html`<div class="msg tool-orphan">${this.#toolCardTpl({
+				id: message?.tool_call_id || "",
+				function_call: { name: "工具结果", arguments: null },
+			}, message, null)}</div>`;
+		}
+		return html`<div class="msg other">${appendOtherBody(role, text)}</div>`;
 	}
 
-	appendTurnStatus(item) {
+	#toolCardTpl(call, result, message) {
+		const name = String(call?.function_call?.name || "tool");
+		const args = call?.function_call?.arguments;
+		const summary = toolArgumentSummary(name, args);
+		const status = toolStatusText(result);
+		const duration = toolDuration(message, result);
+		const resultText = String(result?.text || "");
+		const resultImages = (Array.isArray(result?.files) ? result.files : []).filter((file) =>
+			String(file?.mime || "").toLowerCase().startsWith("image/") || file?.url);
+		return html`
+			<details class="tool-card ${status.kind}" ?open=${status.kind === "error" || resultImages.length > 0}>
+				<summary class="tool-head">
+					<span class="tool-icon">${this.#toolIcon(name)}</span>
+					<span class="tool-name">${name}</span>
+					${summary ? html`<span class="tool-summary">${summary}</span>` : null}
+					<span class="tool-meta">
+						${duration ? html`<span class="tool-duration">${duration}</span>` : null}
+						<span class=${`tool-status ${status.kind}`}>${status.label}</span>
+					</span>
+					<span class="tool-chevron">${icon("chevron", 11)}</span>
+				</summary>
+				<div class="tool-body">
+					${args !== null && args !== undefined ? html`
+						<div class="tool-section">
+							<div class="tool-section-title">参数</div>
+							${toolPre(typeof args === "string" ? args : JSON.stringify(args, null, 2))}
+						</div>
+					` : null}
+					<div class="tool-section">
+						<div class="tool-section-title">结果</div>
+						${resultImages.length ? this.#imageGrid(resultImages) : null}
+						${resultText
+							? toolResultBlock(resultText)
+							: resultImages.length
+								? null
+								: html`<div class="tool-empty">${result ? "(空结果)" : "等待工具返回…"}</div>`}
+					</div>
+				</div>
+			</details>
+		`;
+	}
+
+	#toolIcon(name) {
+		const value = String(name || "");
+		if (/shell|exec|bash|cmd|powershell/i.test(value)) return icon("terminal", 13);
+		if (/python|code|eval|script/i.test(value)) return icon("code", 13);
+		if (/skill|prompt|mcp/i.test(value)) return icon("book", 13);
+		if (/file|read|write|edit|glob|grep|list/i.test(value)) return icon("file", 13);
+		if (/search|fetch|web|http/i.test(value)) return icon("search", 13);
+		if (/agent|subagent|delegate/i.test(value)) return icon("fork", 13);
+		return icon("tool", 13);
+	}
+
+	#userRowTpl(text, message, files = []) {
+		const seq = Number(message?.seq) || 0;
+		const busy = isBusy();
+		const images = (Array.isArray(files) ? files : []).filter((file) =>
+			String(file?.mime || "").toLowerCase().startsWith("image/") || file?.url);
+		const actions = busy || !seq ? nothing : html`
+			<div class="msg-actions">
+				<button
+					class="msg-action"
+					type="button"
+					title="丢弃这条消息之后的内容，从这里重新开始"
+					aria-label="重新开始"
+					@click=${() => beginRollback(seq)}
+				>${icon("rewind", 13)}</button>
+				<button
+					class="msg-action"
+					type="button"
+					title="以这条消息为止复制为新的分支会话"
+					aria-label="由此分支"
+					@click=${() => forkFrom(seq)}
+				>${icon("fork", 13)}</button>
+			</div>
+		`;
+		return html`
+			<div class="msg user">
+				<div class="bubble">
+					${images.length ? this.#imageGrid(images) : null}
+					${String(text || "").trim() && text !== "(空)" ? html`<div class="bubble-text">${text}</div>` : null}
+				</div>
+				${actions}
+			</div>
+		`;
+	}
+
+	#imageGrid(files) {
+		const wrap = el("div", { class: "msg-images" });
+		for (const file of files) {
+			const src = file?.url || (file?.data ? `data:${file?.mime || "image/png"};base64,${file.data}` : "");
+			if (!src) {
+				if (file?.omitted) {
+					wrap.append(el("span", {
+						class: "msg-image-omitted",
+						text: `${file?.name || "图片"}（过大，未加载）`,
+					}));
+				}
+				continue;
+			}
+			const img = el("img", {
+				class: "msg-image",
+				src,
+				alt: String(file?.name || "图片"),
+				loading: "lazy",
+			});
+			const button = el("button", {
+				class: "msg-image-button",
+				type: "button",
+				title: "查看大图",
+			}, img);
+			button.addEventListener("click", () => this.#openImage(src, file?.name || "图片"));
+			wrap.append(button);
+		}
+		return wrap;
+	}
+
+	#openImage(src, name) {
+		const existing = this.renderRoot.querySelector("dialog.image-lightbox");
+		if (existing) existing.remove();
+		const dialog = el("dialog", { class: "image-lightbox", "aria-label": String(name || "图片") });
+		const img = el("img", { src, alt: String(name || "图片") });
+		dialog.append(img);
+		dialog.addEventListener("click", () => dialog.close());
+		dialog.addEventListener("close", () => dialog.remove());
+		this.renderRoot.append(dialog);
+		dialog.showModal();
+	}
+
+	#turnStatusTpl(item) {
 		const meta = factMeta(item.fact);
 		const cancelled = item.status === "cancelled";
 		const code = String(meta.error_code || "");
-		const error = String(meta.error || "").trim();
+		const detail = String(meta.error || "").trim();
 		const title = cancelled ? "本轮已取消" : friendlyErrorMessage(code, "本轮执行失败");
 		const note = cancelled ? "已保留部分输出" : code ? `错误码：${code}` : "";
-		const details = !cancelled && error
-			? el("details", { class: "turn-details" },
-				el("summary", { text: "查看详情" }),
-				el("div", { class: "turn-error-text", text: error }),
-			)
-			: null;
 		const retryText = String(item.retryText || "");
-		const actions = cancelled ? null : el("div", { class: "turn-status-actions" },
-			el("button", {
-				class: "turn-retry",
-				type: "button",
-				disabled: isBusy() || !retryText,
-				title: retryText ? "重试本轮" : "缺少原始输入",
-				onclick: () => {
-					if (!retryText || isBusy()) return;
-					this.pinned = true;
-					this.scrollToBottom();
-					sendTurn(retryText);
-				},
-			}, "重试"),
-		);
-		this.column.append(el("div", {
-			class: `turn-status ${cancelled ? "cancelled" : "error"}`,
-			attrs: { role: cancelled ? "status" : "alert" },
-		},
-			el("span", { class: "turn-status-mark", attrs: { "aria-hidden": "true" } },
-				cancelled ? icon("stop", 12) : "!"),
-			el("div", { class: "turn-status-main" },
-				el("div", { class: "turn-status-title", text: title }),
-				note ? el("div", { class: "turn-status-note", text: note }) : null,
-				details,
-				actions,
-			),
-		));
+		return html`
+			<div class="turn-status ${cancelled ? "cancelled" : "error"}" role=${cancelled ? "status" : "alert"}>
+				<span class="turn-status-mark" aria-hidden="true">${cancelled ? icon("stop", 12) : "!"}</span>
+				<div class="turn-status-main">
+					<div class="turn-status-title">${title}</div>
+					${note ? html`<div class="turn-status-note">${note}</div>` : nothing}
+					${!cancelled && detail ? html`
+						<details class="turn-details">
+							<summary>查看详情</summary>
+							<div class="turn-error-text">${detail}</div>
+						</details>
+					` : nothing}
+					${cancelled ? nothing : html`
+						<div class="turn-status-actions">
+							<button
+								class="turn-retry"
+								type="button"
+								title=${retryText ? "重试本轮" : "缺少原始输入"}
+								?disabled=${isBusy() || !retryText}
+								@click=${() => this.#retry(retryText)}
+							>重试</button>
+						</div>
+					`}
+				</div>
+			</div>
+		`;
 	}
 
-	appendDraft(turn) {
-		const body = el("div", { class: "body" });
+	// ---- 草稿（流式） -------------------------------------------------------
+
+	#ensureDraft(turn) {
+		if (this.#draft && this.#draft.key === turn.key) return this.#draft;
 		const reasoning = String(turn.assistantReasoning || "");
-		this.reasoningDomTruncated = reasoning.length > REASONING_DOM_LIMIT;
-		this.draftReasoningText = document.createTextNode(reasoning.slice(0, REASONING_DOM_LIMIT));
-		const reasoningBody = el("div", { class: "reasoning-body live" }, this.draftReasoningText);
-		const live = turn.status === "streaming" || turn.status === "stopping";
-		this.reasoningSummary = el("summary", {
-			text: reasoningSummaryText(reasoning.length, live) + (this.reasoningDomTruncated ? " · 显示已截断" : ""),
-		});
-		this.reasoningDetails = el("details", {
-			class: "reasoning",
-			hidden: !reasoning,
-		},
-			this.reasoningSummary,
-			reasoningBody,
-		);
-		this.lastReasoningSummaryAt = 0;
-		body.append(this.reasoningDetails);
-		this.draftText = document.createTextNode(turn.assistantText || "");
-		body.append(this.draftText);
-		if (turn.status === "streaming" || turn.status === "stopping") {
-			body.append(el("span", { class: "caret" }));
-		}
-		if (turn.status === "error") {
-			body.append(this.buildDraftError(turn));
-		}
-		this.draftStatusEl = el("div", { class: "draft-status", text: this.draftStatusText(turn) });
-		this.column.append(el("div", { class: `msg assistant draft ${turn.status}` },
-			body,
-			this.draftStatusEl,
-		));
-		this.draftBody = body;
-		this.draftKey = turn.key;
-		if (turn.status === "streaming" || turn.status === "stopping") this.startTick();
-		else this.stopTick();
+		const draft = {
+			key: turn.key,
+			textNode: document.createTextNode(String(turn.assistantText || "")),
+			reasoningNode: document.createTextNode(reasoning.slice(0, REASONING_DOM_LIMIT)),
+			summaryNode: document.createTextNode(""),
+			statusNode: document.createTextNode(this.draftStatusText(turn)),
+			truncated: reasoning.length > REASONING_DOM_LIMIT,
+			lastSummaryAt: 0,
+			details: null,
+		};
+		this.#draft = draft;
+		this.#updateSummary(turn, draft, true);
+		return draft;
 	}
 
-	buildDraftError(turn) {
+	// 回合收尾时 store 可能整体替换草稿文本，这里把节点内容对齐到 store。
+	#syncDraft(turn) {
+		const draft = this.#ensureDraft(turn);
+		const text = String(turn.assistantText || "");
+		if (draft.textNode.data !== text) draft.textNode.data = text;
+		const reasoning = String(turn.assistantReasoning || "").slice(0, REASONING_DOM_LIMIT);
+		if (draft.reasoningNode.data !== reasoning) draft.reasoningNode.data = reasoning;
+		const status = this.draftStatusText(turn);
+		if (draft.statusNode.data !== status) draft.statusNode.data = status;
+		return draft;
+	}
+
+	#draftTpl(turn) {
+		const draft = this.#syncDraft(turn);
+		const live = turn.status === "streaming" || turn.status === "stopping";
+		const hasReasoning = String(turn.assistantReasoning || "").length > 0;
+		// 注意：body 是 white-space: pre-wrap，模板里不能留空白文本节点，
+		// 否则流式草稿会出现多余空行。这里保持单行拼接。
+		return html`<div class="msg assistant draft ${turn.status}"><div class="body"><details class="reasoning" ?hidden=${!hasReasoning}><summary>${draft.summaryNode}</summary><div class="reasoning-body live">${draft.reasoningNode}</div></details>${draft.textNode}${live ? html`<span class="caret"></span>` : nothing}${turn.status === "error" ? this.#draftErrorTpl(turn) : nothing}</div><div class="draft-status">${draft.statusNode}</div></div>`;
+	}
+
+	#draftErrorTpl(turn) {
 		const retryText = String(turn.userText || "");
 		const code = String(turn.errorCode || "");
 		const detail = String(turn.error || "");
-		const retry = el("button", {
-			class: "turn-retry",
-			type: "button",
-			disabled: isBusy() || !retryText,
-			text: "重试",
-			title: retryText ? "重试本轮" : "缺少原始输入",
-			onclick: () => {
-				if (!retryText || isBusy()) return;
-				this.pinned = true;
-				this.scrollToBottom();
-				sendTurn(retryText);
-			},
-		});
-		return el("div", { class: "turn-status error", attrs: { role: "alert" } },
-			el("span", { class: "turn-status-mark", attrs: { "aria-hidden": "true" } }, "!"),
-			el("div", { class: "turn-status-main" },
-				el("div", { class: "turn-status-title", text: friendlyErrorMessage(code, "本轮执行失败") }),
-				code ? el("div", { class: "turn-status-note", text: `错误码：${code}` }) : null,
-				detail ? el("details", { class: "turn-details" },
-					el("summary", { text: "查看详情" }),
-					el("div", { class: "turn-error-text", text: detail }),
-				) : null,
-				el("div", { class: "turn-status-actions" }, retry),
-			),
-		);
+		return html`
+			<div class="turn-status error" role="alert">
+				<span class="turn-status-mark" aria-hidden="true">!</span>
+				<div class="turn-status-main">
+					<div class="turn-status-title">${friendlyErrorMessage(code, "本轮执行失败")}</div>
+					${code ? html`<div class="turn-status-note">错误码：${code}</div>` : nothing}
+					${detail ? html`
+						<details class="turn-details">
+							<summary>查看详情</summary>
+							<div class="turn-error-text">${detail}</div>
+						</details>
+					` : nothing}
+					<div class="turn-status-actions">
+						<button
+							class="turn-retry"
+							type="button"
+							title=${retryText ? "重试本轮" : "缺少原始输入"}
+							?disabled=${isBusy() || !retryText}
+							@click=${() => this.#retry(retryText)}
+						>重试</button>
+					</div>
+				</div>
+			</div>
+		`;
 	}
 
-	formatElapsed(ms) {
-		const seconds = Math.max(0, Math.floor(Number(ms || 0) / 1000));
-		const minutes = Math.floor(seconds / 60);
-		const rest = seconds % 60;
-		return minutes > 0 ? `${minutes} 分 ${rest} 秒` : `${rest} 秒`;
+	#retry(text) {
+		if (!text || isBusy()) return;
+		this.pinned = true;
+		this.#scrollToBottom();
+		sendTurn(text);
+	}
+
+	#draftDetails(draft) {
+		if (draft.details && draft.details.isConnected) return draft.details;
+		draft.details = this.renderRoot.querySelector(".msg.draft details.reasoning");
+		return draft.details;
+	}
+
+	#updateSummary(turn, draft, force = false) {
+		const now = Date.now();
+		if (!force && now - draft.lastSummaryAt < 500) return;
+		draft.lastSummaryAt = now;
+		const live = turn.status === "streaming" || turn.status === "stopping";
+		const suffix = draft.truncated ? " · 显示已截断" : "";
+		const text = reasoningSummaryText(String(turn.assistantReasoning || "").length, live) + suffix;
+		if (draft.summaryNode.data !== text) draft.summaryNode.data = text;
+	}
+
+	#onChunk(detail) {
+		const turn = currentTurn();
+		if (!turn || turn.key !== detail.key) return;
+		if (this.hidden || !this.isConnected) {
+			// 隐藏时不做 DOM 更新，激活后由一次渲染对齐草稿节点。
+			this.#dirty = true;
+			return;
+		}
+		const draft = this.#draft;
+		if (!draft || draft.key !== detail.key) {
+			this.requestUpdate();
+			return;
+		}
+		// 流式增量只写文本节点，绝不重建消息列表。
+		if (detail.channel === "thinking") {
+			if (!draft.truncated) {
+				const remaining = REASONING_DOM_LIMIT - draft.reasoningNode.data.length;
+				if (remaining <= 0) {
+					draft.truncated = true;
+				} else {
+					const slice = detail.delta.length > remaining ? detail.delta.slice(0, remaining) : detail.delta;
+					draft.reasoningNode.appendData(slice);
+					if (detail.delta.length > remaining) draft.truncated = true;
+				}
+			}
+			const details = this.#draftDetails(draft);
+			if (details && details.hidden) details.hidden = false;
+			this.#updateSummary(turn, draft);
+		} else {
+			draft.textNode.appendData(detail.delta);
+		}
+		if (this.pinned) this.#scrollToBottom();
 	}
 
 	draftStatusText(turn) {
@@ -737,20 +1078,35 @@ export class SessionChat extends HTMLElement {
 			const hint = !turn.assistantText && elapsedMs >= REASONING_HINT_AFTER_MS
 				? " · 模型推理中，可停止后重试"
 				: "";
-			const truncated = turn.draftTruncated ? " · 部分输出未恢复" : "";
-			return `${base} · 已用时 ${this.formatElapsed(elapsedMs)}${hint}${truncated}`;
+			const truncated = turn.draftTruncated ? " · 已恢复到最近保存点" : "";
+			const progress = turn.progress || {};
+			const stepText = progress.step && progress.maxSteps
+				? ` · 第 ${progress.step}/${progress.maxSteps} 步`
+				: "";
+			const planText = progress.planTotal
+				? ` · 计划 ${progress.planDone}/${progress.planTotal}`
+				: "";
+			return `${base}${stepText}${planText} · 已用时 ${this.formatElapsed(elapsedMs)}${hint}${truncated}`;
 		}
 		if (turn.status === "stopped") return "已停止";
 		if (turn.status === "done") return "已完成";
 		return "本轮失败";
 	}
 
-	startTick() {
+	formatElapsed(ms) {
+		const seconds = Math.max(0, Math.floor(Number(ms || 0) / 1000));
+		const minutes = Math.floor(seconds / 60);
+		const rest = seconds % 60;
+		return minutes > 0 ? `${minutes} 分 ${rest} 秒` : `${rest} 秒`;
+	}
+
+	// 计时器只更新草稿状态行与思考摘要，不碰消息列表。
+	#startTick() {
 		if (this.tickTimer) return;
 		this.tickTimer = setInterval(() => this.updateTick(), 1000);
 	}
 
-	stopTick() {
+	#stopTick() {
 		if (!this.tickTimer) return;
 		clearInterval(this.tickTimer);
 		this.tickTimer = 0;
@@ -758,53 +1114,158 @@ export class SessionChat extends HTMLElement {
 
 	updateTick() {
 		const turn = currentTurn();
-		if (!turn || !this.draftStatusEl || this.draftKey !== turn.key) {
-			this.stopTick();
+		const draft = this.#draft;
+		if (!turn || !draft || draft.key !== turn.key) {
+			this.#stopTick();
 			return;
 		}
-		this.draftStatusEl.textContent = this.draftStatusText(turn);
-		this.updateReasoningSummary(turn);
-		if (turn.status !== "streaming" && turn.status !== "stopping") this.stopTick();
+		const status = this.draftStatusText(turn);
+		if (draft.statusNode.data !== status) draft.statusNode.data = status;
+		this.#updateSummary(turn, draft);
+		if (turn.status !== "streaming" && turn.status !== "stopping") this.#stopTick();
 	}
 
-	updateReasoningSummary(turn, force = false) {
-		if (!this.reasoningSummary) return;
-		const now = Date.now();
-		if (!force && now - this.lastReasoningSummaryAt < 500) return;
-		this.lastReasoningSummaryAt = now;
-		const live = turn.status === "streaming" || turn.status === "stopping";
-		const suffix = this.reasoningDomTruncated ? " · 显示已截断" : "";
-		this.reasoningSummary.textContent =
-			reasoningSummaryText(String(turn.assistantReasoning || "").length, live) + suffix;
+	// ---- 滚动 ---------------------------------------------------------------
+
+	#scrollEl() {
+		return this.renderRoot.querySelector(".scroll");
 	}
 
-	handleColumnClick(event) {
+	#onScroll = () => {
+		const scroll = this.#scrollEl();
+		if (!scroll) return;
+		const distance = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
+		const pinned = distance < 80;
+		if (pinned !== this.pinned) {
+			this.pinned = pinned;
+			this.#updateJump();
+		}
+	};
+
+	#onJump = () => this.#scrollToBottom();
+
+	#scrollToBottom() {
+		const scroll = this.#scrollEl();
+		this.pinned = true;
+		if (scroll) scroll.scrollTop = scroll.scrollHeight;
+		this.#updateJump();
+	}
+
+	#updateJump() {
+		const jump = this.renderRoot.querySelector(".jump");
+		if (!jump) return;
+		const hasContent = state.messages.length > 0 || !!currentTurn();
+		const hidden = this.pinned || !hasContent;
+		if (jump.hidden !== hidden) jump.hidden = hidden;
+	}
+
+	async #onLoadEarlier() {
+		const scroll = this.#scrollEl();
+		const before = scroll ? scroll.scrollHeight : 0;
+		const top = scroll ? scroll.scrollTop : 0;
+		if (state.messagesHasMore) await loadEarlierMessages();
+		this.messageWindow += MESSAGE_WINDOW;
+		this.pinned = false;
+		this.requestUpdate();
+		await this.updateComplete;
+		const after = scroll ? scroll.scrollHeight : 0;
+		if (scroll) scroll.scrollTop = top + Math.max(0, after - before);
+		this.#updateJump();
+	}
+
+	// ---- 输入 / 发送 --------------------------------------------------------
+
+	#onInput = () => {
+		const textarea = this.textarea;
+		if (!textarea) return;
+		this.autosize();
+		this.saveDraft(textarea.value);
+		const hasText = textarea.value.trim().length > 0;
+		if (hasText !== this.hasText) {
+			this.hasText = hasText;
+			this.requestUpdate();
+		}
+	};
+
+	#onKeydown = (event) => {
+		if (event.key !== "Enter" || event.shiftKey) return;
+		if (event.isComposing || event.keyCode === 229) return;
+		event.preventDefault();
+		this.#send();
+	};
+
+	#onPaste = (event) => {
+		const files = [...(event.clipboardData?.files || [])].filter((file) =>
+			String(file?.type || "").toLowerCase().startsWith("image/"));
+		if (!files.length) return;
+		event.preventDefault();
+		void this.addAttachments(files);
+	};
+
+	#onColumnClick = (event) => {
 		const target = event.target;
 		if (!(target instanceof Element)) return;
 		const chip = target.closest("[data-prompt]");
 		if (!chip) return;
-		this.textarea.value = String(chip.dataset.prompt || "");
-		this.saveDraft(this.textarea.value);
+		const textarea = this.textarea;
+		if (!textarea) return;
+		textarea.value = String(chip.dataset.prompt || "");
+		this.saveDraft(textarea.value);
 		this.autosize();
-		this.updateButtons();
-		this.textarea.focus();
+		this.hasText = textarea.value.trim().length > 0;
+		this.requestUpdate();
+		textarea.focus();
+	};
+
+	#onPickFiles = () => {
+		this.renderRoot.querySelector('input[type="file"]')?.click();
+	};
+
+	#onFilesChange = (event) => {
+		const input = event.currentTarget;
+		const files = [...(input.files || [])];
+		input.value = "";
+		void this.addAttachments(files);
+	};
+
+	#removeAttachment(index) {
+		this.attachments.splice(index, 1);
+		this.attachments = [...this.attachments];
+		this.requestUpdate();
 	}
 
-	handleScroll() {
-		const distance = this.scroll.scrollHeight - this.scroll.scrollTop - this.scroll.clientHeight;
-		this.pinned = distance < 80;
-		this.updateJump();
+	#onModelChange = () => {
+		// 会话内可随时切换模型：下一次发送生效并写回 session meta。
+		const select = this.modelSelect;
+		if (select) setSelectedModel(select.value);
+	};
+
+	#onStop = () => stopTurn();
+
+	#onNewChat = () => newChat();
+
+	#onCancelRollback = () => cancelRollback();
+
+	#onDismissError = () => clearError();
+
+	async addAttachments(files) {
+		if (!files.length) return;
+		if (!modelSupportsVision(selectedModelForTurn())) {
+			reportError("附件", new Error("当前模型不支持图像输入，请先切换 vision 模型"));
+			return;
+		}
+		try {
+			const normalized = await normalizeImageAttachments(files);
+			this.attachments = [...this.attachments, ...normalized];
+			this.requestUpdate();
+		} catch (error) {
+			reportError("附件", error);
+		}
 	}
 
-	handleKeydown(event) {
-		if (event.key !== "Enter" || event.shiftKey) return;
-		if (event.isComposing || event.keyCode === 229) return;
-		event.preventDefault();
-		this.send();
-	}
-
-	send() {
-		const text = this.textarea.value.trim();
+	#send = () => {
+		const textarea = this.textarea;
+		const text = (textarea?.value || "").trim();
 		if (!text || isBusy()) return;
 		if (!state.workspace && !state.meta?.workspace) {
 			reportError("发送", new Error("请先选择工作区"));
@@ -816,150 +1277,93 @@ export class SessionChat extends HTMLElement {
 		}
 		const files = this.attachments;
 		const rollbackSeq = Number(state.pendingRollbackSeq) || 0;
-		this.textarea.value = "";
+		const model = this.modelSelect?.value || selectedModelForTurn();
+		if (textarea) textarea.value = "";
 		this.saveDraft("");
+		this.hasText = false;
 		this.attachments = [];
-		this.renderAttachments();
 		this.autosize();
 		this.pinned = true;
-		this.updateButtons();
-		sendTurn(text, this.modelSelect.value, files, rollbackSeq);
-	}
-
-	handlePaste(event) {
-		const files = [...(event.clipboardData?.files || [])].filter((file) =>
-			String(file?.type || "").toLowerCase().startsWith("image/"));
-		if (!files.length) return;
-		event.preventDefault();
-		void this.addAttachments(files);
-	}
-
-	async addAttachments(files) {
-		if (!files.length) return;
-		if (!modelSupportsVision(selectedModelForTurn())) {
-			reportError("附件", new Error("当前模型不支持图像输入，请先切换 vision 模型"));
-			return;
-		}
-		try {
-			const normalized = await normalizeImageAttachments(files);
-			this.attachments = [...this.attachments, ...normalized];
-			this.renderAttachments();
-		} catch (error) {
-			reportError("附件", error);
-		}
-	}
-
-	renderAttachments() {
-		const items = this.attachments;
-		this.attachmentsRow.hidden = items.length === 0;
-		if (!items.length) {
-			this.attachmentsRow.replaceChildren();
-			return;
-		}
-		this.attachmentsRow.replaceChildren(...items.map((file, index) => {
-			const chip = el("span", { class: "attachment-chip", title: file.name },
-				el("span", { class: "attachment-name", text: file.name }));
-			chip.append(el("button", {
-				class: "attachment-remove",
-				type: "button",
-				title: "移除",
-				attrs: { "aria-label": `移除 ${file.name}` },
-				onclick: () => {
-					this.attachments.splice(index, 1);
-					this.renderAttachments();
-				},
-			}, "×"));
-			return chip;
-		}));
-	}
-
-	renderRollbackBanner() {
-		const seq = Number(state.pendingRollbackSeq) || 0;
-		this.pendingRollback.hidden = seq === 0;
-		if (!seq) {
-			this.pendingRollback.replaceChildren();
-			return;
-		}
-		this.pendingRollback.replaceChildren(
-			el("span", { class: "rollback-text", text: `回退模式：发送后将丢弃 #${seq} 之后的内容` }),
-			el("button", {
-				class: "rollback-cancel",
-				type: "button",
-				text: "取消",
-				onclick: () => cancelRollback(),
-			}),
-		);
-	}
-
-	updateButtons() {
-		const busy = isBusy();
-		const turn = currentTurn();
-		this.sendButton.hidden = busy;
-		this.stopButton.hidden = !busy;
-		this.sendButton.disabled = !this.textarea.value.trim() || busy;
-		this.stopButton.disabled = busy && !turn?.sessionId;
-		this.stopButton.title = turn?.sessionId ? "停止生成" : "会话建立后可停止";
-		// 会话内可随时切换模型：下一次发送生效并写回 session meta。
-		this.modelSelect.disabled = busy || state.loading.models || this.modelSelect.options.length === 0;
-		this.attachButton.disabled = busy || !modelSupportsVision(selectedModelForTurn());
-		this.attachButton.title = modelSupportsVision(selectedModelForTurn())
-			? "添加图片"
-			: "当前模型不支持图像输入";
-	}
-
-	onChunk(detail) {
-		const turn = currentTurn();
-		if (!turn || turn.key !== detail.key) return;
-		if (!this.draftBody || this.draftKey !== detail.key) {
-			this.render();
-			return;
-		}
-		if (detail.channel === "thinking") {
-			const currentLength = this.draftReasoningText?.length || 0;
-			if (currentLength >= REASONING_DOM_LIMIT) {
-				this.reasoningDomTruncated = true;
-			} else {
-				const remaining = REASONING_DOM_LIMIT - currentLength;
-				const slice = detail.delta.length > remaining ? detail.delta.slice(0, remaining) : detail.delta;
-				if (!this.draftReasoningText) {
-					this.draftReasoningText = document.createTextNode(slice);
-					this.reasoningDetails?.querySelector(".reasoning-body")?.append(this.draftReasoningText);
-				} else {
-					this.draftReasoningText.appendData(slice);
-				}
-				if (detail.delta.length > remaining) this.reasoningDomTruncated = true;
-			}
-			if (this.reasoningDetails) this.reasoningDetails.hidden = false;
-			this.updateReasoningSummary(turn);
-		} else {
-			if (this.draftText) {
-				this.draftText.appendData(detail.delta);
-			} else {
-				this.draftText = document.createTextNode(detail.delta);
-				this.draftBody.append(this.draftText);
-			}
-		}
-		if (this.pinned) this.scrollToBottom();
-	}
-
-	scrollToBottom() {
-		this.pinned = true;
-		this.scroll.scrollTop = this.scroll.scrollHeight;
-		this.updateJump();
-	}
-
-	updateJump() {
-		const hasContent = state.messages.length > 0 || !!currentTurn();
-		this.jump.hidden = this.pinned || !hasContent;
-	}
+		this.requestUpdate();
+		sendTurn(text, model, files, rollbackSeq);
+	};
 
 	saveDraft(value) {
 		this.drafts.set(this.inputKey || "new", value);
 	}
 
 	autosize() {
-		this.textarea.style.height = "auto";
-		this.textarea.style.height = `${Math.min(this.textarea.scrollHeight || 26, 200)}px`;
+		const textarea = this.textarea;
+		if (!textarea) return;
+		textarea.style.height = "auto";
+		textarea.style.height = `${Math.min(textarea.scrollHeight || 26, 200)}px`;
+	}
+
+	#applyDraftInput() {
+		if (this.#appliedInputKey === this.inputKey) return false;
+		const textarea = this.textarea;
+		if (!textarea) return false;
+		this.#appliedInputKey = this.inputKey;
+		textarea.value = this.drafts.get(this.inputKey) || "";
+		this.autosize();
+		const hasText = textarea.value.trim().length > 0;
+		if (hasText === this.hasText) return false;
+		this.hasText = hasText;
+		return true;
+	}
+
+	#syncModelSelect() {
+		const select = this.modelSelect;
+		if (!select) return;
+		const selected = String(selectedModelForTurn() || "");
+		if (select.value !== selected) select.value = selected;
+	}
+
+	#scrollActiveTab(activeKey) {
+		const tabs = this.renderRoot.querySelectorAll(".session-tab");
+		for (const tab of tabs) {
+			if (tab.dataset.tabKey !== activeKey) continue;
+			tab.querySelector(".tab-select")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+			return;
+		}
+	}
+
+	updated() {
+		if (this.#applyDraftInput()) {
+			// 草稿切换后发送按钮的可用状态可能变化，补一次渲染。
+			this.requestUpdate();
+		}
+		this.#syncModelSelect();
+		const activeKey = state.sessionId || "";
+		if (this.lastActiveTabKey !== activeKey) {
+			this.lastActiveTabKey = activeKey;
+			this.#scrollActiveTab(activeKey);
+		}
+		if (this.#forceScroll) {
+			this.#forceScroll = false;
+			this.#scrollToBottom();
+		} else if (this.#needsBottom) {
+			this.#needsBottom = false;
+			if (this.pinned) this.#scrollToBottom();
+			else this.#updateJump();
+		} else {
+			this.#updateJump();
+		}
+		const turn = currentTurn();
+		if (this.#draft && turn && this.#draft.key === turn.key
+			&& (turn.status === "streaming" || turn.status === "stopping")) {
+			this.#startTick();
+		} else {
+			this.#stopTick();
+		}
+	}
+
+	#cachedRow(key, src, extra, build) {
+		const hit = this.#rowCache.get(key);
+		if (hit && hit.src === src && hit.extra === extra) return hit.tpl;
+		const tpl = build();
+		this.#rowCache.set(key, { src, extra, tpl });
+		return tpl;
 	}
 }
 

@@ -1,0 +1,305 @@
+import { ContextProvider, LitElement, css, html } from "/platform/ui/lit.js";
+import { bridgeContext } from "/platform/ui/context.js";
+import { bridge } from "../bridge/instance.js";
+import { AppStore, mountKey } from "../stores/app.js";
+import { MountRegistry } from "./mount-registry.js";
+import { THEME_EVENT, currentTheme, initTheme, toggleTheme } from "./theme.js";
+import "./topbar.js";
+import "./slot.js";
+import "./resizer.js";
+import "./diagnostics.js";
+import "./plugin-center.js";
+
+class LaApp extends LitElement {
+	static properties = {
+		status: { state: true },
+		pluginDrawerOpen: { state: true },
+		diagnosticsOpen: { state: true },
+		theme: { state: true },
+	};
+
+	static styles = css`
+		:host {
+			display: flex;
+			flex-direction: column;
+			height: 100vh;
+			min-height: 480px;
+			background: var(--la-bg);
+			color: var(--la-text);
+		}
+		.workspace {
+			flex: 1;
+			min-height: 0;
+			display: grid;
+			grid-template-columns: var(--la-left-width, 232px) auto minmax(320px, 1fr) auto var(--la-right-width, 280px);
+			background: var(--la-border);
+			gap: 1px;
+		}
+		.slot-left,
+		.slot-center,
+		.slot-right {
+			min-width: 0;
+			min-height: 0;
+			overflow: hidden;
+			background: var(--la-bg);
+		}
+		.slot-bottom {
+			flex: 0 0 auto;
+			max-height: 40vh;
+			display: none;
+			background: var(--la-sidebar);
+		}
+		.slot-bottom.has-mounts {
+			display: flex;
+		}
+		.notice {
+			padding: 6px 14px;
+			border-bottom: 1px solid var(--la-border);
+			color: var(--la-danger);
+			font-size: 12px;
+		}
+	`;
+
+	store = null;
+	registry = null;
+
+	#provider = new ContextProvider(this, { context: bridgeContext, initialValue: bridge });
+	#offStore = null;
+	#offStatus = null;
+	#offDiagnostic = null;
+	#offUI = null;
+	#offResync = null;
+	#notice = "";
+
+	constructor() {
+		super();
+		this.status = bridge.status;
+		this.pluginDrawerOpen = false;
+		this.diagnosticsOpen = false;
+		this.theme = initTheme();
+		this.store = new AppStore();
+		this.registry = new MountRegistry();
+		this.onStart = (plugin) => { void this.#managePlugin(plugin, "start"); };
+		this.onStop = (plugin) => { void this.#managePlugin(plugin, "stop"); };
+		this.onRescan = () => { void this.#rescan(); };
+	}
+
+	connectedCallback() {
+		super.connectedCallback();
+		this.#offStatus = bridge.onStatus((status) => {
+			this.status = status;
+		});
+		this.#offStore = this.store.subscribe(() => this.requestUpdate());
+		this.#offDiagnostic = bridge.onDiagnostic((diagnostic) => this.store.addLocalDiagnostic(diagnostic));
+		this.#offUI = bridge.onUI((frame) => this.#dispatchUI(frame));
+		this.#offResync = bridge.onResync(() => {
+			void this.#refresh({ resync: true });
+		});
+		globalThis.addEventListener(THEME_EVENT, this.#onTheme);
+		document.addEventListener("keydown", this.#onKeyDown);
+		document.addEventListener("click", this.#onDocumentClick);
+		void this.#refresh();
+	}
+
+	disconnectedCallback() {
+		super.disconnectedCallback();
+		this.#offStatus?.();
+		this.#offStore?.();
+		this.#offDiagnostic?.();
+		this.#offUI?.();
+		this.#offResync?.();
+		this.#offStatus = null;
+		this.#offStore = null;
+		this.#offDiagnostic = null;
+		this.#offUI = null;
+		this.#offResync = null;
+		globalThis.removeEventListener(THEME_EVENT, this.#onTheme);
+		document.removeEventListener("keydown", this.#onKeyDown);
+		document.removeEventListener("click", this.#onDocumentClick);
+	}
+
+	#onTheme = () => {
+		this.theme = currentTheme();
+	};
+
+	#onKeyDown = (event) => {
+		if (event.key !== "Escape") return;
+		if (this.pluginDrawerOpen) return;
+		if (!this.diagnosticsOpen) return;
+		this.diagnosticsOpen = false;
+	};
+
+	#onDocumentClick = (event) => {
+		if (!this.diagnosticsOpen) return;
+		const path = event.composedPath?.() || [];
+		if (path.some((node) => node?.tagName === "LA-DIAGNOSTICS" || node?.tagName === "LA-TOPBAR")) return;
+		this.diagnosticsOpen = false;
+	};
+
+	#dispatchUI(frame) {
+		if (!frame?.mount) return;
+		const element = this.registry.get(mountKey(frame.mount));
+		if (!element) return;
+		if (frame.kind === "state" && typeof element.setData === "function") {
+			element.setData(frame.payload);
+		} else if (frame.kind === "command" && typeof element.runCommand === "function") {
+			element.runCommand(frame.command, frame.payload);
+		}
+	}
+
+	async #slots() {
+		await this.updateComplete;
+		return [...this.renderRoot.querySelectorAll("la-slot")];
+	}
+
+	async #resyncSlots() {
+		const slots = await this.#slots();
+		await Promise.all(slots.map((slot) => slot.resync?.()));
+	}
+
+	async #refresh({ resync = false } = {}) {
+		try {
+			const payload = await bridge.bootstrap();
+			this.store.setBootstrap(payload);
+			this.#notice = "";
+			if (resync) await this.#resyncSlots();
+		} catch (error) {
+			this.#notice = error instanceof Error ? error.message : String(error);
+			this.store.addLocalDiagnostic({
+				plugin: "host",
+				path: "/bridge/bootstrap",
+				code: "ui_bootstrap_failed",
+				message: this.#notice,
+			});
+		}
+	}
+
+	async #parseManagement(response) {
+		let payload = null;
+		try {
+			payload = await response.json();
+		} catch {
+			payload = null;
+		}
+		if (!response.ok) {
+			throw new Error(payload?.error?.message || `管理请求失败：HTTP ${response.status}`);
+		}
+		return payload;
+	}
+
+	async #waitForSettled(name) {
+		const deadline = Date.now() + 5000;
+		let payload = null;
+		while (Date.now() < deadline) {
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			try {
+				payload = await bridge.bootstrap();
+			} catch {
+				return payload;
+			}
+			const plugin = payload?.plugins?.find((entry) => entry.name === name);
+			if (!plugin || plugin.state !== "loading") return payload;
+		}
+		return payload;
+	}
+
+	async #managePlugin(plugin, action) {
+		if (!plugin?.name) return;
+		this.store.setActionStatus(`${action === "start" ? "启动" : "停止"} ${plugin.name}…`, "info");
+		try {
+			const response = await fetch(`/bridge/plugins/${encodeURIComponent(plugin.name)}/${action}`, {
+				method: "POST",
+				headers: { Accept: "application/json" },
+			});
+			let payload = await this.#parseManagement(response);
+			if (action === "start") payload = (await this.#waitForSettled(plugin.name)) || payload;
+			if (payload) this.store.setBootstrap(payload);
+			await this.#resyncSlots();
+			const state = payload?.plugins?.find((entry) => entry.name === plugin.name)?.state;
+			if (action === "start" && state !== "active") {
+				this.store.setActionStatus(`${plugin.name} 启动未完成（${state || "unknown"}），请稍后刷新`, "error");
+				return;
+			}
+			this.store.setActionStatus(`${plugin.name} 已${action === "start" ? "启动" : "停止"}`, "success");
+		} catch (error) {
+			this.store.setActionStatus(error instanceof Error ? error.message : String(error), "error");
+		}
+	}
+
+	async #rescan() {
+		this.store.setActionStatus("正在重新扫描插件目录…", "info");
+		try {
+			const response = await fetch("/bridge/plugins/rescan", {
+				method: "POST",
+				headers: { Accept: "application/json" },
+			});
+			const payload = await this.#parseManagement(response);
+			this.store.setBootstrap(payload);
+			await this.#resyncSlots();
+			this.store.setActionStatus(`扫描完成，共 ${payload.plugins?.length || 0} 个插件`, "success");
+		} catch (error) {
+			this.store.setActionStatus(error instanceof Error ? error.message : String(error), "error");
+		}
+	}
+
+	#togglePlugins() {
+		this.diagnosticsOpen = false;
+		this.pluginDrawerOpen = !this.pluginDrawerOpen;
+	}
+
+	#toggleDiagnostics() {
+		if (this.store.diagnostics().length === 0) return;
+		this.pluginDrawerOpen = false;
+		this.diagnosticsOpen = !this.diagnosticsOpen;
+	}
+
+	#onResize(event) {
+		const { side, width, persist } = event.detail || {};
+		this.store.setWidth(side, width, persist);
+	}
+
+	render() {
+		const store = this.store;
+		const diagnostics = store.diagnostics();
+		const bottomMounts = store.mountsForSlot("bottom");
+		const workspaceStyle = `--la-left-width:${store.leftWidth}px;--la-right-width:${store.rightWidth}px`;
+		return html`
+			<la-topbar
+				.status=${this.status}
+				.pluginCount=${store.plugins.length}
+				.diagnosticCount=${diagnostics.length}
+				.drawerOpen=${this.pluginDrawerOpen}
+				.diagnosticsOpen=${this.diagnosticsOpen}
+				.theme=${this.theme}
+				@la-toggle-plugins=${() => this.#togglePlugins()}
+				@la-toggle-diagnostics=${() => this.#toggleDiagnostics()}
+				@la-toggle-theme=${() => { this.theme = toggleTheme(); }}
+			></la-topbar>
+			${this.#notice ? html`<div class="notice">${this.#notice}</div>` : null}
+			<div class="workspace" style=${workspaceStyle}>
+				<la-slot class="slot-left" slot-name="left" .mounts=${store.mountsForSlot("left")} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
+				<la-resizer side="left" .width=${store.leftWidth} @la-resize=${(event) => this.#onResize(event)}></la-resizer>
+				<la-slot class="slot-center" slot-name="center" .mounts=${store.mountsForSlot("center")} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
+				<la-resizer side="right" .width=${store.rightWidth} @la-resize=${(event) => this.#onResize(event)}></la-resizer>
+				<la-slot class="slot-right" slot-name="right" .mounts=${store.mountsForSlot("right")} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
+			</div>
+			<la-slot class="slot-bottom ${bottomMounts.length ? "has-mounts" : ""}" slot-name="bottom" .mounts=${bottomMounts} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
+			<la-plugin-center
+				.store=${store}
+				.open=${this.pluginDrawerOpen}
+				.onStart=${this.onStart}
+				.onStop=${this.onStop}
+				.onRescan=${this.onRescan}
+				@la-close-plugins=${() => { this.pluginDrawerOpen = false; }}
+			></la-plugin-center>
+			<la-diagnostics
+				.items=${diagnostics}
+				.open=${this.diagnosticsOpen}
+				?hidden=${!this.diagnosticsOpen}
+				@la-close-diagnostics=${() => { this.diagnosticsOpen = false; }}
+			></la-diagnostics>
+		`;
+	}
+}
+
+customElements.define("la-app", LaApp);

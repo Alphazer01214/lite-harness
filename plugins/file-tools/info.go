@@ -74,7 +74,7 @@ func (p *plugin) toolInfo() infoResponse {
 		Tools: []toolInfo{
 			{
 				Name:        "file_read",
-				Description: "Read a UTF-8 text file inside the workspace, optionally a line range.",
+				Description: "Read a UTF-8 text file (optionally a line range) or an image inside the workspace. Images are attached to the tool result.",
 				Parameters:  readParameters,
 				Method:      "read",
 			},

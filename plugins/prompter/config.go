@@ -173,6 +173,9 @@ func (c *config) normalize() error {
 	if c.CompactIdleTimeoutMS < 0 {
 		return fmt.Errorf("prompt_config_invalid: compact_idle_timeout_ms must be non-negative")
 	}
+	if c.MaxContextImages < 0 || c.MaxContextImages > maxAllowedContextImages {
+		return fmt.Errorf("prompt_config_invalid: max_context_images must be between 0 and %d", maxAllowedContextImages)
+	}
 
 	if err := normalizeSkills(c.Skills); err != nil {
 		return err
@@ -309,6 +312,13 @@ func sortedMCPNames(servers map[string]mcpEntry) []string {
 
 func mcpGloballyEnabled(cfg config) bool {
 	return cfg.MCPEnabled == nil || *cfg.MCPEnabled
+}
+
+func (c config) maxContextImages() int {
+	if c.MaxContextImages <= 0 {
+		return defaultMaxContextImages
+	}
+	return c.MaxContextImages
 }
 
 func compactionEnabled(cfg config) bool {

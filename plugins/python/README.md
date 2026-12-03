@@ -20,6 +20,7 @@ Agent 通过 `tool.call` 执行该工具，Tools 根据 `python.info` 把 `pytho
 - `code`：通过 `python -` 从 stdin 执行；`args` 成为 `sys.argv[1:]`。code 模式不能读取 stdin。
 - `path`：运行指定文件；相对路径以 workspace 为基准，绝对路径直接使用；`args` 传给脚本。
 - `cwd` 默认 `.`；`env` 覆盖环境变量；`timeout_ms` 与 `max_output_bytes` 传给 shell-tools。
+- `detach=true` 原样传给 shell-tools：启动后立即返回，适合需要跨工具调用存活的 GUI 进程。
 - 工具层不检查路径越界；权限裁决留给 sandbox。
 
 ## 解释器

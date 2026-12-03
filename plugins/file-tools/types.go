@@ -24,6 +24,8 @@ const (
 	maxGrepFiles      = 10000
 	maxGrepFileBytes  = 1 << 20
 	maxGrepOutputSize = 900 * 1024
+	// maxImageReadBytes 与 agent / llm 链路的单张图片上限保持一致。
+	maxImageReadBytes = 5 << 20
 )
 
 type providerRequest struct {
@@ -35,10 +37,11 @@ type providerRequest struct {
 }
 
 type toolResult struct {
-	Content   string          `json:"content"`
-	IsError   bool            `json:"is_error"`
-	Truncated bool            `json:"truncated"`
-	Meta      json.RawMessage `json:"meta,omitempty"`
+	Content   string           `json:"content"`
+	IsError   bool             `json:"is_error"`
+	Truncated bool             `json:"truncated"`
+	Meta      json.RawMessage  `json:"meta,omitempty"`
+	Files     []pluginsdk.File `json:"files,omitempty"`
 }
 
 type toolInfo struct {

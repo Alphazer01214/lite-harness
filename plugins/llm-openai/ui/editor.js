@@ -1,383 +1,543 @@
-import { el } from "./dom.js";
+// 添加/编辑供应商的全屏 dialog。mode "add" 先选预设再填表单；"edit" 直接进表单。
+// onSave({ provider, models }) 返回 Promise，成功后关闭；失败保留表单并显示错误。
+import { PluginElement } from "/platform/ui/base.js";
+import { css, html, repeat } from "/platform/ui/lit.js";
 import { matchPreset, searchPresets } from "./presets.js";
 import { normalizeValues, providerIdFromURL, uniqueId } from "./state.js";
-import { DIALOG_CSS } from "./styles.js";
+import { DIALOG_STYLES } from "./styles.js";
 
-const bridge = () => {
-	const api = globalThis.LiteAgent;
-	if (!api) throw new Error("LiteAgent bridge is unavailable");
-	return api;
-};
+function describeError(error) {
+	return error instanceof Error ? error.message : String(error);
+}
 
-// openProviderEditor 打开添加/编辑供应商的全屏 dialog。
-// mode "add" 先选预设再填表单；"edit" 直接进表单。onSave(provider, models) 返回
-// Promise，成功后关闭；失败保留表单并显示错误。
-export function openProviderEditor({ mode = "add", values, providerID = "", onSave }) {
-	const existing = normalizeValues(values);
-	const editing = mode === "edit" ? existing.providers.find((item) => item.id === providerID) : null;
-	if (mode === "edit" && !editing) throw new Error("provider not found: " + providerID);
+// 模型行需要一个稳定 key：模型 ID 可以暂时为空或重复，不能直接当 key 用。
+// key 只存在于编辑态，保存时按字段重建对象，不会写进 settings。
+let rowKeySeq = 0;
+function nextRowKey() {
+	rowKeySeq += 1;
+	return rowKeySeq;
+}
 
-	const state = {
-		step: mode === "add" ? 1 : 2,
-		preset: mode === "edit" ? matchPreset(editing.base_url) : null,
-		provider: mode === "edit" ? { ...editing } : { id: "", label: "", base_url: "", api_key: "" },
-		models: mode === "edit"
-			? existing.models.filter((model) => model.provider_id === providerID).map((model) => ({ ...model }))
-			: [],
-		dirty: false,
+export class LlmProviderEditor extends PluginElement {
+	static properties = {
+		mode: { attribute: false },
+		values: { attribute: false },
+		providerID: { attribute: false },
+		onSave: { attribute: false },
+		step: { state: true },
+		preset: { state: true },
+		provider: { state: true },
+		models: { state: true },
+		presetQuery: { state: true },
+		error: { state: true },
+		probe: { state: true },
+		probing: { state: true },
+		remote: { state: true },
+		saving: { state: true },
 	};
 
-	const dialog = el("dialog", { class: "llm-provider-dialog" });
-	const style = el("style", { text: DIALOG_CSS });
-	const body = el("div", { class: "dialog-body" });
-	dialog.append(style, body);
-	document.body.append(dialog);
-	dialog.showModal();
+	static styles = [
+		DIALOG_STYLES,
+		css`
+			:host { display: contents; }
+		`,
+	];
 
-	function markDirty() {
-		state.dirty = true;
+	#existing = null;
+	#dialogEl = null;
+	#initialized = false;
+	dirty = false;
+
+	constructor() {
+		super();
+		this.mode = "add";
+		this.values = null;
+		this.providerID = "";
+		this.onSave = null;
+		this.step = 1;
+		this.preset = null;
+		this.provider = { id: "", label: "", base_url: "", api_key: "" };
+		this.models = [];
+		this.presetQuery = "";
+		this.error = "";
+		this.probe = null;
+		this.probing = false;
+		this.remote = null;
+		this.saving = false;
 	}
 
-	function close({ force = false } = {}) {
-		if (!force && state.dirty && !window.confirm("有未保存的修改，确定关闭？")) return;
-		dialog.close();
+	connectedCallback() {
+		if (!this.#initialized) this.#initialize();
+		super.connectedCallback();
 	}
 
-	dialog.addEventListener("close", () => dialog.remove());
-	dialog.addEventListener("cancel", (event) => {
+	#initialize() {
+		const existing = normalizeValues(this.values);
+		const editing = this.mode === "edit"
+			? existing.providers.find((item) => item.id === this.providerID)
+			: null;
+		this.#existing = existing;
+		this.step = this.mode === "add" ? 1 : 2;
+		this.preset = this.mode === "edit" ? matchPreset(editing?.base_url) : null;
+		this.provider = this.mode === "edit" && editing
+			? { ...editing }
+			: { id: "", label: "", base_url: "", api_key: "" };
+		this.models = this.mode === "edit"
+			? existing.models
+				.filter((model) => model.provider_id === this.providerID)
+				.map((model) => ({ ...model, key: nextRowKey() }))
+			: [];
+		this.dirty = false;
+		this.#initialized = true;
+	}
+
+	firstUpdated() {
+		this.#dialogEl = this.renderRoot.querySelector("dialog");
+		this.#dialogEl?.showModal();
+	}
+
+	#markDirty() {
+		this.dirty = true;
+	}
+
+	#close({ force = false } = {}) {
+		if (!force && this.dirty && !window.confirm("有未保存的修改，确定关闭？")) return;
+		this.#finish();
+	}
+
+	// 有些嵌入式浏览表面不派发 dialog close 事件，所以主动移除元素，
+	// @close 只作为兜底。
+	#finish() {
+		this.#dialogEl?.close();
+		this.remove();
+	}
+
+	#onCancel(event) {
 		event.preventDefault();
-		close();
-	});
-	dialog.addEventListener("click", (event) => {
-		if (event.target !== dialog) return;
-		const rect = dialog.getBoundingClientRect();
+		this.#close();
+	}
+
+	#onClose() {
+		this.remove();
+	}
+
+	#onDialogClick(event) {
+		if (event.target !== this.#dialogEl) return;
+		const rect = this.#dialogEl.getBoundingClientRect();
 		const outside = event.clientX < rect.left || event.clientX > rect.right
 			|| event.clientY < rect.top || event.clientY > rect.bottom;
-		if (outside) close();
-	});
-
-	function render() {
-		body.replaceChildren();
-		if (state.step === 1) renderPresetStep();
-		else renderFormStep();
+		if (outside) this.#close();
 	}
 
-	function renderPresetStep() {
-		const searchInput = el("input", {
-			type: "search",
-			placeholder: "搜索预设（名称 / 端点）",
-			"aria-label": "搜索预设",
-			oninput: () => grid.replaceChildren(...presetCards(searchInput.value)),
-		});
-		const grid = el("div", { class: "preset-grid" });
-		grid.replaceChildren(...presetCards(""));
-
-		body.append(
-			el("div", { class: "dialog-header" },
-				el("h2", { class: "dialog-title", text: "添加供应商" }),
-				el("span", { class: "step-tag", text: "第 1 步 · 选择预设" }),
-				el("button", { class: "link", type: "button", text: "关闭", onclick: () => close({ force: true }) })),
-			el("p", { class: "section-note", text: "预设会自动填入 Base URL；也可以直接选择「自定义供应商」手填。" }),
-			searchInput,
-			grid,
-		);
+	async #call(method, payload) {
+		const api = this.bridge;
+		if (!api) throw new Error("LiteAgent bridge is unavailable");
+		return api.call("llm", method, payload);
 	}
 
-	function presetCards(query) {
-		const cards = searchPresets(query).map((preset) => el("button", {
-			class: "preset-card",
-			type: "button",
-			onclick: () => {
-				state.preset = preset;
-				state.provider = {
-					id: "",
-					label: preset.name,
-					base_url: preset.base_url,
-					api_key: "",
-				};
-				state.models = preset.models.map((id) => ({
-					id, provider_id: "", label: "", context_window: 0, max_tokens: 0, vision: false,
-				}));
-				markDirty();
-				state.step = 2;
-				render();
-			},
-		},
-			el("span", { class: "preset-name", text: preset.name }),
-			el("span", { class: "preset-url", text: preset.base_url }),
-			preset.notes ? el("span", { class: "preset-notes", text: preset.notes }) : null,
-		));
-		cards.push(el("button", {
-			class: "preset-card custom",
-			type: "button",
-			onclick: () => {
-				state.preset = null;
-				state.provider = { id: "", label: "", base_url: "", api_key: "" };
-				state.models = [];
-				markDirty();
-				state.step = 2;
-				render();
-			},
-		},
-			el("span", { class: "preset-name", text: "自定义供应商" }),
-			el("span", { class: "preset-url", text: "手动填写 OpenAI-compatible 端点" }),
-		));
-		return cards;
+	#blankModel() {
+		return {
+			id: "",
+			provider_id: "",
+			label: "",
+			context_window: 0,
+			max_tokens: 0,
+			vision: false,
+			key: nextRowKey(),
+		};
 	}
 
-	function renderFormStep() {
-		const provider = state.provider;
-		const errorLine = el("span", { class: "field-error", text: "" });
-		const probeLine = el("span", { class: "probe-status", text: "", hidden: true });
-		const presetBar = state.preset
-			? el("div", { class: "preset-bar" },
-				el("span", {}, "预设：", el("strong", { text: state.preset.name })),
-				el("span", { class: "preset-url", text: state.preset.base_url }),
-				mode === "add"
-					? el("button", { class: "link", type: "button", text: "更改", onclick: () => { state.step = 1; render(); } })
-					: null)
-			: null;
-
-		const nameInput = el("input", {
-			type: "text", value: provider.label, placeholder: "显示名，如 DeepSeek",
-			oninput: (event) => { provider.label = event.target.value; markDirty(); },
-		});
-		const urlInput = el("input", {
-			type: "text", value: provider.base_url, placeholder: "https://api.deepseek.com/v1",
-			oninput: (event) => { provider.base_url = event.target.value.trim(); markDirty(); },
-		});
-		const keyInput = el("input", {
-			type: "text", value: provider.api_key, placeholder: "API Key（明文保存，仅本地 config.json）",
-			attrs: { spellcheck: "false" },
-			oninput: (event) => { provider.api_key = event.target.value; markDirty(); },
-		});
-
-		const probeButton = el("button", {
-			type: "button",
-			text: "连通检查",
-			onclick: async () => {
-				if (!provider.base_url) {
-					showProbe("probing", "请先填写 Base URL");
-					return;
-				}
-				probeButton.disabled = true;
-				showProbe("probing", "检查中…（不发真实模型请求）");
-				try {
-					const result = await bridge().call("llm", "probe", {
-						base_url: provider.base_url,
-						api_key: provider.api_key,
-					});
-					showProbe(result.ok ? "ok" : result.kind, result.message || (result.ok ? "端点可达" : "检查失败"));
-				} catch (error) {
-					showProbe("network", error instanceof Error ? error.message : String(error));
-				} finally {
-					probeButton.disabled = false;
-				}
-			},
-		});
-
-		function showProbe(kind, message) {
-			probeLine.hidden = false;
-			probeLine.className = `probe-status ${kind}`;
-			probeLine.textContent = message;
+	#choosePreset(preset) {
+		this.preset = preset;
+		if (preset) {
+			this.provider = {
+				id: "",
+				label: preset.name,
+				base_url: preset.base_url,
+				api_key: "",
+			};
+			this.models = preset.models.map((id) => ({
+				id,
+				provider_id: "",
+				label: "",
+				context_window: 0,
+				max_tokens: 0,
+				vision: false,
+				key: nextRowKey(),
+			}));
+		} else {
+			this.provider = { id: "", label: "", base_url: "", api_key: "" };
+			this.models = [];
 		}
+		// 换预设等于换了一份全新草稿，清掉上一轮的检查结果与错误。
+		this.remote = null;
+		this.probe = null;
+		this.error = "";
+		this.#markDirty();
+		this.step = 2;
+	}
 
-		const modelsTitle = el("div", { class: "models-editor-title" },
-			el("strong", { text: "模型" }),
-			el("span", { text: `${state.models.length} 个` }),
-			el("span", { class: "actions" },
-				el("button", { class: "link", type: "button", text: "添加模型", onclick: () => { state.models.push(blankModel()); markDirty(); renderRows(); } }),
-				el("button", { class: "link", type: "button", text: "拉取模型", onclick: fetchModels }),
-			));
+	#backToPresets() {
+		this.presetQuery = "";
+		this.step = 1;
+	}
 
-		const rowsHost = el("div");
-		const remoteHost = el("div");
+	#addModel() {
+		this.models = [...this.models, this.#blankModel()];
+		this.#markDirty();
+	}
 
-		async function fetchModels() {
-			if (!provider.base_url) {
-				remoteHost.replaceChildren(el("p", { class: "field-error", text: "请先填写 Base URL" }));
+	#removeModel(model) {
+		this.models = this.models.filter((item) => item !== model);
+		this.#markDirty();
+	}
+
+	async #runProbe() {
+		if (!this.provider.base_url) {
+			this.probe = { kind: "probing", message: "请先填写 Base URL" };
+			return;
+		}
+		this.probing = true;
+		this.probe = { kind: "probing", message: "检查中…（不发真实模型请求）" };
+		try {
+			const result = await this.#call("probe", {
+				base_url: this.provider.base_url,
+				api_key: this.provider.api_key,
+			});
+			this.probe = {
+				kind: result?.ok ? "ok" : result?.kind,
+				message: result?.message || (result?.ok ? "端点可达" : "检查失败"),
+			};
+		} catch (error) {
+			this.probe = { kind: "network", message: describeError(error) };
+		} finally {
+			this.probing = false;
+		}
+	}
+
+	async #fetchModels() {
+		if (!this.provider.base_url) {
+			this.remote = { kind: "error", text: "请先填写 Base URL" };
+			return;
+		}
+		this.remote = { kind: "note", text: "正在从端点拉取模型列表…" };
+		try {
+			const result = await this.#call("models.fetch", {
+				base_url: this.provider.base_url,
+				api_key: this.provider.api_key,
+			});
+			if (!result?.ok) {
+				this.remote = { kind: "error", text: result?.message || "拉取失败" };
 				return;
 			}
-			remoteHost.replaceChildren(el("p", { class: "section-note", text: "正在从端点拉取模型列表…" }));
-			try {
-				const result = await bridge().call("llm", "models.fetch", {
+			this.remote = {
+				kind: "list",
+				models: (result.models || []).map((model) => ({ ...model, checked: false })),
+			};
+		} catch (error) {
+			this.remote = { kind: "error", text: describeError(error) };
+		}
+	}
+
+	#addSelectedRemote() {
+		const existing = new Set(this.models.map((model) => model.id));
+		const additions = [];
+		for (const remote of this.remote?.models || []) {
+			if (!remote.checked || existing.has(remote.id)) continue;
+			existing.add(remote.id);
+			additions.push({
+				id: remote.id,
+				provider_id: "",
+				label: "",
+				context_window: 0,
+				max_tokens: 0,
+				vision: false,
+				key: nextRowKey(),
+			});
+		}
+		if (additions.length > 0) this.models = [...this.models, ...additions];
+		this.#markDirty();
+		// 旧实现只重建表单，远端列表随之消失；这里保持一致。
+		this.remote = null;
+	}
+
+	#save = async () => {
+		this.error = "";
+		const provider = this.provider;
+		if (!provider.base_url) {
+			this.error = "Base URL 不能为空";
+			return;
+		}
+		if (this.models.some((model) => !model.id && (model.label || model.context_window || model.max_tokens || model.vision))) {
+			this.error = "有模型行缺少模型 ID，请填写或移除";
+			return;
+		}
+		const models = this.models
+			.filter((model) => model.id)
+			.map((model) => ({
+				id: model.id,
+				provider_id: "",
+				label: model.label,
+				context_window: model.context_window,
+				max_tokens: model.max_tokens,
+				vision: model.vision,
+			}));
+		if (this.mode === "add") {
+			const taken = new Set((this.#existing?.providers || []).map((item) => item.id));
+			provider.id = uniqueId(providerIdFromURL(provider.base_url), taken);
+		}
+		if (this.models.length > 0 && new Set(models.map((model) => model.id)).size !== models.length) {
+			this.error = "模型 ID 重复";
+			return;
+		}
+		this.saving = true;
+		try {
+			await this.onSave?.({
+				provider: {
+					id: provider.id,
+					label: provider.label,
 					base_url: provider.base_url,
 					api_key: provider.api_key,
-				});
-				if (!result.ok) {
-					remoteHost.replaceChildren(el("p", { class: "field-error", text: result.message || "拉取失败" }));
-					return;
-				}
-				renderRemoteList(result.models || []);
-			} catch (error) {
-				remoteHost.replaceChildren(el("p", { class: "field-error", text: error instanceof Error ? error.message : String(error) }));
-			}
-		}
-
-		function renderRemoteList(models) {
-			if (models.length === 0) {
-				remoteHost.replaceChildren(el("p", { class: "section-note", text: "端点没有返回模型" }));
-				return;
-			}
-			const existing = new Set(state.models.map((model) => model.id));
-			const checkboxes = models.map((remote) => {
-				const already = existing.has(remote.id);
-				const box = el("input", {
-					type: "checkbox",
-					attrs: { "aria-label": `添加模型 ${remote.id}` },
-				});
-				box.checked = false;
-				if (already) box.disabled = true;
-				return el("label", { class: "remote-model-row" },
-					box,
-					el("span", { class: "model-name", text: remote.id }),
-					already ? el("span", { class: "model-chips", text: "已添加" }) : null,
-					remote.owned_by ? el("span", { class: "remote-model-owner", text: remote.owned_by }) : null,
-				);
+				},
+				models,
 			});
-			remoteHost.replaceChildren(
-				el("div", { class: "remote-list" }, ...checkboxes),
-				el("div", { class: "models-editor-title" },
-					el("span", { text: `${models.length} 个远端模型` }),
-					el("span", { class: "actions" },
-						el("button", {
-							class: "link", type: "button", text: "添加所选",
-							onclick: () => {
-								checkboxes.forEach((row, index) => {
-									const box = row.querySelector("input[type=checkbox]");
-									if (box?.checked && !existing.has(models[index].id)) {
-										state.models.push({
-											id: models[index].id,
-											provider_id: "",
-											label: "",
-											context_window: 0,
-											max_tokens: 0,
-											vision: false,
-										});
-										existing.add(models[index].id);
-									}
-								});
-								markDirty();
-								render();
-							},
-						}),
-						el("button", { class: "link", type: "button", text: "收起", onclick: () => remoteHost.replaceChildren() })),
-				),
-			);
+			this.dirty = false;
+			this.#finish();
+		} catch (error) {
+			this.error = describeError(error);
+			this.saving = false;
 		}
+	};
 
-		function blankModel() {
-			return { id: "", provider_id: "", label: "", context_window: 0, max_tokens: 0, vision: false };
-		}
-
-		function renderRows() {
-			rowsHost.replaceChildren();
-			if (state.models.length === 0) {
-				rowsHost.append(el("p", { class: "section-note", text: "暂无模型。手动添加，或用「拉取模型」从端点获取。" }));
-				return;
-			}
-			state.models.forEach((model, index) => {
-				const idInput = el("input", {
-					type: "text", value: model.id, placeholder: "模型 ID（必填）",
-					attrs: { "aria-label": `模型 ${index + 1} ID` },
-					oninput: (event) => { model.id = event.target.value.trim(); markDirty(); },
-				});
-				const labelInput = el("input", {
-					type: "text", value: model.label, placeholder: "显示名",
-					attrs: { "aria-label": `模型 ${index + 1} 显示名` },
-					oninput: (event) => { model.label = event.target.value; markDirty(); },
-				});
-				const contextInput = el("input", {
-					type: "number", value: model.context_window || "", min: "0", placeholder: "上下文",
-					attrs: { "aria-label": `模型 ${index + 1} 上下文窗口` },
-					oninput: (event) => { model.context_window = Math.floor(Number(event.target.value)) || 0; markDirty(); },
-				});
-				const maxTokensInput = el("input", {
-					type: "number", value: model.max_tokens || "", min: "0", placeholder: "0 = 不下发",
-					attrs: { "aria-label": `模型 ${index + 1} 最大输出 tokens` },
-					oninput: (event) => { model.max_tokens = Math.floor(Number(event.target.value)) || 0; markDirty(); },
-				});
-				const visionBox = el("input", {
-					type: "checkbox",
-					attrs: { "aria-label": `模型 ${index + 1} 图像输入`, title: "图像输入" },
-				});
-				visionBox.checked = Boolean(model.vision);
-				visionBox.addEventListener("change", () => { model.vision = visionBox.checked; markDirty(); });
-				rowsHost.append(el("div", { class: "model-edit-row" },
-					idInput, labelInput, contextInput, maxTokensInput, visionBox,
-					el("button", {
-						class: "link danger", type: "button", text: "移除",
-						onclick: () => { state.models.splice(index, 1); markDirty(); render(); },
-					})));
-			});
-		}
-
-		renderRows();
-
-		const saveButton = el("button", {
-			class: "primary",
-			type: "button",
-			text: mode === "add" ? "保存供应商" : "保存修改",
-			onclick: async () => {
-				errorLine.textContent = "";
-				if (!provider.base_url) {
-					errorLine.textContent = "Base URL 不能为空";
-					return;
-				}
-				if (state.models.some((model) => !model.id && (model.label || model.context_window || model.max_tokens || model.vision))) {
-					errorLine.textContent = "有模型行缺少模型 ID，请填写或移除";
-					return;
-				}
-				const models = state.models
-					.filter((model) => model.id)
-					.map((model) => ({ ...model, provider_id: "" }));
-				if (mode === "add") {
-					const taken = new Set(existing.providers.map((item) => item.id));
-					provider.id = uniqueId(providerIdFromURL(provider.base_url), taken);
-				}
-				if (state.models.length > 0 && new Set(models.map((model) => model.id)).size !== models.length) {
-					errorLine.textContent = "模型 ID 重复";
-					return;
-				}
-				saveButton.disabled = true;
-				try {
-					await onSave({ provider: { ...provider }, models });
-					state.dirty = false;
-					dialog.close();
-				} catch (error) {
-					errorLine.textContent = error instanceof Error ? error.message : String(error);
-					saveButton.disabled = false;
-				}
-			},
-		});
-
-		body.append(...[
-			el("div", { class: "dialog-header" },
-				el("h2", { class: "dialog-title", text: mode === "add" ? "添加供应商" : "编辑供应商" }),
-				el("span", { class: "step-tag", text: "第 2 步 · 填写配置" }),
-				el("button", { class: "link", type: "button", text: "关闭", onclick: () => close() })),
-			presetBar,
-			el("div", { class: "form-grid" },
-				el("div", { class: "form-field" }, el("span", { text: "显示名" }), nameInput),
-				el("div", { class: "form-field" }, el("span", { text: "Base URL" }), urlInput),
-				el("div", { class: "form-field span-2" },
-					el("span", { text: "API Key" }),
-					keyInput,
-					el("span", { class: "section-note", text: "明文保存在本机 config.json（0600 权限）；连通检查只探测端点可达与鉴权，不发真实模型请求。" })),
-			),
-			el("div", { class: "form-field span-2", style: "flex-direction: row; align-items: center; gap: 8px;" }, probeButton, probeLine),
-			el("div", { class: "models-editor" },
-				modelsTitle,
-				rowsHost,
-				remoteHost),
-			el("div", { class: "dialog-footer" },
-				errorLine,
-				el("span", { class: "spacer" }),
-				el("button", { type: "button", text: "取消", onclick: () => close() }),
-				saveButton),
-		].filter(Boolean));
+	#renderPresetStep() {
+		const presets = searchPresets(this.presetQuery);
+		return html`
+			<div class="dialog-header">
+				<h2 class="dialog-title">添加供应商</h2>
+				<span class="step-tag">第 1 步 · 选择预设</span>
+				<button class="link" type="button" @click=${() => this.#close({ force: true })}>关闭</button>
+			</div>
+			<p class="section-note">预设会自动填入 Base URL；也可以直接选择「自定义供应商」手填。</p>
+			<input
+				type="search"
+				placeholder="搜索预设（名称 / 端点）"
+				aria-label="搜索预设"
+				.value=${this.presetQuery}
+				@input=${(event) => { this.presetQuery = event.target.value; }}
+			>
+			<div class="preset-grid">
+				${repeat(presets, (preset) => preset.id, (preset) => html`
+					<button class="preset-card" type="button" @click=${() => this.#choosePreset(preset)}>
+						<span class="preset-name">${preset.name}</span>
+						<span class="preset-url">${preset.base_url}</span>
+						${preset.notes ? html`<span class="preset-notes">${preset.notes}</span>` : null}
+					</button>
+				`)}
+				<button class="preset-card custom" type="button" @click=${() => this.#choosePreset(null)}>
+					<span class="preset-name">自定义供应商</span>
+					<span class="preset-url">手动填写 OpenAI-compatible 端点</span>
+				</button>
+			</div>
+		`;
 	}
 
-	render();
-	return dialog;
+	#renderModelRow(model, index) {
+		return html`
+			<div class="model-edit-row">
+				<input
+					type="text"
+					.value=${model.id}
+					placeholder="模型 ID（必填）"
+					aria-label=${`模型 ${index + 1} ID`}
+					@input=${(event) => { model.id = event.target.value.trim(); this.#markDirty(); }}
+				>
+				<input
+					type="text"
+					.value=${model.label}
+					placeholder="显示名"
+					aria-label=${`模型 ${index + 1} 显示名`}
+					@input=${(event) => { model.label = event.target.value; this.#markDirty(); }}
+				>
+				<input
+					type="number"
+					.value=${model.context_window || ""}
+					min="0"
+					placeholder="上下文"
+					aria-label=${`模型 ${index + 1} 上下文窗口`}
+					@input=${(event) => { model.context_window = Math.floor(Number(event.target.value)) || 0; this.#markDirty(); }}
+				>
+				<input
+					type="number"
+					.value=${model.max_tokens || ""}
+					min="0"
+					placeholder="0 = 不下发"
+					aria-label=${`模型 ${index + 1} 最大输出 tokens`}
+					@input=${(event) => { model.max_tokens = Math.floor(Number(event.target.value)) || 0; this.#markDirty(); }}
+				>
+				<input
+					type="checkbox"
+					.checked=${Boolean(model.vision)}
+					aria-label=${`模型 ${index + 1} 图像输入`}
+					title="图像输入"
+					@change=${(event) => { model.vision = event.target.checked; this.#markDirty(); }}
+				>
+				<button class="link danger" type="button" @click=${() => this.#removeModel(model)}>移除</button>
+			</div>
+		`;
+	}
+
+	#renderModels() {
+		return html`
+			<div class="models-editor-title">
+				<strong>模型</strong>
+				<span>${this.models.length} 个</span>
+				<span class="actions">
+					<button class="link" type="button" @click=${() => this.#addModel()}>添加模型</button>
+					<button class="link" type="button" @click=${() => this.#fetchModels()}>拉取模型</button>
+				</span>
+			</div>
+			<div>
+				${this.models.length === 0
+					? html`<p class="section-note">暂无模型。手动添加，或用「拉取模型」从端点获取。</p>`
+					: repeat(this.models, (model) => model.key, (model, index) => this.#renderModelRow(model, index))}
+			</div>
+			<div>${this.#renderRemote()}</div>
+		`;
+	}
+
+	#renderRemote() {
+		const remote = this.remote;
+		if (!remote) return null;
+		if (remote.kind === "note") return html`<p class="section-note">${remote.text}</p>`;
+		if (remote.kind === "error") return html`<p class="field-error">${remote.text}</p>`;
+		const models = remote.models || [];
+		if (models.length === 0) return html`<p class="section-note">端点没有返回模型</p>`;
+		const existing = new Set(this.models.map((model) => model.id));
+		return html`
+			<div class="remote-list">
+				${repeat(models, (model, index) => `${model.id}\u0000${index}`, (model) => {
+					const already = existing.has(model.id);
+					return html`
+						<label class="remote-model-row">
+							<input
+								type="checkbox"
+								aria-label=${`添加模型 ${model.id}`}
+								.checked=${model.checked}
+								?disabled=${already}
+								@change=${(event) => { model.checked = event.target.checked; }}
+							>
+							<span class="model-name">${model.id}</span>
+							${already ? html`<span class="model-chips">已添加</span>` : null}
+							${model.owned_by ? html`<span class="remote-model-owner">${model.owned_by}</span>` : null}
+						</label>
+					`;
+				})}
+			</div>
+			<div class="models-editor-title">
+				<span>${models.length} 个远端模型</span>
+				<span class="actions">
+					<button class="link" type="button" @click=${() => this.#addSelectedRemote()}>添加所选</button>
+					<button class="link" type="button" @click=${() => { this.remote = null; }}>收起</button>
+				</span>
+			</div>
+		`;
+	}
+
+	#renderFormStep() {
+		const provider = this.provider;
+		return html`
+			<div class="dialog-header">
+				<h2 class="dialog-title">${this.mode === "add" ? "添加供应商" : "编辑供应商"}</h2>
+				<span class="step-tag">第 2 步 · 填写配置</span>
+				<button class="link" type="button" @click=${() => this.#close()}>关闭</button>
+			</div>
+			${this.preset ? html`
+				<div class="preset-bar">
+					<span>预设：<strong>${this.preset.name}</strong></span>
+					<span class="preset-url">${this.preset.base_url}</span>
+					${this.mode === "add"
+						? html`<button class="link" type="button" @click=${() => this.#backToPresets()}>更改</button>`
+						: null}
+				</div>
+			` : null}
+			<div class="form-grid">
+				<div class="form-field">
+					<span>显示名</span>
+					<input
+						type="text"
+						.value=${provider.label}
+						placeholder="显示名，如 DeepSeek"
+						@input=${(event) => { provider.label = event.target.value; this.#markDirty(); }}
+					>
+				</div>
+				<div class="form-field">
+					<span>Base URL</span>
+					<input
+						type="text"
+						.value=${provider.base_url}
+						placeholder="https://api.deepseek.com/v1"
+						@input=${(event) => { provider.base_url = event.target.value.trim(); this.#markDirty(); }}
+					>
+				</div>
+				<div class="form-field span-2">
+					<span>API Key</span>
+					<input
+						type="text"
+						.value=${provider.api_key}
+						placeholder="API Key（明文保存，仅本地 config.json）"
+						spellcheck="false"
+						@input=${(event) => { provider.api_key = event.target.value; this.#markDirty(); }}
+					>
+					<span class="section-note">明文保存在本机 config.json（0600 权限）；连通检查只探测端点可达与鉴权，不发真实模型请求。</span>
+				</div>
+			</div>
+			<div class="form-field span-2" style="flex-direction: row; align-items: center; gap: 8px;">
+				<button type="button" ?disabled=${this.probing} @click=${() => this.#runProbe()}>连通检查</button>
+				<span class="probe-status ${this.probe?.kind || ""}" ?hidden=${!this.probe}>${this.probe?.message || ""}</span>
+			</div>
+			<div class="models-editor">${this.#renderModels()}</div>
+			<div class="dialog-footer">
+				<span class="field-error">${this.error}</span>
+				<span class="spacer"></span>
+				<button type="button" @click=${() => this.#close()}>取消</button>
+				<button class="primary" type="button" ?disabled=${this.saving} @click=${() => this.#save()}>
+					${this.mode === "add" ? "保存供应商" : "保存修改"}
+				</button>
+			</div>
+		`;
+	}
+
+	render() {
+		return html`
+			<dialog
+				class="dialog llm-provider-dialog"
+				@cancel=${(event) => this.#onCancel(event)}
+				@click=${(event) => this.#onDialogClick(event)}
+				@close=${() => this.#onClose()}
+			>
+				<div class="dialog-body">
+					${this.step === 1 ? this.#renderPresetStep() : this.#renderFormStep()}
+				</div>
+			</dialog>
+		`;
+	}
+}
+
+// openProviderEditor 返回已挂到 body 的编辑器元素；表单关闭后元素自行移除。
+export function openProviderEditor({ mode = "add", values, providerID = "", onSave }) {
+	const existing = normalizeValues(values);
+	if (mode === "edit" && !existing.providers.some((item) => item.id === providerID)) {
+		throw new Error("provider not found: " + providerID);
+	}
+	const element = document.createElement("llm-provider-editor");
+	element.mode = mode;
+	element.values = existing;
+	element.providerID = providerID;
+	element.onSave = onSave;
+	document.body.append(element);
+	return element;
+}
+
+if (!customElements.get("llm-provider-editor")) {
+	customElements.define("llm-provider-editor", LlmProviderEditor);
 }

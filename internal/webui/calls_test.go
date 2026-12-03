@@ -1,7 +1,6 @@
 package webui
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -32,6 +31,61 @@ func finalFrame(payload string) *protocol.Frame {
 		Capability: "loop",
 		Method:     "turn",
 		Payload:    json.RawMessage(payload),
+	}
+}
+
+func startedFrame(sessionID string) *protocol.Frame {
+	return &protocol.Frame{
+		Version:    protocol.FrameVersion,
+		ID:         "ui-call-test",
+		Type:       protocol.FrameEvent,
+		Capability: "loop",
+		Method:     "started",
+		Payload:    json.RawMessage(`{"session_id":"` + sessionID + `"}`),
+	}
+}
+
+func TestCallHubKeepsSessionIDOutsideReplayBuffer(t *testing.T) {
+	hub := newCallHub(nil)
+	hub.maxEvents = 1
+	hub.maxBytes = 1 << 20
+	record := hub.begin("c1", "loop", "turn", json.RawMessage(`{}`), nil)
+	record.appendFrame(startedFrame("s-42"))
+	for i := 1; i <= 3; i++ {
+		record.appendFrame(eventFrame(i, string(rune('a'+i-1))))
+	}
+
+	calls := hub.list()
+	if len(calls) != 1 || calls[0].SessionID != "s-42" {
+		t.Fatalf("session id lost from summary: %+v", calls)
+	}
+	if !calls[0].Truncated {
+		t.Fatal("expected the replay buffer to be truncated")
+	}
+	snapshot, live, cancel := record.attach(0)
+	cancel()
+	if live == nil || snapshot.SessionID != "s-42" || !snapshot.Truncated {
+		t.Fatalf("unexpected snapshot: session=%q truncated=%v live=%v", snapshot.SessionID, snapshot.Truncated, live != nil)
+	}
+}
+
+func TestServeCallAttachMetaCarriesSessionID(t *testing.T) {
+	backend := &callBackend{
+		events: []*protocol.Frame{startedFrame("s-7"), eventFrame(1, "a")},
+		final:  finalFrame(`{"ok":true}`),
+	}
+	server := NewServer(nil, backend)
+	server.Handler().ServeHTTP(httptest.NewRecorder(), browserCallRequest(t, "ui-call-test"))
+
+	attach := httptest.NewRecorder()
+	server.Handler().ServeHTTP(attach, httptest.NewRequest(http.MethodGet, "/bridge/calls/ui-call-test", nil))
+	lines := strings.Split(strings.TrimSpace(attach.Body.String()), "\n")
+	var meta callAttachMeta
+	if err := json.Unmarshal([]byte(lines[0]), &meta); err != nil {
+		t.Fatalf("decode attach meta: %v", err)
+	}
+	if meta.SessionID != "s-7" {
+		t.Fatalf("attach meta session id = %q, want s-7", meta.SessionID)
 	}
 }
 
@@ -121,6 +175,27 @@ func TestCallHubTruncatesOldEvents(t *testing.T) {
 	}
 }
 
+func TestCallHubCloseAllRetiresSubscribers(t *testing.T) {
+	hub := newCallHub(nil)
+	record := hub.begin("c1", "loop", "turn", json.RawMessage(`{}`), nil)
+	_, live, cancel := record.attach(0)
+	defer cancel()
+
+	hub.closeAll()
+	select {
+	case _, ok := <-live:
+		if ok {
+			t.Fatal("live channel must be closed by closeAll")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("closeAll did not retire the live subscriber")
+	}
+
+	if _, after, _ := record.attach(0); after != nil {
+		t.Fatal("attach after closeAll must not return a live channel")
+	}
+}
+
 func TestCallHubLifecycleCallbacks(t *testing.T) {
 	started := make(chan string, 1)
 	finished := make(chan string, 1)
@@ -152,28 +227,6 @@ func TestCallHubLifecycleCallbacks(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("finish callback was not invoked")
-	}
-}
-
-func TestReplayAfterSkipsNonReplayableAndReportsGap(t *testing.T) {
-	server := NewServer(nil, nil)
-	server.enqueueUI(&uiEnvelope{Version: protocol.FrameVersion, ID: "1", Type: "call"})
-	server.enqueueUI(&uiEnvelope{Version: protocol.FrameVersion, ID: "2", Type: "ui"})
-	server.enqueueUI(&uiEnvelope{Version: protocol.FrameVersion, ID: "3", Type: "diagnostic"})
-
-	events, gap := server.replayAfter(0)
-	if gap {
-		t.Fatal("after=0 must not be treated as a gap")
-	}
-	if len(events) != 2 || events[0].RSeq != 1 || events[1].RSeq != 2 {
-		t.Fatalf("unexpected replay: %+v", events)
-	}
-
-	server.replayMu.Lock()
-	server.replay = []*uiEnvelope{{Version: protocol.FrameVersion, ID: "4", Type: "call", RSeq: 3}}
-	server.replayMu.Unlock()
-	if _, gap := server.replayAfter(1); !gap {
-		t.Fatal("missing replay seq must report a gap")
 	}
 }
 
@@ -305,43 +358,5 @@ func TestServeBrowserCallKeepsRunningAfterDisconnect(t *testing.T) {
 			t.Fatal("disconnected call was not retained")
 		}
 		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-func TestServeUIReplaysCallLifecycle(t *testing.T) {
-	server := NewServer(nil, nil)
-	server.enqueueUI(&uiEnvelope{Version: protocol.FrameVersion, ID: "1", Type: "call"})
-	server.enqueueUI(&uiEnvelope{Version: protocol.FrameVersion, ID: "2", Type: "call"})
-
-	httpServer := httptest.NewServer(server.Handler())
-	defer httpServer.Close()
-
-	ctx, cancel := context.WithCancel(context.Background())
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, httpServer.URL+"/bridge/ui?after=1", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	scanner := bufio.NewScanner(response.Body)
-	var kinds []string
-	for scanner.Scan() {
-		var envelope struct {
-			Type string `json:"type"`
-		}
-		if err := json.Unmarshal(scanner.Bytes(), &envelope); err != nil {
-			t.Fatal(err)
-		}
-		kinds = append(kinds, envelope.Type)
-		if len(kinds) == 2 {
-			break
-		}
-	}
-	cancel()
-	if len(kinds) != 2 || kinds[0] != "hello" || kinds[1] != "call" {
-		t.Fatalf("unexpected UI stream: %v", kinds)
 	}
 }

@@ -1,15 +1,12 @@
 package main
 
 import (
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
-
-//go:embed config.example.json
-var configExample []byte
 
 func loadConfig(path string) (config, []diagnostic, error) {
 	cfg := defaultConfig()
@@ -18,7 +15,7 @@ func loadConfig(path string) (config, []diagnostic, error) {
 		if os.IsNotExist(err) {
 			return cfg, []diagnostic{{
 				Code:    "config_missing",
-				Message: fmt.Sprintf("%s not found; no tool providers configured", path),
+				Message: fmt.Sprintf("%s not found; provider discovery uses defaults", path),
 			}}, nil
 		}
 		return cfg, []diagnostic{{
@@ -32,77 +29,103 @@ func loadConfig(path string) (config, []diagnostic, error) {
 			Message: err.Error(),
 		}}, err
 	}
-	migrateLegacyConfig(&cfg)
-	return cfg, cfg.normalize(), nil
+	diagnostics := cfg.normalizeDiagnostics()
+	cfg.normalize()
+	return cfg, diagnostics, nil
 }
 
-// migrateLegacyConfig upgrades the original shipped default where tools only
-// discovered file-tools. Runtime config is preserved across builds, so that
-// exact historical default otherwise keeps newly shipped providers hidden.
-func migrateLegacyConfig(cfg *config) {
-	if len(cfg.Capabilities) != 1 || cfg.Capabilities[0] != "file" {
-		return
+func saveConfig(path string, cfg config) error {
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
 	}
-	if cfg.RefreshTTLMS != defaultRefreshTTLMS {
-		return
+	data = append(data, '\n')
+
+	temp, err := os.CreateTemp(filepath.Dir(path), ".config-*.json")
+	if err != nil {
+		return err
 	}
-	if cfg.InfoTimeoutMS != defaultInfoTimeoutMS {
-		return
+	tempPath := temp.Name()
+	defer os.Remove(tempPath)
+
+	if err := temp.Chmod(0o600); err != nil {
+		_ = temp.Close()
+		return err
 	}
-	var current config
-	if err := json.Unmarshal(configExample, &current); err != nil {
-		return
+	if _, err := temp.Write(data); err != nil {
+		_ = temp.Close()
+		return err
 	}
-	*cfg = current
+	if err := temp.Sync(); err != nil {
+		_ = temp.Close()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tempPath, path)
 }
 
-func (c *config) normalize() []diagnostic {
+// normalize clamps timings and drops malformed capability names. The
+// diagnostics are recomputed by normalizeDiagnostics so normalize can run
+// without allocating them on every refresh path.
+func (c *config) normalize() {
 	if c.RefreshTTLMS <= 0 {
 		c.RefreshTTLMS = defaultRefreshTTLMS
 	}
 	if c.InfoTimeoutMS <= 0 {
 		c.InfoTimeoutMS = defaultInfoTimeoutMS
 	}
+	c.Capabilities = validCapabilities(c.Capabilities)
+	c.DisabledCapabilities = validCapabilities(c.DisabledCapabilities)
+	if c.DisabledCapabilities == nil {
+		c.DisabledCapabilities = []string{}
+	}
+}
 
-	seen := make(map[string]bool, len(c.Capabilities))
-	capabilities := make([]string, 0, len(c.Capabilities))
+func (c *config) normalizeDiagnostics() []diagnostic {
 	var diagnostics []diagnostic
-	for _, raw := range c.Capabilities {
+	for _, field := range []struct {
+		name   string
+		values []string
+	}{
+		{"capabilities", c.Capabilities},
+		{"disabled_capabilities", c.DisabledCapabilities},
+	} {
+		for _, capability := range field.values {
+			if !capabilityPattern.MatchString(capability) {
+				diagnostics = append(diagnostics, diagnostic{
+					Capability: capability,
+					Code:       "config_invalid",
+					Message:    field.name + ": capability must match ^[a-z][a-z0-9-]{0,63}$",
+				})
+				continue
+			}
+			if reservedCapability(capability) {
+				diagnostics = append(diagnostics, diagnostic{
+					Capability: capability,
+					Code:       "config_invalid",
+					Message:    field.name + ": reserved capability is not a tool provider",
+				})
+			}
+		}
+	}
+	return diagnostics
+}
+
+func validCapabilities(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	out := make([]string, 0, len(values))
+	for _, raw := range values {
 		capability := strings.TrimSpace(raw)
-		if capability == "" {
-			diagnostics = append(diagnostics, diagnostic{
-				Code:    "config_invalid",
-				Message: "empty capability is ignored",
-			})
-			continue
-		}
-		if !capabilityPattern.MatchString(capability) {
-			diagnostics = append(diagnostics, diagnostic{
-				Capability: capability,
-				Code:       "config_invalid",
-				Message:    "capability must match ^[a-z][a-z0-9-]{0,63}$",
-			})
-			continue
-		}
-		if reservedCapability(capability) {
-			diagnostics = append(diagnostics, diagnostic{
-				Capability: capability,
-				Code:       "config_invalid",
-				Message:    "reserved capability is not a tool provider",
-			})
+		if capability == "" || !capabilityPattern.MatchString(capability) || reservedCapability(capability) {
 			continue
 		}
 		if seen[capability] {
-			diagnostics = append(diagnostics, diagnostic{
-				Capability: capability,
-				Code:       "config_invalid",
-				Message:    "duplicate capability is ignored",
-			})
 			continue
 		}
 		seen[capability] = true
-		capabilities = append(capabilities, capability)
+		out = append(out, capability)
 	}
-	c.Capabilities = capabilities
-	return diagnostics
+	return out
 }

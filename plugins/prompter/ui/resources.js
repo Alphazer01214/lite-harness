@@ -1,15 +1,12 @@
-import {
-	callCapability,
-	callPrompter,
-	clear,
-	errorMessage,
-	formatNumber,
-	formatTime,
-	node,
-} from "./client.js";
+// MCP / Skills dock: a single button that opens a modal dialog listing Skills
+// and MCP servers, plus the raw mcpServers JSON editor. It only reads state
+// (resources.list / mcp.config.get) and writes config on explicit save.
+import { PluginElement } from "/platform/ui/base.js";
+import { css, html, repeat, when, classMap } from "/platform/ui/lit.js";
+import { errorMessage, formatNumber, formatTime } from "./client.js";
 import { panelStyles } from "./styles.js";
 
-const dockStyles = `
+const DOCK_CSS = css`
 :host {
 	display: block;
 	height: 100%;
@@ -26,33 +23,33 @@ const dockStyles = `
 	gap: 6px;
 	height: 26px;
 	padding: 0 10px;
-	border: 1px solid rgba(127, 127, 127, .35);
-	border-radius: 6px;
+	border: 1px solid var(--border);
+	border-radius: 7px;
 	background: transparent;
-	color: inherit;
+	color: var(--text-muted);
 	font: inherit;
 	font-size: 12px;
 	cursor: pointer;
 }
-.dock-button:hover { background: rgba(127, 127, 127, .12); }
-.dock-button[aria-expanded="true"] { border-color: var(--accent, #4d6bfe); background: var(--accent-soft, #eef3ff); }
+.dock-button:hover { background: var(--surface-muted); color: var(--text); }
+.dock-button[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
 .resources-dialog {
 	width: min(980px, calc(100vw - 40px));
 	max-height: min(760px, calc(100vh - 40px));
 	padding: 0;
-	border: 1px solid rgba(127, 127, 127, .35);
-	border-radius: 10px;
-	background: var(--surface, #fff);
-	color: inherit;
-	box-shadow: 0 18px 60px rgba(0, 0, 0, .28);
+	border: 1px solid var(--border);
+	border-radius: 16px;
+	background: var(--surface);
+	color: var(--text);
+	box-shadow: 0 24px 70px rgba(0, 0, 0, .32);
 	overflow: hidden;
 }
-.resources-dialog::backdrop { background: rgba(0, 0, 0, .35); }
+.resources-dialog::backdrop { background: rgba(15, 17, 21, .42); backdrop-filter: blur(3px); }
 .resources-dialog .panel {
 	max-height: min(760px, calc(100vh - 40px));
 	overflow: auto;
 }
-.resources-dialog .head { position: sticky; top: 0; z-index: 1; padding-bottom: 8px; background: var(--surface, #fff); }
+.resources-dialog .head { position: sticky; top: 0; z-index: 1; padding-bottom: 8px; background: var(--surface); }
 .close-button {
 	margin-left: 4px;
 	padding: 2px 7px;
@@ -61,14 +58,73 @@ const dockStyles = `
 }
 `;
 
-class PrompterResources extends HTMLElement {
+function renderSkill(skill) {
+	return html`
+		<div class="item">
+			<div class="item-head">
+				<span class="item-name">${skill.name || "unknown"}</span>
+				<span class="tag">${skill.source || "config"}</span>
+				<span class="tag">${skill.enabled ? "已启用" : "已禁用"}</span>
+			</div>
+			${skill.description ? html`<div class="item-desc">${skill.description}</div>` : null}
+			${skill.path ? html`<div class="item-path">${skill.path}</div>` : null}
+			${skill.error ? html`<div class="error">${skill.error}</div>` : null}
+		</div>
+	`;
+}
+
+function renderServer(server) {
+	const tools = Array.isArray(server.tools) ? server.tools : [];
+	return html`
+		<div class="item">
+			<div class="item-head">
+				<span class="item-name">${server.name || "unknown"}</span>
+				<span class="tag">${server.status === "connected" ? "已连接" : server.status || "unknown"}</span>
+				${server.transport ? html`<span class="tag">${server.transport}</span>` : null}
+				<span class="tag">${server.enabled ? "已启用" : "已禁用"}</span>
+			</div>
+			${server.description ? html`<div class="item-desc">${server.description}</div>` : null}
+			${tools.length > 0
+				? html`
+					<ul class="tools">
+						${repeat(tools, (tool, index) => `${tool?.name || "tool"}-${index}`, (tool) => html`
+							<li>${tool.description ? `${tool.name}: ${tool.description}` : tool.name}</li>
+						`)}
+					</ul>
+				`
+				: null}
+			${server.last_error ? html`<div class="error">${server.last_error}</div>` : null}
+		</div>
+	`;
+}
+
+function kv(key, value) {
+	return html`<span class="kv"><span class="k">${key}</span><span class="v">${value}</span></span>`;
+}
+
+export class PrompterResources extends PluginElement {
 	static overlay = true;
 	static tabTitle = "MCP / Skills";
 	static tabOrder = 10;
 
+	static properties = {
+		data: { state: true },
+		error: { state: true },
+		loading: { state: true },
+		loaded: { state: true },
+		dialogOpen: { state: true },
+		configText: { state: true },
+		configStatus: { state: true },
+	};
+
+	static styles = [panelStyles, DOCK_CSS];
+
+	#onSettingsSaved = () => {
+		if (this.dialogOpen) this.resync();
+	};
+
 	constructor() {
 		super();
-		this.attachShadow({ mode: "open" });
 		this.data = null;
 		this.error = "";
 		this.loading = false;
@@ -78,101 +134,49 @@ class PrompterResources extends HTMLElement {
 		this.mcpConfig = null;
 		this.configDirty = false;
 		this.configError = "";
-		this.onSettingsSaved = () => {
-			if (this.els?.dialog?.open) this.resync();
-		};
+		this.loaded = false;
+		this.dialogOpen = false;
+		this.configText = "";
+		this.configStatus = { text: "", kind: "" };
+		this.state = null;
 	}
 
 	connectedCallback() {
-		this.shadowRoot.innerHTML = `<style>${panelStyles}${dockStyles}</style>
-			<div class="dock">
-				<button type="button" class="dock-button" data-open aria-haspopup="dialog" aria-expanded="false">
-					MCP / Skills
-				</button>
-			</div>
-			<dialog class="resources-dialog" data-dialog aria-label="MCP / Skills">
-				<div class="panel">
-					<div class="head">
-						<span class="title">MCP / Skills</span>
-						<span class="spacer"></span>
-						<span class="muted" data-updated></span>
-						<button type="button" data-refresh>Refresh</button>
-						<button type="button" class="close-button" data-close aria-label="关闭">×</button>
-					</div>
-					<div class="dirs" data-dirs></div>
-					<div class="error" data-error hidden></div>
-					<div class="grid">
-						<section>
-							<h3 class="section-title">Skills</h3>
-							<div data-skills></div>
-						</section>
-						<section>
-							<h3 class="section-title">MCP Servers</h3>
-							<div data-mcp></div>
-						</section>
-					</div>
-					<details class="config">
-						<summary>MCP JSON config</summary>
-						<textarea data-mcp-config spellcheck="false" placeholder='{"mcpServers":{}}'></textarea>
-						<div class="config-actions">
-							<button type="button" data-mcp-save>Save config</button>
-							<span class="config-status" data-config-status></span>
-						</div>
-						<div class="hint">Edits mcpServers in Claude format. Enable MCP and set the global timeout in plugin settings.</div>
-					</details>
-				</div>
-			</dialog>`;
-		this.els = {
-			open: this.shadowRoot.querySelector("[data-open]"),
-			dialog: this.shadowRoot.querySelector("[data-dialog]"),
-			close: this.shadowRoot.querySelector("[data-close]"),
-			updated: this.shadowRoot.querySelector("[data-updated]"),
-			refresh: this.shadowRoot.querySelector("[data-refresh]"),
-			dirs: this.shadowRoot.querySelector("[data-dirs]"),
-			error: this.shadowRoot.querySelector("[data-error]"),
-			skills: this.shadowRoot.querySelector("[data-skills]"),
-			mcp: this.shadowRoot.querySelector("[data-mcp]"),
-			configText: this.shadowRoot.querySelector("[data-mcp-config]"),
-			configSave: this.shadowRoot.querySelector("[data-mcp-save]"),
-			configStatus: this.shadowRoot.querySelector("[data-config-status]"),
-		};
-		this.els.open.addEventListener("click", () => this.openDialog());
-		this.els.close.addEventListener("click", () => this.closeDialog());
-		this.els.dialog.addEventListener("close", () => {
-			this.els.open.setAttribute("aria-expanded", "false");
-		});
-		this.els.refresh.addEventListener("click", () => this.refresh());
-		this.els.configSave.addEventListener("click", () => this.saveMCPConfig());
-		this.els.configText.addEventListener("input", () => {
-			this.configDirty = true;
-		});
-		globalThis.addEventListener?.("liteagent:settings-saved", this.onSettingsSaved);
+		super.connectedCallback();
+		globalThis.addEventListener?.("liteagent:settings-saved", this.#onSettingsSaved);
 	}
 
 	disconnectedCallback() {
-		globalThis.removeEventListener?.("liteagent:settings-saved", this.onSettingsSaved);
+		globalThis.removeEventListener?.("liteagent:settings-saved", this.#onSettingsSaved);
 		clearTimeout(this.refreshTimer);
+		// Removing the host also drops the modal; keep the dock state truthful.
+		this.dialogOpen = false;
+		super.disconnectedCallback();
 	}
 
-	openDialog() {
-		if (!this.els?.dialog) return;
-		this.els.open.setAttribute("aria-expanded", "true");
-		if (!this.els.dialog.open) this.els.dialog.showModal();
-		this.resync();
+	get #dialog() {
+		return this.renderRoot.querySelector("dialog.resources-dialog");
+	}
+
+	async openDialog() {
+		this.dialogOpen = true;
+		await this.updateComplete;
+		const dialog = this.#dialog;
+		if (dialog && !dialog.open) dialog.showModal();
+		void this.resync();
 	}
 
 	closeDialog() {
-		this.els?.dialog?.close();
+		this.#dialog?.close();
 	}
 
 	async resync() {
-		if (!this.els?.dialog?.open) return undefined;
+		if (!this.dialogOpen) return undefined;
 		if (this.loading) {
 			this.pending = true;
 			return this.loadingPromise;
 		}
 		this.loading = true;
-		this.els.refresh.setAttribute("disabled", "");
 		this.loadingPromise = this.load()
 			.then((result) => {
 				this.data = result.payload;
@@ -184,8 +188,12 @@ class PrompterResources extends HTMLElement {
 			})
 			.finally(() => {
 				this.loading = false;
-				this.els?.refresh?.removeAttribute("disabled");
-				this.render();
+				this.loaded = true;
+				if (this.configError) this.configStatus = { text: this.configError, kind: "error" };
+				// Re-rendering the textarea must not clobber unsaved user edits.
+				if (!this.configDirty) {
+					this.configText = JSON.stringify(this.mcpConfig ?? { mcpServers: {} }, null, 2);
+				}
 				if (this.pending) {
 					this.pending = false;
 					this.resync();
@@ -197,15 +205,15 @@ class PrompterResources extends HTMLElement {
 	async load() {
 		let workspace = "";
 		try {
-			const current = await callCapability("workspace", "current", {});
+			const current = await this.bridge?.call?.("workspace", "current", {});
 			workspace = current?.workspace?.path || "";
 		} catch {
 			// The resources panel still works without an active workspace.
 		}
-		const payload = await callPrompter("resources.list", workspace ? { workspace } : {});
+		const payload = await this.call("resources.list", workspace ? { workspace } : {});
 		let config = null;
 		try {
-			config = await callPrompter("mcp.config.get", {});
+			config = await this.call("mcp.config.get", {});
 			this.configError = "";
 		} catch (error) {
 			this.configError = errorMessage(error);
@@ -215,7 +223,7 @@ class PrompterResources extends HTMLElement {
 
 	async refresh() {
 		try {
-			await callPrompter("resources.refresh", {});
+			await this.call("resources.refresh", {});
 		} catch {
 			// A failed refresh still reloads the visible state below.
 		}
@@ -223,136 +231,133 @@ class PrompterResources extends HTMLElement {
 	}
 
 	async saveMCPConfig() {
-		if (!this.els?.dialog?.open) return;
-		this.setConfigStatus("Saving…", "info");
+		if (!this.dialogOpen) return;
+		this.configStatus = { text: "Saving…", kind: "info" };
 		try {
-			const value = JSON.parse(this.els.configText.value || "{}");
+			const text = this.#dialog?.querySelector("textarea")?.value ?? "";
+			const value = JSON.parse(text || "{}");
 			if (!value || typeof value !== "object" || Array.isArray(value) ||
 				!value.mcpServers || typeof value.mcpServers !== "object" || Array.isArray(value.mcpServers)) {
 				throw new Error('config must contain an "mcpServers" object');
 			}
-			await callPrompter("mcp.config.save", value);
+			await this.call("mcp.config.save", value);
 			this.configDirty = false;
 			this.mcpConfig = value;
+			this.configText = JSON.stringify(value, null, 2);
 			this.configError = "";
-			this.setConfigStatus("Saved", "ok");
+			this.configStatus = { text: "Saved", kind: "ok" };
 			await this.resync();
 		} catch (error) {
-			this.setConfigStatus(errorMessage(error), "error");
+			this.configStatus = { text: errorMessage(error), kind: "error" };
 		}
 	}
 
-	setConfigStatus(text, kind) {
-		const target = this.els?.configStatus;
-		if (!target) return;
-		target.textContent = text;
-		target.className = "config-status" + (kind ? " " + kind : "");
-	}
-
 	setData(state) {
-		if (!state || !this.els?.dialog?.open) return;
+		if (!state || !this.dialogOpen) return;
 		this.state = state;
 		clearTimeout(this.refreshTimer);
 		this.refreshTimer = setTimeout(() => this.resync(), 250);
 	}
 
 	runCommand(command) {
-		if ((command === "refresh" || command === "resources.refresh") && this.els?.dialog?.open) {
+		if ((command === "refresh" || command === "resources.refresh") && this.dialogOpen) {
 			this.refresh();
 		}
 	}
 
-	render() {
-		if (!this.els) return;
-		const data = this.data;
-		this.els.updated.textContent = data?.updated_at ? formatTime(data.updated_at) : "";
-
-		clear(this.els.dirs);
-		if (data) {
-			this.els.dirs.append(
-				kv("global", data.skills_global_dir || "disabled"),
-				kv("workspace", data.skills_workspace_dir || "disabled"),
-				kv("mcp", data.mcp?.enabled ? "enabled" : "disabled"),
-				kv("timeout", `${formatNumber(data.mcp?.timeout_ms)} ms`),
-			);
+	// The platform bridge dispatches through Lit context and falls back to
+	// globalThis.LiteAgent, so capability/method names stay identical to the
+	// pre-Lit component.
+	async call(method, payload = {}) {
+		if (!this.bridge || typeof this.bridge.call !== "function") {
+			throw new Error("LiteAgent bridge is unavailable");
 		}
+		return this.bridge.call("prompter", method, payload ?? {});
+	}
 
-		this.els.error.hidden = !this.error;
-		this.els.error.textContent = this.error;
-
-		clear(this.els.skills);
-		clear(this.els.mcp);
+	render() {
+		const data = this.data;
 		const skills = Array.isArray(data?.skills) ? data.skills : [];
 		const servers = Array.isArray(data?.mcp?.servers) ? data.mcp.servers : [];
-
-		if (skills.length === 0) {
-			this.els.skills.append(node("div", "empty", "No skills found."));
-		} else {
-			for (const skill of skills) {
-				this.els.skills.append(renderSkill(skill));
-			}
-		}
-		for (const issue of data?.skill_errors || []) {
-			this.els.skills.append(node("div", "error", issue));
-		}
-
-		if (servers.length === 0) {
-			this.els.mcp.append(node("div", "empty", "No MCP servers configured."));
-		} else {
-			for (const server of servers) {
-				this.els.mcp.append(renderServer(server));
-			}
-		}
-
-		if (this.els.configText) {
-			if (this.configError) {
-				this.setConfigStatus(this.configError, "error");
-			}
-			if (!this.configDirty) {
-				this.els.configText.value = JSON.stringify(this.mcpConfig ?? { mcpServers: {} }, null, 2);
-			}
-		}
+		const skillErrors = Array.isArray(data?.skill_errors) ? data.skill_errors : [];
+		// Empty placeholders appear only after the first load attempt, matching
+		// the pre-Lit panel that rendered nothing before its first resync.
+		const showEmpty = this.loaded || Boolean(this.error);
+		const status = this.configStatus || { text: "", kind: "" };
+		return html`
+			<div class="dock">
+				<button
+					type="button"
+					class="dock-button"
+					aria-haspopup="dialog"
+					aria-expanded=${this.dialogOpen ? "true" : "false"}
+					@click=${() => this.openDialog()}
+				>MCP / Skills</button>
+			</div>
+			<dialog
+				class="resources-dialog"
+				aria-label="MCP / Skills"
+				@close=${() => { this.dialogOpen = false; }}
+			>
+				<div class="panel">
+					<div class="head">
+						<span class="title">MCP / Skills</span>
+						<span class="spacer"></span>
+						<span class="muted">${data?.updated_at ? formatTime(data.updated_at) : ""}</span>
+						<button type="button" ?disabled=${this.loading} @click=${() => this.refresh()}>刷新</button>
+						<button type="button" class="close-button" aria-label="关闭" @click=${() => this.closeDialog()}>×</button>
+					</div>
+					<div class="dirs">
+						${data
+							? html`
+								${kv("全局目录", data.skills_global_dir || "禁用")}
+								${kv("工作区目录", data.skills_workspace_dir || "禁用")}
+								${kv("MCP", data.mcp?.enabled ? "启用" : "禁用")}
+								${kv("超时", `${formatNumber(data.mcp?.timeout_ms)} ms`)}
+							`
+							: null}
+					</div>
+					<div class="error" ?hidden=${!this.error}>${this.error}</div>
+					<div class="grid">
+						<section>
+							<h3 class="section-title">Skills</h3>
+							<div>
+								${when(skills.length === 0 && showEmpty, () => html`<div class="empty">未发现 Skills。</div>`)}
+								${repeat(skills, (skill) => skill.path || `${skill.source || "config"}:${skill.name || "unknown"}`, (skill) => renderSkill(skill))}
+								${repeat(skillErrors, (_issue, index) => `skill-error-${index}`, (issue) => html`<div class="error">${issue}</div>`)}
+							</div>
+						</section>
+						<section>
+							<h3 class="section-title">MCP Servers</h3>
+							<div>
+								${when(servers.length === 0 && showEmpty, () => html`<div class="empty">未配置 MCP 服务器。</div>`)}
+								${repeat(servers, (server, index) => server.name || `server-${index}`, (server) => renderServer(server))}
+							</div>
+						</section>
+					</div>
+					<details class="config">
+						<summary>MCP JSON 配置</summary>
+						<textarea
+							spellcheck="false"
+							placeholder='{"mcpServers":{}}'
+							.value=${this.configText}
+							@input=${() => { this.configDirty = true; }}
+						></textarea>
+						<div class="config-actions">
+							<button type="button" @click=${() => this.saveMCPConfig()}>保存配置</button>
+							<span class=${classMap({
+								"config-status": true,
+								ok: status.kind === "ok",
+								error: status.kind === "error",
+								info: status.kind === "info",
+							})}>${status.text}</span>
+						</div>
+						<div class="hint">修改 mcpServers（Claude 格式）。MCP 开关与超时在插件设置中配置。</div>
+					</details>
+				</div>
+			</dialog>
+		`;
 	}
-}
-
-function renderSkill(skill) {
-	const item = node("div", "item");
-	const head = node("div", "item-head");
-	head.append(node("span", "item-name", skill.name || "unknown"));
-	head.append(node("span", "tag", skill.source || "config"));
-	head.append(node("span", "tag", skill.enabled ? "enabled" : "disabled"));
-	item.append(head);
-	if (skill.description) item.append(node("div", "item-desc", skill.description));
-	if (skill.path) item.append(node("div", "item-path", skill.path));
-	if (skill.error) item.append(node("div", "error", skill.error));
-	return item;
-}
-
-function renderServer(server) {
-	const item = node("div", "item");
-	const head = node("div", "item-head");
-	head.append(node("span", "item-name", server.name || "unknown"));
-	head.append(node("span", "tag", server.status || "unknown"));
-	if (server.transport) head.append(node("span", "tag", server.transport));
-	head.append(node("span", "tag", server.enabled ? "enabled" : "disabled"));
-	item.append(head);
-	if (server.description) item.append(node("div", "item-desc", server.description));
-	if (Array.isArray(server.tools) && server.tools.length > 0) {
-		const tools = node("ul", "tools");
-		for (const tool of server.tools) {
-			const label = tool.description ? `${tool.name}: ${tool.description}` : tool.name;
-			tools.append(node("li", "", label));
-		}
-		item.append(tools);
-	}
-	if (server.last_error) item.append(node("div", "error", server.last_error));
-	return item;
-}
-
-function kv(key, value) {
-	const item = node("span", "kv");
-	item.append(node("span", "k", key), node("span", "v", value));
-	return item;
 }
 
 customElements.define("prompter-resources", PrompterResources);

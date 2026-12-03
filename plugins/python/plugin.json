@@ -8,5 +8,6 @@
   "provides": ["python"],
   "requires": ["shell"],
   "depends_on": ["shell-tools"],
+  "tool_providers": ["python"],
   "description": "Python tool provider; runs inline code or workspace scripts through shell.execute"
 }

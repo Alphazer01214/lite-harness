@@ -26,6 +26,7 @@ func (h *Host) launchInstance(instanceID string, discovery plugin.Discovery, con
 		return err
 	}
 	cmd := exec.Command(path)
+	isolatePluginConsole(cmd)
 	// cmd.Dir 必须是**绝对**路径：Windows 下子进程以 Dir 为 cwd，若 Path 为相对路径
 	// 会被按子进程 cwd 再解析一次（找不到）。resolveEntry 返回绝对路径，Dir 也绝对化。
 	if dir, err := filepath.Abs(discovery.Dir); err == nil {

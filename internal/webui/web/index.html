@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>LiteAgent</title>
+  <link rel="icon" href="data:,">
+  <script>
+    // 主题在样式加载前确定，避免深色用户的白色闪屏。
+    (function () {
+      try {
+        var stored = localStorage.getItem("liteagent.theme");
+        var dark = stored === "dark" || (stored !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      } catch (error) {
+        document.documentElement.dataset.theme = "light";
+      }
+    })();
+  </script>
+  <script type="module" src="/app/main.js"></script>
+</head>
+<body>
+  <la-app></la-app>
+</body>
+</html>

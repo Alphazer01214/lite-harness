@@ -70,6 +70,9 @@ Plugin Storage       业务持久化
 
 这四部分都属于插件。项目整体文档只定义它们与 Host 的接口。
 
+Manifest 的 `tool_providers` 声明插件通过 `capability.info` 暴露的工具 Capability。
+Tools 依据活动插件的该声明发现 Provider，不维护 Provider 白名单。
+
 ## 5. WebUI 组成
 
 ```text

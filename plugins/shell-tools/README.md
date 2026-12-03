@@ -25,6 +25,9 @@ Agent 通过 `tool.call` 执行该工具，Tools 根据 `shell.info` 把 `shell_
 - stdout 与 stderr 组成的最终 `content` 超过 1 MiB 时整体截断，并置 `truncated=true`。
 - 非零退出码是业务失败；内部超时返回 `is_error=true` 与 `meta.timed_out=true`。
 - 取消或超时终止整个进程树：Unix 使用进程组，Windows 使用 Job Object。
+- `detach=true` 时只启动进程并立即返回，不等待、不捕获输出、不加入 Job Object；适合需要跨工具调用存活的 GUI 应用。调用方需自行停止该进程。
+- 非 `detach` 模式下，命令退出但子进程仍持有输出管道时，返回 `meta.child_processes_reaped=true`，并在 `content` 说明子进程已随调用结束被回收；不再把这种情况标记为 `is_error`。
+- 超时时 `content` 首行会写明 `process timed out after N ms`。
 - Windows 下非 UTF-8 输出按当前 ANSI 代码页转 UTF-8。
 
 ## 调用结果
@@ -41,7 +44,7 @@ stderr:
 ...
 ```
 
-`meta` 包含退出码、stdout/stderr 字节数、截断标记、起止时间、耗时、`timed_out`，以及可选的 `stdin_bytes`。
+`meta` 包含退出码、stdout/stderr 字节数、截断标记、起止时间、耗时、`timed_out`，以及可选的 `stdin_bytes`、`detached`、`pid`、`child_processes_reaped`。
 
 ## 配置
 

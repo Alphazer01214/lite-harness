@@ -15,7 +15,8 @@ var executeParameters = json.RawMessage(`{
     "cwd": {"type": "string", "default": ".", "description": "Working directory. Relative paths resolve against the workspace."},
     "env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Environment variable overrides for this process."},
     "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 600000, "description": "Process timeout in milliseconds. Default 120000."},
-    "max_output_bytes": {"type": "integer", "minimum": 1, "maximum": 4194304, "description": "Per-stream output cap in bytes. Default 1048576."}
+    "max_output_bytes": {"type": "integer", "minimum": 1, "maximum": 4194304, "description": "Per-stream output cap in bytes. Default 1048576."},
+    "detach": {"type": "boolean", "description": "Start the script and return immediately without waiting. Use it for GUI apps that must keep running across tool calls. Without detach, child processes are reaped when the call ends."}
   },
   "additionalProperties": false
 }`)

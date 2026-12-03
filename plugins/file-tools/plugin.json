@@ -8,5 +8,6 @@
   "provides": ["file"],
   "requires": [],
   "depends_on": [],
+  "tool_providers": ["file"],
   "description": "Workspace file tool provider; exposes file.info plus read, write, glob, grep and edit"
 }

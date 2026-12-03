@@ -51,6 +51,7 @@ type executeArgs struct {
 	Env            map[string]string `json:"env,omitempty"`
 	TimeoutMS      int               `json:"timeout_ms,omitempty"`
 	MaxOutputBytes int               `json:"max_output_bytes,omitempty"`
+	Detach         bool              `json:"detach,omitempty"`
 }
 
 type shellArguments struct {
@@ -61,6 +62,7 @@ type shellArguments struct {
 	Stdin          string            `json:"stdin,omitempty"`
 	TimeoutMS      int               `json:"timeout_ms,omitempty"`
 	MaxOutputBytes int               `json:"max_output_bytes,omitempty"`
+	Detach         bool              `json:"detach,omitempty"`
 }
 
 type shellCall struct {

@@ -1,4 +1,7 @@
-import { el } from "./dom.js";
+// 自定义设置面板：供应商与模型列表、预设编辑器、导入导出与超时设置。
+// entry 文件必须定义 settings.component 声明的 <llm-providers> 标签。
+import { PluginElement } from "/platform/ui/base.js";
+import { html, repeat } from "/platform/ui/lit.js";
 import { openProviderEditor } from "./editor.js";
 import {
 	deleteProvider,
@@ -12,13 +15,11 @@ import {
 	reorderModel,
 	setDefaultModel,
 } from "./state.js";
-import { PANEL_CSS } from "./styles.js";
+import { DIALOG_STYLES, PANEL_STYLES } from "./styles.js";
 
-const bridge = () => {
-	const api = globalThis.LiteAgent;
-	if (!api) throw new Error("LiteAgent bridge is unavailable");
-	return api;
-};
+function describeError(error) {
+	return error instanceof Error ? error.message : String(error);
+}
 
 const PROBE_KIND_TEXT = {
 	ok: "连通正常",
@@ -28,232 +29,259 @@ const PROBE_KIND_TEXT = {
 	parse: "响应解析失败",
 };
 
-class LlmProvidersPanel extends HTMLElement {
+class LlmProvidersPanel extends PluginElement {
+	static properties = {
+		values: { state: true },
+		loading: { state: true },
+		errorMessage: { state: true },
+		probeResults: { state: true },
+		status: { state: true },
+		importPreview: { state: true },
+	};
+
+	static styles = [PANEL_STYLES, DIALOG_STYLES];
+
+	// 模型行用稳定 key：数据里的模型 ID 可能重复，不能直接当 key。
+	#modelKeys = new WeakMap();
+	#modelKeySeq = 0;
+
 	constructor() {
 		super();
-		this.attachShadow({ mode: "open" });
 		this.values = normalizeValues(null);
 		this.loading = true;
 		this.errorMessage = "";
 		this.probeResults = new Map();
 		this.status = { kind: "", text: "" };
+		this.importPreview = null;
 	}
 
-	async connectedCallback() {
-		this.shadowRoot.append(el("style", { text: PANEL_CSS }));
-		await this.reload();
+	connectedCallback() {
+		super.connectedCallback();
+		void this.reload();
+	}
+
+	#call(method, payload) {
+		const api = this.bridge;
+		if (!api) throw new Error("LiteAgent bridge is unavailable");
+		return api.call("llm", method, payload);
 	}
 
 	async reload() {
 		this.loading = true;
-		this.render();
 		try {
-			const payload = await bridge().call("llm", "settings.get", {});
+			const payload = await this.#call("settings.get", {});
 			this.values = normalizeValues(payload);
 			this.errorMessage = "";
 		} catch (error) {
-			this.errorMessage = error instanceof Error ? error.message : String(error);
+			this.errorMessage = describeError(error);
 		} finally {
 			this.loading = false;
-			this.render();
 		}
 	}
 
 	async persist(next, { successText = "已保存" } = {}) {
 		this.status = { kind: "info", text: "保存中…" };
-		this.render();
 		try {
-			await bridge().call("llm", "settings.save", { values: next });
+			await this.#call("settings.save", { values: next });
 			this.values = next;
 			this.status = { kind: "success", text: successText };
 			window.dispatchEvent(new CustomEvent("liteagent:settings-saved", {
 				detail: { plugin: "llm-openai" },
 			}));
 		} catch (error) {
-			this.status = { kind: "error", text: error instanceof Error ? error.message : String(error) };
-		} finally {
-			this.render();
+			this.status = { kind: "error", text: describeError(error) };
 		}
 	}
 
-	render() {
-		let root;
-		try {
-			root = this.renderPanel();
-		} catch (error) {
-			// 渲染失败时把错误显示出来，避免面板停在加载态。
-			root = el("div", { class: "panel" },
-				el("p", { class: "status-line error", text: `面板渲染失败：${error instanceof Error ? error.message : String(error)}` }));
+	#modelKey(model) {
+		let key = this.#modelKeys.get(model);
+		if (key === undefined) {
+			this.#modelKeySeq += 1;
+			key = this.#modelKeySeq;
+			this.#modelKeys.set(model, key);
 		}
-		this.shadowRoot.replaceChildren(
-			this.shadowRoot.querySelector("style") || el("style", { text: PANEL_CSS }),
-			root,
-		);
+		return key;
 	}
 
-	renderPanel() {
-		const root = el("div", { class: "panel" });
-		if (this.loading) {
-			root.append(el("p", { class: "status-line", text: "正在读取供应商配置…" }));
-		} else if (this.errorMessage) {
-			root.append(el("p", { class: "status-line error", text: `读取失败：${this.errorMessage}` }));
-		} else {
-			root.append(this.renderHeader(), this.renderList(), this.renderAdvanced(), this.renderFooter());
-		}
-		return root;
+	#renderHeader() {
+		return html`
+			<div class="panel-header">
+				<h3 class="panel-title">供应商与模型</h3>
+				<button class="primary" type="button" @click=${() => this.openEditor("add", "")}>+ 添加供应商</button>
+				<button type="button" @click=${() => this.openExportDialog()}>导出</button>
+				<button type="button" @click=${() => this.#pickImportFile()}>导入</button>
+				<input
+					type="file"
+					accept="application/json,.json"
+					aria-hidden="true"
+					style="display: none;"
+					@change=${(event) => this.#onImportFileChange(event)}
+				>
+			</div>
+		`;
 	}
 
-	renderHeader() {
-		const fileInput = el("input", {
-			type: "file",
-			attrs: { accept: "application/json,.json", "aria-hidden": "true" },
-			style: "display: none;",
-		});
-		fileInput.addEventListener("change", () => {
-			const file = fileInput.files?.[0];
-			fileInput.value = "";
-			if (file) this.importFromFile(file);
-		});
-		return el("div", { class: "panel-header" },
-			el("h3", { class: "panel-title", text: "供应商与模型" }),
-			el("button", { class: "primary", type: "button", text: "+ 添加供应商", onclick: () => this.openEditor("add", "") }),
-			el("button", { type: "button", text: "导出", onclick: () => this.openExportDialog() }),
-			el("button", { type: "button", text: "导入", onclick: () => fileInput.click() }),
-			fileInput,
-		);
+	#renderFooter() {
+		return html`
+			<div class="panel-footer">
+				<span class=${`status-line ${this.status.kind}`}>${this.status.text}</span>
+				<button class="link" type="button" style="margin-left: auto;" @click=${() => this.reload()}>刷新</button>
+			</div>
+		`;
 	}
 
-	renderFooter() {
-		return el("div", { class: "panel-footer" },
-			el("span", { class: `status-line ${this.status.kind}`, text: this.status.text }),
-			el("button", {
-				class: "link", type: "button", text: "刷新",
-				style: "margin-left: auto;",
-				onclick: () => this.reload(),
-			}));
-	}
-
-	renderList() {
-		const list = el("div", { class: "provider-list" });
+	#renderList() {
 		if (this.values.providers.length === 0) {
-			list.append(el("div", { class: "empty-state" },
-				el("span", { text: "还没有供应商" }),
-				el("span", { class: "panel-hint", text: "从预设开始，选一家填入 API Key 即可使用" })));
-			return list;
+			return html`
+				<div class="provider-list">
+					<div class="empty-state">
+						<span>还没有供应商</span>
+						<span class="panel-hint">从预设开始，选一家填入 API Key 即可使用</span>
+					</div>
+				</div>
+			`;
 		}
-		this.values.providers.forEach((provider, index) => {
-			list.append(this.renderCard(provider, index));
-		});
-		return list;
+		return html`
+			<div class="provider-list">
+				${repeat(
+					this.values.providers,
+					(provider) => provider.id,
+					(provider, index) => this.#renderCard(provider, index),
+				)}
+			</div>
+		`;
 	}
 
-	renderCard(provider, index) {
+	#probeText(probe) {
+		if (!probe) return "";
+		if (probe.kind === "probing") return "检查中…";
+		const kindText = PROBE_KIND_TEXT[probe.kind] || probe.kind;
+		if (probe.ok) return `${kindText}（${probe.latency_ms}ms，${probe.message || ""}）`;
+		return probe.message ? `${kindText}：${probe.message}` : kindText;
+	}
+
+	#renderCard(provider, index) {
 		const models = modelsOfProvider(this.values, provider.id);
 		const inUse = ownsDefaultModel(this.values, provider.id);
 		const probe = this.probeResults.get(provider.id);
-		const probeLine = probe
-			? el("span", {
-				class: `probe-status ${probe.kind}`,
-				text: probe.kind === "probing" ? "检查中…" : `${PROBE_KIND_TEXT[probe.kind] || probe.kind}${probe.ok ? `（${probe.latency_ms}ms，${probe.message || ""}）` : probe.message ? `：${probe.message}` : ""}`,
-			})
-			: null;
-
-		const card = el("div", {
-			class: "provider-card",
-			dataset: { providerId: provider.id },
-			attrs: { draggable: "true" },
-		});
-		card.addEventListener("dragstart", (event) => {
-			event.dataTransfer.setData("text/plain", JSON.stringify({ kind: "provider", id: provider.id }));
-			event.dataTransfer.effectAllowed = "move";
-			card.classList.add("dragging");
-		});
-		card.addEventListener("dragend", () => card.classList.remove("dragging"));
-		card.addEventListener("dragover", (event) => {
-			event.preventDefault();
-			card.classList.add("drop-target");
-		});
-		card.addEventListener("dragleave", () => card.classList.remove("drop-target"));
-		card.addEventListener("drop", (event) => {
-			event.preventDefault();
-			card.classList.remove("drop-target");
-			this.handleDrop(event.dataTransfer.getData("text/plain"), (payload) => {
-				const from = this.values.providers.findIndex((item) => item.id === payload.id);
-				const to = index;
-				if (from < 0) return;
-				const next = { ...this.values, providers: reorderList(this.values.providers, from, to) };
-				this.persist(next, { successText: "顺序已更新" });
-			});
-		});
-
-		card.append(
-			el("div", { class: "provider-head" },
-				el("span", { class: "drag-handle", text: "⠿", title: "拖拽排序" }),
-				el("span", { class: "provider-avatar", text: (provider.label || provider.id).charAt(0).toUpperCase() }),
-				el("div", { style: "display: flex; flex-direction: column; gap: 1px; min-width: 0;" },
-					el("span", { class: "provider-name", text: provider.label || provider.id }),
-					el("span", { class: "provider-url", text: provider.base_url })),
-				inUse ? el("span", { class: "badge active", text: "使用中" }) : null,
-				!provider.api_key ? el("span", { class: "badge key-missing", text: "未配 Key" }) : null,
-				el("div", { class: "provider-meta" },
-					probeLine,
-					el("button", { class: "link", type: "button", text: "编辑", onclick: () => this.openEditor("edit", provider.id) }),
-					el("button", { class: "link", type: "button", text: "复制", onclick: () => this.duplicate(provider.id) }),
-					el("button", { class: "link", type: "button", text: "检查", title: "连通检查（不发真实模型请求）", onclick: () => this.probe(provider.id) }),
-					el("button", { class: "link danger", type: "button", text: "删除", onclick: () => this.remove(provider) })),
-			),
-			this.renderModelRows(provider, models),
-		);
-		return card;
+		return html`
+			<div
+				class="provider-card"
+				draggable="true"
+				data-provider-id=${provider.id}
+				@dragstart=${(event) => {
+					event.dataTransfer.setData("text/plain", JSON.stringify({ kind: "provider", id: provider.id }));
+					event.dataTransfer.effectAllowed = "move";
+					event.currentTarget.classList.add("dragging");
+				}}
+				@dragend=${(event) => event.currentTarget.classList.remove("dragging")}
+				@dragover=${(event) => {
+					event.preventDefault();
+					event.currentTarget.classList.add("drop-target");
+				}}
+				@dragleave=${(event) => event.currentTarget.classList.remove("drop-target")}
+				@drop=${(event) => this.#onProviderDrop(event, index)}
+			>
+				<div class="provider-head">
+					<span class="drag-handle" title="拖拽排序">⠿</span>
+					<span class="provider-avatar">${(provider.label || provider.id).charAt(0).toUpperCase()}</span>
+					<div style="display: flex; flex-direction: column; gap: 1px; min-width: 0;">
+						<span class="provider-name">${provider.label || provider.id}</span>
+						<span class="provider-url">${provider.base_url}</span>
+					</div>
+					${inUse ? html`<span class="badge active">使用中</span>` : null}
+					${!provider.api_key ? html`<span class="badge key-missing">未配 Key</span>` : null}
+					<div class="provider-meta">
+						${probe
+							? html`<span class=${`probe-status ${probe.kind}`}>${this.#probeText(probe)}</span>`
+							: null}
+						<button class="link" type="button" @click=${() => this.openEditor("edit", provider.id)}>编辑</button>
+						<button class="link" type="button" @click=${() => this.duplicate(provider.id)}>复制</button>
+						<button class="link" type="button" title="连通检查（不发真实模型请求）" @click=${() => this.probe(provider.id)}>检查</button>
+						<button class="link danger" type="button" @click=${() => this.remove(provider)}>删除</button>
+					</div>
+				</div>
+				${this.#renderModelRows(provider, models)}
+			</div>
+		`;
 	}
 
-	renderModelRows(provider, models) {
-		const host = el("div", { class: "model-rows" });
-		if (models.length === 0) {
-			host.append(el("span", { class: "panel-hint", text: "该供应商还没有模型，点「编辑」添加或拉取。" }));
-			return host;
-		}
-		models.forEach((model) => {
-			const isDefault = model.id === this.values.default_model;
-			const chips = [
-				model.context_window > 0 ? `上下文 ${this.formatNumber(model.context_window)}` : "",
-				model.vision ? "图像输入" : "",
-			].filter(Boolean).join(" · ");
-			const row = el("div", {
-				class: "model-row",
-				dataset: { modelId: model.id },
-				attrs: { draggable: "true" },
-			});
-			row.addEventListener("dragstart", (event) => {
-				event.dataTransfer.setData("text/plain", JSON.stringify({ kind: "model", id: model.id }));
-				event.dataTransfer.effectAllowed = "move";
-				row.classList.add("dragging");
-			});
-			row.addEventListener("dragend", () => row.classList.remove("dragging"));
-			row.addEventListener("dragover", (event) => {
-				event.preventDefault();
-				row.classList.add("drop-target");
-			});
-			row.addEventListener("dragleave", () => row.classList.remove("drop-target"));
-			row.addEventListener("drop", (event) => {
-				event.preventDefault();
-				row.classList.remove("drop-target");
-				this.handleDrop(event.dataTransfer.getData("text/plain"), (payload) => {
-					const next = reorderModel(this.values, payload.id, model.id);
-					if (next !== this.values) this.persist(next, { successText: "顺序已更新" });
-				});
-			});
-			row.append(...[
-				isDefault
-					? el("span", { class: "default-mark", text: "● 默认" })
-					: el("button", { class: "link", type: "button", text: "○ 设为默认", onclick: () => this.persist(setDefaultModel(this.values, model.id), { successText: `默认模型已切换为 ${model.id}` }) }),
-				el("span", { class: "model-name", text: model.id }),
-				model.label ? el("span", { class: "model-label", text: model.label }) : null,
-				chips ? el("span", { class: "model-chips", text: chips }) : null,
-			].filter(Boolean));
-			host.append(row);
+	#onProviderDrop(event, index) {
+		event.preventDefault();
+		event.currentTarget.classList.remove("drop-target");
+		this.#handleDrop(event.dataTransfer.getData("text/plain"), (payload) => {
+			const from = this.values.providers.findIndex((item) => item.id === payload.id);
+			const to = index;
+			if (from < 0) return;
+			const next = { ...this.values, providers: reorderList(this.values.providers, from, to) };
+			void this.persist(next, { successText: "顺序已更新" });
 		});
-		return host;
+	}
+
+	#renderModelRows(provider, models) {
+		if (models.length === 0) {
+			return html`
+				<div class="model-rows">
+					<span class="panel-hint">该供应商还没有模型，点「编辑」添加或拉取。</span>
+				</div>
+			`;
+		}
+		return html`
+			<div class="model-rows">
+				${repeat(
+					models,
+					(model) => this.#modelKey(model),
+					(model) => this.#renderModelRow(provider, model),
+				)}
+			</div>
+		`;
+	}
+
+	#renderModelRow(provider, model) {
+		const isDefault = model.id === this.values.default_model;
+		const chips = [
+			model.context_window > 0 ? `上下文 ${this.formatNumber(model.context_window)}` : "",
+			model.vision ? "图像输入" : "",
+		].filter(Boolean).join(" · ");
+		return html`
+			<div
+				class="model-row"
+				draggable="true"
+				data-model-id=${model.id}
+				@dragstart=${(event) => {
+					event.dataTransfer.setData("text/plain", JSON.stringify({ kind: "model", id: model.id }));
+					event.dataTransfer.effectAllowed = "move";
+					event.currentTarget.classList.add("dragging");
+				}}
+				@dragend=${(event) => event.currentTarget.classList.remove("dragging")}
+				@dragover=${(event) => {
+					event.preventDefault();
+					event.currentTarget.classList.add("drop-target");
+				}}
+				@dragleave=${(event) => event.currentTarget.classList.remove("drop-target")}
+				@drop=${(event) => this.#onModelDrop(event, model)}
+			>
+				${isDefault
+					? html`<span class="default-mark">● 默认</span>`
+					: html`<button class="link" type="button" @click=${() => this.#setDefaultModel(model.id)}>○ 设为默认</button>`}
+				<span class="model-name">${model.id}</span>
+				${model.label ? html`<span class="model-label">${model.label}</span>` : null}
+				${chips ? html`<span class="model-chips">${chips}</span>` : null}
+			</div>
+		`;
+	}
+
+	#setDefaultModel(modelId) {
+		void this.persist(setDefaultModel(this.values, modelId), { successText: `默认模型已切换为 ${modelId}` });
+	}
+
+	#onModelDrop(event, model) {
+		event.preventDefault();
+		event.currentTarget.classList.remove("drop-target");
+		this.#handleDrop(event.dataTransfer.getData("text/plain"), (payload) => {
+			const next = reorderModel(this.values, payload.id, model.id);
+			if (next !== this.values) void this.persist(next, { successText: "顺序已更新" });
+		});
 	}
 
 	// 上下文窗口展示：大数用 K/M 缩写，小数留原值。
@@ -270,7 +298,7 @@ class LlmProvidersPanel extends HTMLElement {
 		return String(number);
 	}
 
-	handleDrop(raw, onPayload) {
+	#handleDrop(raw, onPayload) {
 		if (!raw) return;
 		let payload;
 		try {
@@ -281,38 +309,42 @@ class LlmProvidersPanel extends HTMLElement {
 		onPayload(payload);
 	}
 
-	renderAdvanced() {
+	#renderAdvanced() {
 		const timeouts = [
 			{ key: "request_timeout_ms", label: "请求总超时 (ms)" },
 			{ key: "stream_idle_timeout_ms", label: "流空闲超时 (ms)" },
 			{ key: "max_response_bytes", label: "单次响应上限 (bytes)" },
 		];
-		const inputs = new Map();
-		const grid = el("div", { class: "advanced-grid" },
-			...timeouts.map((field) => {
-				const input = el("input", {
-					type: "number",
-					min: "0",
-					value: String(this.values[field.key]),
-					attrs: { "aria-label": field.label },
-				});
-				inputs.set(field.key, input);
-				return el("div", { class: "advanced-field" }, el("span", { text: field.label }), input);
-			}));
-		return el("details", { class: "advanced" },
-			el("summary", { text: "高级设置（超时与响应上限）" }),
-			grid,
-			el("div", { style: "display: flex; justify-content: flex-end; padding-bottom: 6px;" },
-				el("button", {
-					type: "button", text: "保存高级设置",
-					onclick: () => {
-						const next = { ...this.values };
-						for (const [key, input] of inputs) {
-							next[key] = Math.floor(Number(input.value)) || 0;
-						}
-						this.persist(next, { successText: "高级设置已保存" });
-					},
-				})));
+		return html`
+			<details class="advanced">
+				<summary>高级设置（超时与响应上限）</summary>
+				<div class="advanced-grid">
+					${timeouts.map((field) => html`
+						<div class="advanced-field">
+							<span>${field.label}</span>
+							<input
+								type="number"
+								min="0"
+								aria-label=${field.label}
+								data-advanced=${field.key}
+								.value=${String(this.values[field.key])}
+							>
+						</div>
+					`)}
+				</div>
+				<div style="display: flex; justify-content: flex-end; padding-bottom: 6px;">
+					<button type="button" @click=${() => this.#saveAdvanced()}>保存高级设置</button>
+				</div>
+			</details>
+		`;
+	}
+
+	#saveAdvanced() {
+		const next = { ...this.values };
+		for (const input of this.renderRoot.querySelectorAll("input[data-advanced]")) {
+			next[input.dataset.advanced] = Math.floor(Number(input.value)) || 0;
+		}
+		void this.persist(next, { successText: "高级设置已保存" });
 	}
 
 	openEditor(mode, providerID) {
@@ -352,22 +384,24 @@ class LlmProvidersPanel extends HTMLElement {
 	}
 
 	async probe(providerID) {
-		this.probeResults.set(providerID, { kind: "probing" });
-		this.render();
+		this.probeResults = new Map(this.probeResults).set(providerID, { kind: "probing" });
 		try {
-			const result = await bridge().call("llm", "probe", { provider_id: providerID });
-			this.probeResults.set(providerID, { ...result, kind: result.ok ? "ok" : result.kind });
+			const result = await this.#call("probe", { provider_id: providerID });
+			this.probeResults = new Map(this.probeResults).set(providerID, {
+				...result,
+				kind: result.ok ? "ok" : result.kind,
+			});
 		} catch (error) {
-			this.probeResults.set(providerID, {
-				ok: false, kind: "network",
-				message: error instanceof Error ? error.message : String(error),
+			this.probeResults = new Map(this.probeResults).set(providerID, {
+				ok: false,
+				kind: "network",
+				message: describeError(error),
 			});
 		}
-		this.render();
 	}
 
 	duplicate(providerID) {
-		this.persist(duplicateProvider(this.values, providerID), { successText: "已复制供应商" });
+		void this.persist(duplicateProvider(this.values, providerID), { successText: "已复制供应商" });
 	}
 
 	remove(provider) {
@@ -375,7 +409,6 @@ class LlmProvidersPanel extends HTMLElement {
 		const verdict = deleteProvider(this.values, provider.id);
 		if (!verdict.ok) {
 			this.status = { kind: "error", text: verdict.error };
-			this.render();
 			return;
 		}
 		const names = models.map((model) => model.id).join("、");
@@ -385,33 +418,95 @@ class LlmProvidersPanel extends HTMLElement {
 				: `删除供应商「${provider.label || provider.id}」？`,
 		);
 		if (!confirmed) return;
-		this.persist(verdict.values, { successText: "供应商已删除" });
+		void this.persist(verdict.values, { successText: "供应商已删除" });
 	}
 
 	openExportDialog() {
-		const dialog = el("dialog", { class: "llm-provider-dialog" });
-		const includeKeys = el("input", { type: "checkbox", attrs: { "aria-label": "包含 API Key" } });
-		const note = el("span", { class: "section-note", text: "包含 Key 的导出文件请妥善保管，不要提交进仓库。" });
-		dialog.append(
-			el("div", { class: "dialog-body" },
-				el("div", { class: "dialog-header" },
-					el("h2", { class: "dialog-title", text: "导出供应商配置" }),
-					el("button", { class: "link", type: "button", text: "关闭", onclick: () => dialog.close() })),
-				el("label", { class: "remote-model-row" }, includeKeys, el("span", { text: "包含 API Key（明文）" })),
-				note,
-				el("div", { class: "dialog-footer" },
-					el("span", { class: "spacer" }),
-					el("button", {
-						class: "primary", type: "button", text: "导出 JSON",
-						onclick: () => {
-							this.download(JSON.stringify(exportPayload(this.values, { includeKeys: includeKeys.checked }), null, 2));
-							dialog.close();
-						},
-					}))),
-		);
-		document.body.append(dialog);
-		dialog.showModal();
-		dialog.addEventListener("close", () => dialog.remove());
+		const dialog = this.renderRoot.querySelector("dialog.export-dialog");
+		const includeKeys = dialog?.querySelector('input[type="checkbox"]');
+		// 旧实现每次打开都新建 dialog，勾选框始终默认未选中。
+		if (includeKeys) includeKeys.checked = false;
+		if (dialog && !dialog.open) dialog.showModal();
+	}
+
+	#renderExportDialog() {
+		return html`
+			<dialog class="dialog llm-provider-dialog export-dialog">
+				<div class="dialog-body">
+					<div class="dialog-header">
+						<h2 class="dialog-title">导出供应商配置</h2>
+						<button class="link" type="button" @click=${() => this.#closeDialog("dialog.export-dialog")}>关闭</button>
+					</div>
+					<label class="remote-model-row">
+						<input type="checkbox" aria-label="包含 API Key">
+						<span>包含 API Key（明文）</span>
+					</label>
+					<span class="section-note">包含 Key 的导出文件请妥善保管，不要提交进仓库。</span>
+					<div class="dialog-footer">
+						<span class="spacer"></span>
+						<button class="primary" type="button" @click=${() => this.#exportJSON()}>导出 JSON</button>
+					</div>
+				</div>
+			</dialog>
+		`;
+	}
+
+	#exportJSON() {
+		const includeKeys = this.renderRoot.querySelector("dialog.export-dialog input[type=checkbox]")?.checked ?? false;
+		const content = JSON.stringify(exportPayload(this.values, { includeKeys }), null, 2);
+		this.download(content);
+		this.#closeDialog("dialog.export-dialog");
+	}
+
+	#renderImportDialog() {
+		const preview = this.importPreview;
+		const summary = preview?.ok ? preview.summary : null;
+		return html`
+			<dialog class="dialog llm-provider-dialog import-dialog">
+				<div class="dialog-body">
+					<div class="dialog-header">
+						<h2 class="dialog-title">确认导入</h2>
+						<button class="link" type="button" @click=${() => this.#closeDialog("dialog.import-dialog")}>关闭</button>
+					</div>
+					${summary ? html`
+						<div class="import-summary">
+							<span>${summary.providers} 个供应商、${summary.models} 个模型</span>
+							<span>${summary.containsKeys
+								? "文件包含明文 API Key，导入后将替换当前配置"
+								: "文件不含 API Key，导入后对应供应商需重新填 Key"}</span>
+							<span>导入会覆盖当前全部供应商与模型配置</span>
+						</div>
+					` : null}
+					<div class="dialog-footer">
+						<span class="spacer"></span>
+						<button type="button" @click=${() => this.#closeDialog("dialog.import-dialog")}>取消</button>
+						<button class="primary" type="button" @click=${() => this.#confirmImport()}>确认导入</button>
+					</div>
+				</div>
+			</dialog>
+		`;
+	}
+
+	#confirmImport() {
+		const preview = this.importPreview;
+		if (!preview?.ok) return;
+		this.#closeDialog("dialog.import-dialog");
+		void this.persist(preview.values, { successText: "导入完成" });
+	}
+
+	#closeDialog(selector) {
+		this.renderRoot.querySelector(selector)?.close();
+	}
+
+	#pickImportFile() {
+		this.renderRoot.querySelector("input[type=file]")?.click();
+	}
+
+	#onImportFileChange(event) {
+		const input = event.currentTarget;
+		const file = input.files?.[0];
+		input.value = "";
+		if (file) void this.importFromFile(file);
 	}
 
 	async importFromFile(file) {
@@ -420,51 +515,66 @@ class LlmProvidersPanel extends HTMLElement {
 			text = await file.text();
 		} catch (error) {
 			this.status = { kind: "error", text: `读取文件失败：${error.message}` };
-			this.render();
 			return;
 		}
 		const parsed = parseImported(text);
 		if (!parsed.ok) {
 			this.status = { kind: "error", text: parsed.error };
-			this.render();
 			return;
 		}
-		const dialog = el("dialog", { class: "llm-provider-dialog" });
-		const summary = parsed.summary;
-		dialog.append(
-			el("div", { class: "dialog-body" },
-				el("div", { class: "dialog-header" },
-					el("h2", { class: "dialog-title", text: "确认导入" }),
-					el("button", { class: "link", type: "button", text: "关闭", onclick: () => dialog.close() })),
-				el("div", { class: "import-summary" },
-					el("span", { text: `${summary.providers} 个供应商、${summary.models} 个模型` }),
-					el("span", { text: summary.containsKeys ? "文件包含明文 API Key，导入后将替换当前配置" : "文件不含 API Key，导入后对应供应商需重新填 Key" }),
-					el("span", { text: "导入会覆盖当前全部供应商与模型配置" })),
-				el("div", { class: "dialog-footer" },
-					el("span", { class: "spacer" }),
-					el("button", { type: "button", text: "取消", onclick: () => dialog.close() }),
-					el("button", {
-						class: "primary", type: "button", text: "确认导入",
-						onclick: async () => {
-							dialog.close();
-							await this.persist(parsed.values, { successText: "导入完成" });
-						},
-					}))),
-		);
-		document.body.append(dialog);
-		dialog.showModal();
-		dialog.addEventListener("close", () => dialog.remove());
+		this.importPreview = parsed;
+		// 先把新摘要渲染进 dialog，再打开，避免显示上一次的导入内容。
+		await this.updateComplete;
+		if (!this.isConnected) return;
+		const dialog = this.renderRoot.querySelector("dialog.import-dialog");
+		if (dialog && !dialog.open) dialog.showModal();
 	}
 
 	download(content) {
 		const blob = new Blob([content], { type: "application/json" });
 		const url = URL.createObjectURL(blob);
-		const anchor = el("a", { attrs: { href: url, download: "llm-providers-export.json" } });
+		const anchor = document.createElement("a");
+		anchor.href = url;
+		anchor.download = "llm-providers-export.json";
 		document.body.append(anchor);
 		anchor.click();
 		anchor.remove();
 		URL.revokeObjectURL(url);
 	}
+
+	#renderBody() {
+		if (this.loading) {
+			return html`<p class="status-line">正在读取供应商配置…</p>`;
+		}
+		if (this.errorMessage) {
+			return html`<p class="status-line error">读取失败：${this.errorMessage}</p>`;
+		}
+		return html`
+			${this.#renderHeader()}
+			${this.#renderList()}
+			${this.#renderAdvanced()}
+			${this.#renderFooter()}
+		`;
+	}
+
+	render() {
+		try {
+			return html`
+				<div class="panel">${this.#renderBody()}</div>
+				${this.#renderExportDialog()}
+				${this.#renderImportDialog()}
+			`;
+		} catch (error) {
+			// 渲染失败时把错误显示出来，避免面板停在加载态。
+			return html`
+				<div class="panel">
+					<p class="status-line error">面板渲染失败：${describeError(error)}</p>
+				</div>
+			`;
+		}
+	}
 }
 
-customElements.define("llm-providers", LlmProvidersPanel);
+if (!customElements.get("llm-providers")) {
+	customElements.define("llm-providers", LlmProvidersPanel);
+}

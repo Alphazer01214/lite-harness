@@ -44,7 +44,7 @@ func TestMessagesPreserveToolCallsAndResults(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := p.messages(context.Background(), &infoReq{SessionId: meta.SessionId})
+	out, err := p.messages(context.Background(), &messagesReq{SessionId: meta.SessionId})
 	if err != nil {
 		t.Fatal(err)
 	}

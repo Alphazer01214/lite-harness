@@ -327,20 +327,71 @@ func (p *plugin) facts(ctx context.Context, req *factsReq) (*factsResp, error) {
 	for _, t := range req.Types {
 		typeSet[t] = true
 	}
-	out := factsResp{Facts: []Fact{}, NextSeq: nextSeq, Total: len(facts)}
+	matched := make([]Fact, 0, len(facts))
 	for _, f := range facts {
-		if f.Seq <= req.AfterSeq {
+		if req.AfterSeq > 0 && f.Seq <= req.AfterSeq {
+			continue
+		}
+		if req.BeforeSeq > 0 && f.Seq >= req.BeforeSeq {
 			continue
 		}
 		if len(typeSet) > 0 && !typeSet[f.Type] {
 			continue
 		}
-		out.Facts = append(out.Facts, f)
-		if req.Limit > 0 && len(out.Facts) >= req.Limit {
-			break
+		matched = append(matched, f)
+	}
+	out := factsResp{Facts: []Fact{}, NextSeq: nextSeq, Total: len(facts)}
+	start := 0
+	if req.Limit > 0 && len(matched) > req.Limit {
+		out.HasMore = true
+		if req.AfterSeq > 0 {
+			matched = matched[:req.Limit]
+		} else {
+			// 无前向游标时取最新的一页：记录面板只关心最近的事实。
+			start = len(matched) - req.Limit
 		}
 	}
+	out.Facts = matched[start:]
+	trimFactFiles(out.Facts)
 	return &out, nil
+}
+
+// maxInlineFileBytes bounds binary payloads per response. Base64 inflates by
+// 4/3, so 8 MiB of raw bytes stays safely under the 16 MiB frame limit while
+// leaving room for text.
+const maxInlineFileBytes = 8 << 20
+
+// trimFileBudget walks newest → oldest, handing each file from a shared
+// budget. Over-budget binaries are dropped but keep their metadata so the UI
+// can render a placeholder instead of losing the row.
+func trimFileBudget(files []pluginsdk.File, budget *int) {
+	for i := range files {
+		file := &files[i]
+		if len(file.Data) == 0 {
+			continue
+		}
+		if *budget <= 0 || len(file.Data) > *budget {
+			file.Data = nil
+			file.Omitted = true
+			continue
+		}
+		*budget -= len(file.Data)
+	}
+}
+
+// trimInlineFileData applies the shared budget to a newest-first ordered list.
+func trimFactFiles(facts []Fact) {
+	budget := maxInlineFileBytes
+	for i := len(facts) - 1; i >= 0; i-- {
+		trimFileBudget(facts[i].Files, &budget)
+	}
+}
+
+func trimMessageFiles(messages []pluginsdk.ChatMessage) {
+	budget := maxInlineFileBytes
+	for i := len(messages) - 1; i >= 0; i-- {
+		trimFileBudget(messages[i].Files, &budget)
+	}
 }
 
 // listSessions 返回指定 workspace 的会话；未指定时使用当前选中项。
@@ -405,7 +456,7 @@ func (p *plugin) listSessions(ctx context.Context, req *listReq) (*listResp, err
 	return &listResp{Workspace: workspacePath, Sessions: out}, nil
 }
 
-func (p *plugin) messages(ctx context.Context, req *infoReq) (*messageResp, error) {
+func (p *plugin) messages(ctx context.Context, req *messagesReq) (*messageResp, error) {
 	st, err := p.get(req.SessionId)
 	if err != nil {
 		return nil, err
@@ -415,8 +466,13 @@ func (p *plugin) messages(ctx context.Context, req *infoReq) (*messageResp, erro
 		return nil, errHandler(err)
 	}
 	messages := make([]pluginsdk.ChatMessage, 0, len(facts))
+	total := 0
 	for _, f := range facts {
 		if f.Type != TypeMessage || f.Role == "" {
+			continue
+		}
+		total++
+		if req.BeforeSeq > 0 && f.Seq >= req.BeforeSeq {
 			continue
 		}
 		messages = append(messages, pluginsdk.ChatMessage{
@@ -430,8 +486,14 @@ func (p *plugin) messages(ctx context.Context, req *infoReq) (*messageResp, erro
 			Timestamp:  f.Timestamp,
 		})
 	}
-
-	return &messageResp{Messages: messages}, nil
+	hasMore := false
+	if req.Limit > 0 && len(messages) > req.Limit {
+		// 默认页是最新 limit 条；before_seq 页同样取游标之前的最新一批。
+		messages = messages[len(messages)-req.Limit:]
+		hasMore = true
+	}
+	trimMessageFiles(messages)
+	return &messageResp{Messages: messages, Total: total, HasMore: hasMore}, nil
 }
 func errHandler(err error) error {
 	return pluginsdk.ErrCode(pluginsdk.CodeHandlerError, err.Error())

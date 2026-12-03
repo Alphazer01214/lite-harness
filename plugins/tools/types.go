@@ -22,9 +22,12 @@ const (
 )
 
 type config struct {
-	Capabilities  []string `json:"capabilities"`
-	RefreshTTLMS  int      `json:"refresh_ttl_ms"`
-	InfoTimeoutMS int      `json:"info_timeout_ms"`
+	// Capabilities is the legacy allowlist. New configs leave it empty and let
+	// discovery decide; a non-empty value still gates discovered providers.
+	Capabilities         []string `json:"capabilities,omitempty"`
+	DisabledCapabilities []string `json:"disabled_capabilities"`
+	RefreshTTLMS         int      `json:"refresh_ttl_ms"`
+	InfoTimeoutMS        int      `json:"info_timeout_ms"`
 }
 
 func defaultConfig() config {

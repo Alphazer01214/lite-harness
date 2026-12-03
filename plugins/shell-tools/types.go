@@ -55,6 +55,7 @@ type executeArgs struct {
 	Stdin          string            `json:"stdin,omitempty"`
 	TimeoutMS      int               `json:"timeout_ms,omitempty"`
 	MaxOutputBytes int               `json:"max_output_bytes,omitempty"`
+	Detach         bool              `json:"detach,omitempty"`
 }
 
 type processSpec struct {
@@ -65,6 +66,7 @@ type processSpec struct {
 	Stdin          string
 	TimeoutMS      int
 	MaxOutputBytes int
+	Detach         bool
 }
 
 func decodeProviderRequest(req *pluginsdk.Request) (*providerRequest, error) {

@@ -129,7 +129,7 @@ func (p *plugin) deriveContextView(ctx context.Context, sessionID string) (conte
 	}
 
 	model := strings.TrimSpace(info.Model)
-	baseline, err := p.baselineFacts(info.Workspace, model)
+	baseline, err := p.baselineFacts(info.Workspace, model, runtimeHints{})
 	if err != nil {
 		return contextView{}, err
 	}

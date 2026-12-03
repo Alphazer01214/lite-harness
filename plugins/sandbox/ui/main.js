@@ -1,78 +1,7 @@
 // Sandbox confirmation panel. The Runtime pushes the complete pending list;
 // this component only renders it and submits the user's decision.
-const styles = `
-*, *::before, *::after { box-sizing: border-box; }
-:host {
-  position: fixed;
-  z-index: 30;
-  right: 16px;
-  bottom: 16px;
-  display: block;
-  width: min(420px, calc(100vw - 32px));
-  max-height: min(60vh, 520px);
-  overflow: auto;
-  color: #202124;
-  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-:host([hidden]) { display: none; }
-.panel {
-  border: 1px solid #e2b77f;
-  border-radius: 8px;
-  background: #fffdf8;
-  box-shadow: 0 12px 30px rgb(24 33 43 / 20%);
-}
-.head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid #f0dcc0;
-}
-.head strong { flex: 1; }
-.count { color: #8a5a12; font-variant-numeric: tabular-nums; }
-.hint, .error { padding: 0 12px; color: #6b7280; font-size: 12px; }
-.error { color: #b91c1c; }
-.list { display: grid; gap: 8px; padding: 10px 12px 12px; }
-.item {
-  padding: 10px;
-  border: 1px solid #ead7bd;
-  border-radius: 7px;
-  background: #ffffff;
-}
-.item-head { display: flex; align-items: baseline; gap: 6px; }
-.tool { font-weight: 600; overflow-wrap: anywhere; }
-.session { margin-top: 2px; color: #6b7280; font-size: 12px; overflow-wrap: anywhere; }
-.reason { margin-top: 6px; color: #374151; font-size: 12px; overflow-wrap: anywhere; }
-.preview {
-  margin-top: 6px;
-  padding: 6px 8px;
-  border-radius: 5px;
-  background: #f6f2ea;
-  color: #4b5563;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 11px;
-  overflow-wrap: anywhere;
-}
-.meta { margin-top: 4px; color: #9ca3af; font-size: 11px; }
-.actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
-button {
-  padding: 5px 10px;
-  border: 1px solid #d5dbe1;
-  border-radius: 5px;
-  background: #fff;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-button:hover:not(:disabled) { border-color: #147d64; }
-button:disabled { cursor: not-allowed; opacity: .55; }
-.allow { border-color: #147d64; color: #0c604c; }
-.deny { border-color: #b91c1c; color: #b91c1c; }
-`;
-
-function call(method, payload) {
-	return window.LiteAgent.call("sandbox", method, payload);
-}
+import { PluginElement } from "/platform/ui/base.js";
+import { css, html, repeat } from "/platform/ui/lit.js";
 
 function describeError(error) {
 	return error instanceof Error ? error.message : String(error);
@@ -87,176 +16,227 @@ function formatRemaining(expiresAt, now) {
 	return `${minutes}m${String(seconds % 60).padStart(2, "0")}s 后超时`;
 }
 
-class SandboxConfirm extends HTMLElement {
-	connectedCallback() {
-		this.attachShadow({ mode: "open" });
-		this.shadowRoot.innerHTML = `
-      <style>${styles}</style>
-      <section class="panel" aria-label="待确认的工具调用">
-        <div class="head">
-          <strong>工具调用确认</strong>
-          <span class="count"></span>
-          <button type="button" class="refresh" title="刷新待确认列表">刷新</button>
-        </div>
-        <div class="error" aria-live="polite"></div>
-        <div class="list"></div>
-      </section>
-    `;
-		this.count = this.shadowRoot.querySelector(".count");
-		this.list = this.shadowRoot.querySelector(".list");
-		this.error = this.shadowRoot.querySelector(".error");
-		this.refreshButton = this.shadowRoot.querySelector(".refresh");
+export class SandboxConfirm extends PluginElement {
+	static overlay = true;
+
+	static properties = {
+		state: { state: true },
+		error: { state: true },
+		names: { state: true },
+	};
+
+	static styles = css`
+		*, *::before, *::after { box-sizing: border-box; }
+		:host {
+			position: fixed;
+			z-index: 30;
+			right: 16px;
+			bottom: 16px;
+			display: block;
+			width: min(420px, calc(100vw - 32px));
+			max-height: min(60vh, 520px);
+			overflow: auto;
+			color: var(--la-text, #202124);
+			font: 13px/1.45 var(--la-font, system-ui, sans-serif);
+		}
+		:host([hidden]) { display: none; }
+		.panel {
+			border: 1px solid color-mix(in srgb, var(--la-warning, #c2721a) 45%, var(--la-border, #e2b77f));
+			border-radius: 14px;
+			background: var(--la-panel, #fffdf8);
+			box-shadow: var(--la-shadow, 0 12px 30px rgb(24 33 43 / 20%));
+			overflow: hidden;
+		}
+		.head {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			padding: 10px 12px;
+			border-bottom: 1px solid var(--la-border, #f0dcc0);
+			background: var(--la-warning-surface, #fff7ec);
+		}
+		.head strong { flex: 1; }
+		.count { color: var(--la-warning, #8a5a12); font-variant-numeric: tabular-nums; }
+		.hint, .error { padding: 0 12px; color: var(--la-muted, #6b7280); font-size: 12px; }
+		.error { color: var(--la-danger, #b91c1c); }
+		.list { display: grid; gap: 8px; padding: 10px 12px 12px; }
+		.item {
+			padding: 10px;
+			border: 1px solid var(--la-border, #ead7bd);
+			border-radius: 9px;
+			background: var(--la-layer, #ffffff);
+		}
+		.item-head { display: flex; align-items: baseline; gap: 6px; }
+		.tool { font-weight: 600; overflow-wrap: anywhere; }
+		.session { margin-top: 2px; color: var(--la-muted, #6b7280); font-size: 12px; overflow-wrap: anywhere; }
+		.reason { margin-top: 6px; color: var(--la-text, #374151); font-size: 12px; overflow-wrap: anywhere; }
+		.preview {
+			margin-top: 6px;
+			padding: 6px 8px;
+			border-radius: 6px;
+			background: var(--la-code-bg, #f6f2ea);
+			color: var(--la-muted, #4b5563);
+			font-family: var(--la-mono, ui-monospace, Consolas, monospace);
+			font-size: 11px;
+			overflow-wrap: anywhere;
+		}
+		.meta { margin-top: 4px; color: var(--la-faint, #9ca3af); font-size: 11px; }
+		.actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+		button {
+			padding: 5px 10px;
+			border: 1px solid var(--la-border, #d5dbe1);
+			border-radius: 7px;
+			background: var(--la-panel, #fff);
+			color: inherit;
+			font: inherit;
+			cursor: pointer;
+		}
+		button:hover:not(:disabled) { background: var(--la-hover, #f5f7fa); border-color: var(--la-success, #147d64); }
+		button:disabled { cursor: not-allowed; opacity: .55; }
+		.allow { border-color: var(--la-success, #147d64); color: var(--la-success, #0c604c); }
+		.deny { border-color: var(--la-danger, #b91c1c); color: var(--la-danger, #b91c1c); }
+	`;
+
+	#tick = 0;
+	#nameTimer = 0;
+	#busy = new Set();
+	#names = new Map();
+
+	constructor() {
+		super();
 		this.state = { revision: 0, pending: [] };
-		this.sessionNames = new Map();
-		this.busy = new Set();
-		this.refreshButton.addEventListener("click", () => this.refresh());
-		this.tick = window.setInterval(() => this.updateCountdowns(), 1000);
-		this.nameTimer = window.setInterval(() => this.refreshNames(), 15000);
-		this.refresh();
+		this.error = "";
+		this.names = new Map();
+	}
+
+	connectedCallback() {
+		super.connectedCallback();
+		this.#tick = globalThis.setInterval(() => this.requestUpdate(), 1000);
+		this.#nameTimer = globalThis.setInterval(() => this.#refreshNames(), 15000);
+		void this.refresh();
 	}
 
 	disconnectedCallback() {
-		if (this.tick) window.clearInterval(this.tick);
-		if (this.nameTimer) window.clearInterval(this.nameTimer);
-		this.tick = 0;
-		this.nameTimer = 0;
+		globalThis.clearInterval(this.#tick);
+		globalThis.clearInterval(this.#nameTimer);
+		this.#tick = 0;
+		this.#nameTimer = 0;
+		super.disconnectedCallback();
+	}
+
+	async call(method, payload = {}) {
+		if (!this.bridge) throw new Error("LiteAgent bridge is unavailable");
+		return this.bridge.call("sandbox", method, payload);
 	}
 
 	async refresh() {
 		try {
-			const out = await call("pending.list", {});
-			this.error.textContent = "";
+			const out = await this.call("pending.list", {});
+			this.error = "";
 			this.setData({ revision: this.state.revision, pending: out?.pending || [] });
-			await this.refreshNames();
+			await this.#refreshNames();
 		} catch (error) {
-			this.error.textContent = describeError(error);
-			this.render();
+			this.error = describeError(error);
+			this.requestUpdate();
 		}
 	}
 
-	async refreshNames() {
+	async #refreshNames() {
 		const ids = new Set((this.state.pending || []).map((item) => item.session_id).filter(Boolean));
 		if (ids.size === 0) return;
 		let changed = false;
 		for (const id of ids) {
-			if (this.sessionNames.has(id)) continue;
+			if (this.#names.has(id)) continue;
 			try {
-				const info = await window.LiteAgent.call("session", "info", { session_id: id });
-				this.sessionNames.set(id, String(info?.title || "").trim() || id);
+				const info = await this.bridge.call("session", "info", { session_id: id });
+				this.#names.set(id, String(info?.title || "").trim() || id);
 			} catch {
-				this.sessionNames.set(id, id);
+				this.#names.set(id, id);
 			}
 			changed = true;
 		}
-		if (changed) this.render();
+		if (changed) {
+			this.names = new Map(this.#names);
+			this.requestUpdate();
+		}
 	}
 
 	setData(state) {
 		const next = state || { revision: 0, pending: [] };
-		if (Number.isFinite(next.revision) && Number.isFinite(this.state.revision) &&
-			next.revision < this.state.revision) return;
+		if (Number.isFinite(next.revision) && Number.isFinite(this.state?.revision)
+			&& next.revision < this.state.revision) return;
 		this.state = next;
-		this.render();
-		this.refreshNames();
+		void this.#refreshNames();
 	}
 
-	render() {
-		if (!this.list) return;
-		const pending = Array.isArray(this.state.pending) ? this.state.pending : [];
+	updated() {
+		this.hidden = this.#live().length === 0;
+	}
+
+	#live() {
 		const now = Date.now();
-		const live = pending.filter((item) => Number(item.expires_at) > now);
-		this.hidden = live.length === 0;
-		this.count.textContent = live.length > 0 ? `${live.length} 项` : "";
-		this.list.replaceChildren();
-		for (const item of live) this.list.append(this.itemNode(item, now));
+		return (Array.isArray(this.state?.pending) ? this.state.pending : [])
+			.filter((item) => Number(item.expires_at) > now);
 	}
 
-	itemNode(item, now) {
-		const node = document.createElement("article");
-		node.className = "item";
-		const head = document.createElement("div");
-		head.className = "item-head";
-		const tool = document.createElement("span");
-		tool.className = "tool";
-		tool.textContent = item.tool || [item.capability, item.method].filter(Boolean).join(".") || "未知工具";
-		head.append(tool);
-		node.append(head);
-
-		if (item.session_id) {
-			const session = document.createElement("div");
-			session.className = "session";
-			session.textContent = `会话：${this.sessionNames.get(item.session_id) || item.session_id}`;
-			node.append(session);
-		}
-		const reason = document.createElement("div");
-		reason.className = "reason";
-		reason.textContent = item.reason || "命中确认策略";
-		node.append(reason);
-		if (item.arguments_preview) {
-			const preview = document.createElement("div");
-			preview.className = "preview";
-			preview.textContent = item.arguments_preview;
-			node.append(preview);
-		}
-		const meta = document.createElement("div");
-		meta.className = "meta";
-		node.dataset.expires = String(item.expires_at);
-		node.dataset.rule = item.rule_id || "";
-		meta.textContent = this.metaText(node.dataset.rule, item.expires_at, now);
-		node.append(meta);
-
-		const actions = document.createElement("div");
-		actions.className = "actions";
-		const allow = document.createElement("button");
-		allow.type = "button";
-		allow.className = "allow";
-		allow.textContent = "允许一次";
-		allow.disabled = this.busy.has(item.token);
-		allow.addEventListener("click", () => this.decide(item, "allow"));
-		const deny = document.createElement("button");
-		deny.type = "button";
-		deny.className = "deny";
-		deny.textContent = "拒绝";
-		deny.disabled = this.busy.has(item.token);
-		deny.addEventListener("click", () => this.decide(item, "deny"));
-		actions.append(allow, deny);
-		node.append(actions);
-		return node;
-	}
-
-	metaText(ruleID, expiresAt, now) {
+	metaText(item) {
 		const parts = [];
-		if (ruleID) parts.push(`规则 ${ruleID}`);
-		parts.push(formatRemaining(expiresAt, now));
+		if (item.rule_id) parts.push(`规则 ${item.rule_id}`);
+		parts.push(formatRemaining(item.expires_at, Date.now()));
 		return parts.join(" · ");
 	}
 
-	updateCountdowns() {
-		if (!this.list) return;
-		const now = Date.now();
-		for (const node of this.list.querySelectorAll(".item")) {
-			const meta = node.querySelector(".meta");
-			if (!meta) continue;
-			meta.textContent = this.metaText(node.dataset.rule || "", Number(node.dataset.expires), now);
+	async #decide(item, decision) {
+		if (this.#busy.has(item.token)) return;
+		this.#busy.add(item.token);
+		this.error = "";
+		this.requestUpdate();
+		try {
+			await this.call("decide", { token: item.token, decision });
+			this.#busy.delete(item.token);
+			this.state = {
+				...this.state,
+				pending: (this.state.pending || []).filter((entry) => entry.token !== item.token),
+			};
+		} catch (error) {
+			this.#busy.delete(item.token);
+			this.error = describeError(error);
+			this.requestUpdate();
+			await this.refresh();
+			return;
 		}
+		this.requestUpdate();
 	}
 
-	async decide(item, decision) {
-		if (this.busy.has(item.token)) return;
-		this.busy.add(item.token);
-		this.error.textContent = "";
-		this.render();
-		try {
-			await call("decide", { token: item.token, decision });
-			this.busy.delete(item.token);
-			this.state.pending = (this.state.pending || []).filter((entry) => entry.token !== item.token);
-			this.render();
-		} catch (error) {
-			this.busy.delete(item.token);
-			this.error.textContent = describeError(error);
-			this.render();
-			await this.refresh();
-		}
+	render() {
+		const live = this.#live();
+		return html`
+			<section class="panel" aria-label="待确认的工具调用">
+				<div class="head">
+					<strong>工具调用确认</strong>
+					<span class="count">${live.length > 0 ? `${live.length} 项` : ""}</span>
+					<button type="button" title="刷新待确认列表" @click=${() => this.refresh()}>刷新</button>
+				</div>
+				<div class="error" aria-live="polite">${this.error}</div>
+				<div class="list">
+					${repeat(live, (item) => item.token, (item) => html`
+						<article class="item">
+							<div class="item-head">
+								<span class="tool">${item.tool || [item.capability, item.method].filter(Boolean).join(".") || "未知工具"}</span>
+							</div>
+							${item.session_id ? html`<div class="session">会话：${this.#names.get(item.session_id) || item.session_id}</div>` : null}
+							<div class="reason">${item.reason || "命中确认策略"}</div>
+							${item.arguments_preview ? html`<div class="preview">${item.arguments_preview}</div>` : null}
+							<div class="meta">${this.metaText(item)}</div>
+							<div class="actions">
+								<button class="allow" type="button" ?disabled=${this.#busy.has(item.token)} @click=${() => this.#decide(item, "allow")}>允许一次</button>
+								<button class="deny" type="button" ?disabled=${this.#busy.has(item.token)} @click=${() => this.#decide(item, "deny")}>拒绝</button>
+							</div>
+						</article>
+					`)}
+				</div>
+			</section>
+		`;
 	}
 }
 

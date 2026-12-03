@@ -18,60 +18,64 @@ type infoResult struct {
 }
 
 func (p *plugin) ensureCatalog(ctx context.Context, force bool) (*catalog, error) {
-	p.mu.Lock()
-	if !force && p.catalog != nil && time.Since(p.catalog.BuiltAt) < p.cfg.refreshTTL() {
-		current := p.catalog
-		p.mu.Unlock()
-		return current, nil
-	}
-	if p.refreshing {
-		done := p.refreshDone
-		p.mu.Unlock()
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
+	for {
+		cfg := p.currentConfig()
 		p.mu.Lock()
+		if !force && p.catalog != nil && time.Since(p.catalog.BuiltAt) < cfg.refreshTTL() {
+			current := p.catalog
+			p.mu.Unlock()
+			return current, nil
+		}
+		if p.refreshing {
+			done := p.refreshDone
+			p.mu.Unlock()
+			select {
+			case <-done:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			force = false
+			continue
+		}
+		revision := p.configRevision
+		p.refreshing = true
+		done := make(chan struct{})
+		p.refreshDone = done
+		p.mu.Unlock()
+
+		built, err := p.refreshCatalog(ctx)
+
+		p.mu.Lock()
+		if built != nil && revision == p.configRevision {
+			p.catalog = built
+		}
+		p.refreshing = false
+		close(done)
 		current := p.catalog
 		p.mu.Unlock()
-		if current == nil {
-			return nil, errors.New("tool catalog is unavailable")
+
+		if err != nil {
+			return nil, err
 		}
-		return current, nil
+		if current != nil {
+			return current, nil
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		// A settings save invalidated this build; retry with current config.
+		force = false
 	}
-	p.refreshing = true
-	done := make(chan struct{})
-	p.refreshDone = done
-	p.mu.Unlock()
-
-	built, err := p.refreshCatalog(ctx)
-
-	p.mu.Lock()
-	if built != nil {
-		p.catalog = built
-	}
-	p.refreshing = false
-	close(done)
-	current := p.catalog
-	p.mu.Unlock()
-
-	if err != nil {
-		return nil, err
-	}
-	if current == nil {
-		return nil, errors.New("tool catalog is unavailable")
-	}
-	return current, nil
 }
 
 func (p *plugin) refreshCatalog(ctx context.Context) (*catalog, error) {
-	capabilities := p.cfg.Capabilities
-	results := make([]infoResult, len(capabilities))
+	cfg := p.currentConfig()
+	providers, discoveryDiagnostics := p.resolveProviders(ctx, cfg)
+	results := make([]infoResult, len(providers))
 	var wg sync.WaitGroup
 	semaphore := make(chan struct{}, maxInfoParallel)
 
-	for index, capability := range capabilities {
+	for index, provider := range providers {
 		wg.Add(1)
 		go func(index int, capability string) {
 			defer wg.Done()
@@ -87,7 +91,7 @@ func (p *plugin) refreshCatalog(ctx context.Context) (*catalog, error) {
 				return
 			}
 
-			callCtx, cancel := context.WithTimeout(ctx, p.cfg.infoTimeout())
+			callCtx, cancel := context.WithTimeout(ctx, cfg.infoTimeout())
 			defer cancel()
 			raw, err := p.sdk.Call(callCtx, capability, "info", json.RawMessage(`{}`))
 			if err != nil {
@@ -96,14 +100,16 @@ func (p *plugin) refreshCatalog(ctx context.Context) (*catalog, error) {
 			}
 			tools, diagnostic := validateProviderInfo(capability, raw)
 			results[index] = infoResult{tools: tools, diagnostic: diagnostic}
-		}(index, capability)
+		}(index, provider.Capability)
 	}
 	wg.Wait()
 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return buildCatalog(p.seq.Add(1), results, p.configDiagnostics), nil
+	diagnostics := append([]diagnostic(nil), p.configDiagnostics...)
+	diagnostics = append(diagnostics, discoveryDiagnostics...)
+	return buildCatalog(p.seq.Add(1), results, diagnostics), nil
 }
 
 func buildCatalog(generation int64, results []infoResult, configDiagnostics []diagnostic) *catalog {

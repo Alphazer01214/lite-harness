@@ -11,33 +11,54 @@ Tools 聚合 Tool Provider，并提供统一的工具目录和执行入口。
 | `tool.list` | 返回当前 Tool 定义和 catalog generation |
 | `tool.call` | 按工具名路由到对应 Provider 方法 |
 
-## Tool Provider
+## Provider 发现
 
-Tools 通过各 Capability 的 `info` 方法收集 Tool 定义。
-Provider 返回 `name`、`description`、`parameters` 和执行 `method`。
+Tools 不维护硬编码的 Provider 列表。
 
-当前 Provider：
+Provider 在 `plugin.json` 的 `tool_providers` 中声明自己的 Capability。
+每次刷新目录时，Tools 调用 `host.plugins` 读取活动插件的声明，
+再调用对应 Capability 的 `info` 方法收集 Tool 定义。
 
-| Capability | Provider | Tool |
-|---|---|---|
-| `file` | `file-tools` | `file_read`、`file_write`、`file_glob`、`file_grep`、`file_edit` |
-| `shell` | `shell-tools` | `shell_execute` |
-| `python` | `python` | `python_execute` |
-| `skill` | `prompter` | `skill_read` |
-| `mcp` | `prompter` | `mcp_call` |
-| `subagent` | `subagent` | `subagent` |
-
-Tools 依赖 Provider 先启动，避免目录在 Provider 就绪前被固定为空。
+Provider 启动或停止后，下一次目录刷新会自动反映，不需要改配置。
+`host`、`tool`、`tools` 属于平台保留能力，不参与发现。
 
 ## 配置
 
-`config.json` 的 `capabilities` 决定拉取哪些 Provider，当前为 `["file", "shell", "python", "skill", "mcp", "subagent"]`。
-构建只在文件缺失时从 `config.example.json` 落种子；已有的 `config.json` 不会被覆盖。
-旧版仅含 `file` 的默认配置会在加载时迁移到当前模板，避免历史运行配置隐藏新 Provider。
+`config.json` 字段：
+
+| 键 | 说明 |
+|---|---|
+| `disabled_capabilities` | 被关闭的 Provider 列表 |
+| `refresh_ttl_ms` | 目录缓存时长 |
+| `info_timeout_ms` | 单个 Provider 的 info 超时 |
+| `capabilities` | 旧版 allowlist，仅兼容保留；保存设置后清空 |
+
+默认配置：
+
+```json
+{
+  "disabled_capabilities": [],
+  "refresh_ttl_ms": 2000,
+  "info_timeout_ms": 1500
+}
+```
+
+发现逻辑优先使用 `disabled_capabilities`。
+旧版 `capabilities` 非空时按 allowlist 解释，设置保存后写入新格式。
+
+## 设置
+
+插件中心为 Tools 提供自定义设置面板。
+面板通过 `tool.settings.get` 读取当前活动 Provider，动态渲染勾选项。
+取消勾选会写入 `disabled_capabilities`；新出现的 Provider 默认启用。
+
+`refresh_ttl_ms` 和 `info_timeout_ms` 也在面板中调整。
+保存会写回 `config.json`，立即失效工具目录缓存。
 
 ## 调用结果
 
-`tool.call` 返回 `content`、`is_error`、`truncated` 和 `meta`。
+`tool.call` 返回 `content`、`is_error`、`truncated`、`meta` 和可选的 `files`。
+`files` 只允许图片附件，单项不超过 8 MiB。
 Tools 校验结果结构后返回 Agent。
 
 ## 非职责

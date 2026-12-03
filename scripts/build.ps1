@@ -8,7 +8,7 @@
 #
 # Incremental mode hashes each target's module-local Go deps (plus go.mod/go.sum,
 # the plugin manifest, and — for the server — the go:embed'ed WebUI assets under
-# internal\webui\static). Unchanged targets reuse the
+# internal\webui\web). Unchanged targets reuse the
 # existing dist binary; assets (plugin.json/ui/README/examples) always refresh.
 #
 # The plugin directory is the single source of truth: every plugins/<name>/ owns
@@ -39,7 +39,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $dist = Join-Path $root "dist"
 $cacheDir = Join-Path $dist ".build-cache"
-$webStatic = Join-Path $root "internal\webui\static"
+$webApp = Join-Path $root "internal\webui\web"
 $go = "go"
 
 # Release stamp: git describe when available, else "dev". Injected into the
@@ -190,9 +190,9 @@ function Get-ExtraInputPaths([string]$target, [string]$pkg) {
     $paths.Add((Join-Path $root "go.mod"))
     $paths.Add((Join-Path $root "go.sum"))
     if ($target -eq "liteagent-server") {
-        # The server go:embeds internal/webui/static; without these files in the
+        # The server go:embeds internal/webui/web; without these files in the
         # hash a shell/asset-only edit would leave a stale dist binary behind.
-        if (Test-Path $webStatic) { $paths.Add($webStatic) }
+        if (Test-Path $webApp) { $paths.Add($webApp) }
     }
     if ($pkg -like "./plugins/*") {
         $name = Split-Path $pkg -Leaf
@@ -201,6 +201,10 @@ function Get-ExtraInputPaths([string]$target, [string]$pkg) {
         # model-context go:embeds config.example.json as the shipped prompt default.
         $example = Join-Path $root "plugins\$name\config.example.json"
         if (Test-Path $example) { $paths.Add($example) }
+        # UI-only edits must invalidate the build stamp too, or the stale dist
+        # assets would never be refreshed by an incremental build.
+        $ui = Join-Path $root "plugins\$name\ui"
+        if (Test-Path $ui) { $paths.Add($ui) }
     }
     return $paths
 }

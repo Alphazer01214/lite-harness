@@ -1,8 +1,11 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/tomori/my-go-lite-agent/pluginsdk"
 )
 
 func testVars() map[string]string {
@@ -33,7 +36,7 @@ func TestDefaultConfigRendersTwoTracks(t *testing.T) {
 		t.Fatalf("static text leaked a runtime fact: %q", staticText)
 	}
 
-	runtimeText, err := cfg.renderRuntime(testVars())
+	runtimeText, err := cfg.renderRuntime(testVars(), runtimeHints{})
 	if err != nil {
 		t.Fatalf("render runtime: %v", err)
 	}
@@ -63,7 +66,7 @@ func TestRenderOrdersSectionsAndInterpolatesDynamicTrack(t *testing.T) {
 	if staticText != "first\n\nlater" {
 		t.Fatalf("static text = %q", staticText)
 	}
-	runtimeText, err := cfg.renderRuntime(testVars())
+	runtimeText, err := cfg.renderRuntime(testVars(), runtimeHints{})
 	if err != nil {
 		t.Fatalf("render runtime: %v", err)
 	}
@@ -86,7 +89,7 @@ func TestRenderSkillsAndMCP(t *testing.T) {
 	if err := cfg.normalize(); err != nil {
 		t.Fatalf("normalize: %v", err)
 	}
-	runtimeText, err := cfg.renderRuntime(testVars())
+	runtimeText, err := cfg.renderRuntime(testVars(), runtimeHints{})
 	if err != nil {
 		t.Fatalf("render runtime: %v", err)
 	}
@@ -94,6 +97,111 @@ func TestRenderSkillsAndMCP(t *testing.T) {
 		if !strings.Contains(runtimeText, want) {
 			t.Fatalf("runtime text missing %q: %q", want, runtimeText)
 		}
+	}
+}
+
+func TestRuntimeIncludesHarnessPolicies(t *testing.T) {
+	cfg, err := parseConfig(defaultConfigJSON)
+	if err != nil {
+		t.Fatalf("parse default config: %v", err)
+	}
+	runtimeText, err := cfg.renderRuntime(testVars(), runtimeHints{})
+	if err != nil {
+		t.Fatalf("render runtime: %v", err)
+	}
+	for _, want := range []string{
+		"## Stages and acceptance",
+		"## Tool discipline",
+		"## Visual verification",
+		"## Environment discovery",
+		"## GUI automation",
+		"## Task plan",
+	} {
+		if !strings.Contains(runtimeText, want) {
+			t.Fatalf("runtime text missing %q: %q", want, runtimeText)
+		}
+	}
+	if strings.Contains(runtimeText, "## Checkpoint") || strings.Contains(runtimeText, "## Failure guard") {
+		t.Fatalf("turn-specific sections leaked without hints: %q", runtimeText)
+	}
+}
+
+func TestAppendHarnessHintsUsesTransientMessages(t *testing.T) {
+	messages := []pluginsdk.ChatMessage{{Role: pluginsdk.RoleUser, Text: "task"}}
+	out := appendHarnessHints(messages, "step 10/128", "3 consecutive tool calls failed.")
+	if len(out) != 3 {
+		t.Fatalf("messages = %d, want 3", len(out))
+	}
+	if out[1].Role != pluginsdk.RoleUser || !strings.Contains(out[1].Text, "<harness_checkpoint>") || !strings.Contains(out[1].Text, "step 10/128") {
+		t.Fatalf("checkpoint message = %+v", out[1])
+	}
+	if out[2].Role != pluginsdk.RoleUser || !strings.Contains(out[2].Text, "<harness_failure_guard>") || !strings.Contains(out[2].Text, "3 consecutive tool calls failed") {
+		t.Fatalf("guard message = %+v", out[2])
+	}
+	if len(messages) != 1 {
+		t.Fatalf("input messages were mutated: %+v", messages)
+	}
+	if out := appendHarnessHints(nil, "", ""); len(out) != 0 {
+		t.Fatalf("empty hints added messages: %+v", out)
+	}
+}
+
+func TestRuntimeRendersVisionAvailability(t *testing.T) {
+	cfg, err := parseConfig(defaultConfigJSON)
+	if err != nil {
+		t.Fatalf("parse default config: %v", err)
+	}
+	vision := true
+	text, err := cfg.renderRuntime(testVars(), runtimeHints{ModelVision: &vision})
+	if err != nil {
+		t.Fatalf("render runtime: %v", err)
+	}
+	if !strings.Contains(text, "## Vision") || !strings.Contains(text, "visible to you") {
+		t.Fatalf("vision section missing: %q", text)
+	}
+
+	noVision := false
+	text, err = cfg.renderRuntime(testVars(), runtimeHints{ModelVision: &noVision})
+	if err != nil {
+		t.Fatalf("render runtime: %v", err)
+	}
+	if !strings.Contains(text, "cannot see images") || !strings.Contains(text, "browser") {
+		t.Fatalf("non-vision section missing: %q", text)
+	}
+
+	text, err = cfg.renderRuntime(testVars(), runtimeHints{})
+	if err != nil {
+		t.Fatalf("render runtime: %v", err)
+	}
+	if strings.Contains(text, "## Vision") {
+		t.Fatalf("vision section should be omitted when capability is unknown: %q", text)
+	}
+}
+
+func TestRenderMCPToolBudget(t *testing.T) {
+	tools := make([]string, 0, 20)
+	for i := 1; i <= 20; i++ {
+		tools = append(tools, "tool-"+strconv.Itoa(i))
+	}
+	cfg := config{
+		PromptSections: []promptSection{{Name: "identity", Order: -1000, Track: trackStatic, Text: "identity"}},
+		MCPServers:     map[string]mcpEntry{"files": {Tools: tools}},
+	}
+	if err := cfg.normalize(); err != nil {
+		t.Fatalf("normalize: %v", err)
+	}
+	runtimeText, err := cfg.renderRuntime(testVars(), runtimeHints{})
+	if err != nil {
+		t.Fatalf("render runtime: %v", err)
+	}
+	if !strings.Contains(runtimeText, "tool-1, ") || !strings.Contains(runtimeText, "tool-12") {
+		t.Fatalf("first tools missing: %q", runtimeText)
+	}
+	if !strings.Contains(runtimeText, "+8 more") {
+		t.Fatalf("omitted count missing: %q", runtimeText)
+	}
+	if strings.Contains(runtimeText, "tool-13") {
+		t.Fatalf("tool list was not capped: %q", runtimeText)
 	}
 }
 

@@ -10,6 +10,7 @@ const (
 	factTypeMessage           = "message"
 	factTypeSystemPrompt      = "system_prompt"
 	factTypeRuntimeContext    = "runtime_context"
+	factTypePlan              = "plan"
 	factTypeContextCompaction = "context_compaction"
 	// factTypeCompactionFailed 记录一次压缩失败（含错误码），让失败可见且
 	// 同一 turn 内不再反复重试。
@@ -23,6 +24,9 @@ const (
 	configPath          = "config.json"
 	defaultMCPTimeoutMS = 30000
 	maxMCPTimeoutMS     = 600000
+
+	defaultMaxContextImages = 4
+	maxAllowedContextImages = 16
 
 	mcpTransportStdio = "stdio"
 	mcpTransportHTTP  = "http"
@@ -58,16 +62,18 @@ type mcpEntry struct {
 }
 
 type config struct {
-	PromptSections     []promptSection     `json:"prompt_sections"`
-	SkillsGlobalDir    string              `json:"skills_global_dir,omitempty"`
-	SkillsWorkspaceDir string              `json:"skills_workspace_dir,omitempty"`
-	MCPEnabled         *bool               `json:"mcp_enabled,omitempty"`
-	MCPTimeoutMS       int                 `json:"mcp_timeout_ms,omitempty"`
-	CompactEnabled     *bool               `json:"compact_enabled,omitempty"`
-	MaxContextTokens   int                 `json:"max_context_tokens,omitempty"`
-	CompactThreshold   float64             `json:"compact_threshold,omitempty"`
-	RetainRecentTokens int                 `json:"retain_recent_tokens,omitempty"`
-	CompactMaxChars    int                 `json:"compact_max_chars,omitempty"`
+	PromptSections     []promptSection `json:"prompt_sections"`
+	SkillsGlobalDir    string          `json:"skills_global_dir,omitempty"`
+	SkillsWorkspaceDir string          `json:"skills_workspace_dir,omitempty"`
+	MCPEnabled         *bool           `json:"mcp_enabled,omitempty"`
+	MCPTimeoutMS       int             `json:"mcp_timeout_ms,omitempty"`
+	CompactEnabled     *bool           `json:"compact_enabled,omitempty"`
+	MaxContextTokens   int             `json:"max_context_tokens,omitempty"`
+	CompactThreshold   float64         `json:"compact_threshold,omitempty"`
+	RetainRecentTokens int             `json:"retain_recent_tokens,omitempty"`
+	CompactMaxChars    int             `json:"compact_max_chars,omitempty"`
+	// MaxContextImages 限制模型可见上下文中保留的最近工具图片数量。
+	MaxContextImages int `json:"max_context_images,omitempty"`
 	// compact 辅助 LLM 调用的独立超时预算（毫秒）。压缩输入可达窗口的 ~80%，
 	// 大 prompt 的首字延迟容易超过主请求的空闲超时，因此独立配置且默认放宽。
 	CompactRequestTimeoutMS int                 `json:"compact_request_timeout_ms,omitempty"`
@@ -89,8 +95,18 @@ type streamPayload struct {
 }
 
 type streamPayloadSession struct {
-	SessionID string `json:"session_id,omitempty"`
-	TurnID    string `json:"turn_id,omitempty"`
+	SessionID string        `json:"session_id,omitempty"`
+	TurnID    string        `json:"turn_id,omitempty"`
+	Budget    *streamBudget `json:"budget,omitempty"`
+}
+
+// streamBudget 是 agent 可选传入的预算提示；prompter 只读取 checkpoint 文案，
+// 不反向依赖 agent 的配置或实现。
+type streamBudget struct {
+	Step       int    `json:"step,omitempty"`
+	MaxSteps   int    `json:"max_steps,omitempty"`
+	ElapsedMS  int64  `json:"elapsed_ms,omitempty"`
+	Checkpoint string `json:"checkpoint,omitempty"`
 }
 
 type sessionInfo struct {

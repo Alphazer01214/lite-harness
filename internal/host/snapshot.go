@@ -17,6 +17,7 @@ type PluginSnapshot struct {
 	Missing            bool                     `json:"missing,omitempty"`
 	Provides           []string                 `json:"provides,omitempty"`
 	DependsOn          []string                 `json:"depends_on,omitempty"`
+	ToolProviders      []string                 `json:"tool_providers,omitempty"`
 }
 
 func selectProviderInstance(items []PluginInstanceSnapshot) (string, string) {
@@ -93,6 +94,7 @@ func (h *Host) PluginSnapshot() []PluginSnapshot {
 			Enabled:            !disabled[manifest.Name],
 			Provides:           append([]string(nil), manifest.Provides...),
 			DependsOn:          append([]string(nil), manifest.DependsOn...),
+			ToolProviders:      append([]string(nil), manifest.ToolProviders...),
 		})
 	}
 

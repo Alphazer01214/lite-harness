@@ -36,6 +36,7 @@ func (p *plugin) execute(ctx context.Context, req *providerRequest, in *executeA
 		Env:            in.Env,
 		TimeoutMS:      in.TimeoutMS,
 		MaxOutputBytes: in.MaxOutputBytes,
+		Detach:         in.Detach,
 	}
 	if code != "" {
 		if !utf8.ValidString(code) || strings.ContainsRune(code, 0) {

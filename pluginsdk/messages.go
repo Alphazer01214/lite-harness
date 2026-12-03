@@ -55,6 +55,9 @@ type File struct {
 	Data []byte `json:"data,omitempty"`
 	Mime string `json:"mime,omitempty"`
 	Name string `json:"name"`
+	// Omitted marks binary content stripped to keep one response under the
+	// frame limit. Metadata stays so the UI can render a placeholder.
+	Omitted bool `json:"omitted,omitempty"`
 }
 
 type Tool struct {

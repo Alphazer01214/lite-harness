@@ -6,9 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/tomori/my-go-lite-agent/pluginsdk"
 )
 
 type readArgs struct {
@@ -59,6 +63,10 @@ func (p *plugin) read(ctx context.Context, req *providerRequest, args *readArgs)
 	}
 	if info.IsDir() {
 		return failure("path_is_directory", "read: path is a directory: "+args.Path), nil
+	}
+
+	if mime := detectImageMime(file); mime != "" {
+		return p.readImage(file, info, args.Path, mime)
 	}
 
 	if binary, err := looksBinary(file); err != nil {
@@ -122,6 +130,60 @@ func (p *plugin) read(ctx context.Context, req *providerRequest, args *readArgs)
 	}
 	result := success(builder.String(), meta)
 	result.Truncated = truncated
+	return result, nil
+}
+
+// detectImageMime sniffs the file header and resets the read offset. Only
+// formats accepted by the multimodal model chain are reported.
+func detectImageMime(file *os.File) string {
+	buffer := make([]byte, 512)
+	n, err := file.Read(buffer)
+	if _, seekErr := file.Seek(0, io.SeekStart); seekErr != nil {
+		return ""
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return ""
+	}
+	if n == 0 {
+		return ""
+	}
+	switch mime := http.DetectContentType(buffer[:n]); mime {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+		return mime
+	default:
+		return ""
+	}
+}
+
+func (p *plugin) readImage(file *os.File, info os.FileInfo, displayPath, mime string) (toolResult, error) {
+	if info.Size() > maxImageReadBytes {
+		return failure("image_too_large", fmt.Sprintf(
+			"read: image %s is %d bytes, exceeds %d bytes; downscale it before reading",
+			displayPath, info.Size(), maxImageReadBytes)), nil
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxImageReadBytes+1))
+	if err != nil {
+		return fileError("read", displayPath, err)
+	}
+	if len(data) > maxImageReadBytes {
+		return failure("image_too_large", fmt.Sprintf(
+			"read: image %s exceeds %d bytes; downscale it before reading",
+			displayPath, maxImageReadBytes)), nil
+	}
+	meta := map[string]any{
+		"path":  displayPath,
+		"size":  len(data),
+		"mime":  mime,
+		"image": true,
+	}
+	result := success(fmt.Sprintf(
+		"Image file read: %s (%s, %d bytes). The image is attached to this result.",
+		displayPath, mime, len(data)), meta)
+	result.Files = []pluginsdk.File{{
+		Name: filepath.Base(displayPath),
+		Mime: mime,
+		Data: data,
+	}}
 	return result, nil
 }
 

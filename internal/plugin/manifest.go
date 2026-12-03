@@ -21,6 +21,10 @@ type Manifest struct {
 	Provides  []string `json:"provides,omitempty"`
 	Requires  []string `json:"requires,omitempty"`
 	DependsOn []string `json:"depends_on,omitempty"`
+	// ToolProviders lists capabilities this plugin exposes through the
+	// capability.info tool-catalog contract. The tools plugin discovers these
+	// declarations instead of keeping a hardcoded provider list.
+	ToolProviders []string `json:"tool_providers,omitempty"`
 
 	Commands []Command         `json:"commands,omitempty"`
 	UI       *UIManifest       `json:"ui,omitempty"`
@@ -103,6 +107,7 @@ var manifestFields = map[string]struct{}{
 	"name": {}, "version": {}, "protocol": {}, "description": {},
 	"autostart": {}, "entry": {}, "priority": {}, "provides": {}, "requires": {},
 	"depends_on": {}, "consumes": {}, "commands": {}, "ui": {}, "settings": {},
+	"tool_providers": {},
 }
 
 var (

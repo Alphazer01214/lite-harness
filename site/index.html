@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LiteAgent — 本地优先的 Agent 工作台</title>
+  <meta name="description" content="在浏览器里对话、调用工具、派子代理、看 Git diff。LiteAgent 是一个本地优先的 Go Agent 工作台，能力来自进程外插件。">
+  <meta name="theme-color" content="#060a11">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="LiteAgent — 本地优先的 Agent 工作台">
+  <meta property="og:description" content="在浏览器里对话、调用工具、派子代理、看 Git diff。工作区留在本机，能力来自插件。">
+  <meta property="og:image" content="https://raw.githubusercontent.com/Alphazer01214/my-go-lite-agent/main/site/assets/screenshots/app-session.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="main.js" defer></script>
+</head>
+<body id="top">
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="LiteAgent 首页">
+        <img src="assets/logo.svg" width="30" height="30" alt="">
+        <span>LiteAgent</span>
+      </a>
+      <nav class="nav" id="nav" aria-label="主导航">
+        <a href="#features">特性</a>
+        <a href="#preview">界面</a>
+        <a href="#stack">技术栈</a>
+        <a href="#start">开发</a>
+        <a class="nav-github" href="https://github.com/Alphazer01214/my-go-lite-agent" target="_blank" rel="noreferrer">GitHub ↗</a>
+      </nav>
+      <button class="nav-toggle" id="navToggle" type="button" aria-expanded="false" aria-controls="nav">菜单</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-bg" aria-hidden="true"></div>
+      <div class="container hero-inner">
+        <p class="eyebrow">本地优先 · GO · 插件化</p>
+        <h1>为本地工作而生的<br><span class="grad">Agent 工作台</span></h1>
+        <p class="lead">在浏览器里对话、调用工具、派子代理、看 Git diff。<br class="desktop-break">工作区留在本机，能力来自插件。</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#start">开始开发</a>
+          <a class="btn btn-ghost" href="https://github.com/Alphazer01214/my-go-lite-agent" target="_blank" rel="noreferrer">GitHub</a>
+        </div>
+        <p class="hero-meta">Go 1.25.6+ · Windows / macOS / Linux</p>
+        <figure class="hero-shot">
+          <button class="shot-btn" type="button" data-full="assets/screenshots/app-session.png" data-caption="对话、工具调用和右侧记录面板。">
+            <img src="assets/screenshots/app-session.png" width="1186" height="855" alt="LiteAgent 工作台：对话、工具调用和右侧记录面板">
+          </button>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">FEATURES</p>
+          <h2>LiteAgent 的能力</h2>
+        </div>
+        <div class="feature-grid reveal">
+          <article class="feature-card">
+            <span class="feature-index">01</span>
+            <h3>本地优先</h3>
+            <p>密钥和工作区都在本机，模型端点自己选。</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-index">02</span>
+            <h3>工具调用</h3>
+            <p>文件、命令、Python，围绕当前工作区。</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-index">03</span>
+            <h3>记录可回放</h3>
+            <p>每个会话一个事实日志，可筛选、可导出。</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-index">04</span>
+            <h3>上下文压缩</h3>
+            <p>长会话自动压缩，切点不打断工具调用。</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-index">05</span>
+            <h3>子代理</h3>
+            <p>自足任务独立会话，父上下文不被污染。</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-index">06</span>
+            <h3>Git 面板</h3>
+            <p>分支、状态、逐行 diff，只做本地操作。</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-index">07</span>
+            <h3>MCP / Skills</h3>
+            <p>外部工具进同一目录，和内置工具同权。</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-index">99</span>
+            <h3>还有更多...</h3>
+            <p>插件化带来高扩展性，敬请期待更多功能。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="preview">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">INSIDE</p>
+          <h2>界面就是工作台</h2>
+        </div>
+
+        <div class="preview reveal">
+          <div class="preview-copy">
+            <span class="preview-index">01</span>
+            <h3>模型看到什么，有账可查</h3>
+            <p>上下文面板列出每条消息、每个工具和 token 占用。长会话到阈值会自动压缩。</p>
+          </div>
+          <figure class="preview-shot">
+            <button class="shot-btn" type="button" data-full="assets/screenshots/app-context.png" data-caption="上下文面板：模型消息、工具和 token 用量。">
+              <img src="assets/screenshots/app-context.png" width="1186" height="855" loading="lazy" alt="LiteAgent 上下文面板，显示消息、工具和 token 用量">
+            </button>
+          </figure>
+        </div>
+
+        <div class="preview reveal">
+          <div class="preview-copy">
+            <span class="preview-index">02</span>
+            <h3>能力在运行时组网</h3>
+            <p>Host 启动时扫描 manifest，画出 11 个插件的依赖图。插件可启停、可替换。</p>
+          </div>
+          <figure class="preview-shot">
+            <button class="shot-btn" type="button" data-full="assets/screenshots/app-plugins.png" data-caption="插件中心：Host 与 11 个插件的运行时依赖图。">
+              <img src="assets/screenshots/app-plugins.png" width="1418" height="902" loading="lazy" alt="LiteAgent 插件中心，显示 Host 与 11 个插件的依赖图">
+            </button>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="stack">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">STACK</p>
+          <h2>薄内核，进程外插件</h2>
+        </div>
+        <div class="stack-grid reveal">
+          <div class="stack-item">
+            <span>Host</span>
+            <strong>Go 1.25</strong>
+            <p>生命周期 · Frame 路由 · WebUI 壳</p>
+          </div>
+          <div class="stack-item">
+            <span>Plugins</span>
+            <strong>独立进程</strong>
+            <p>stdio · JSON Frame</p>
+          </div>
+          <div class="stack-item">
+            <span>WebUI</span>
+            <strong>原生组件</strong>
+            <p>Custom Elements · 无前端框架</p>
+          </div>
+          <div class="stack-item">
+            <span>Models</span>
+            <strong>OpenAI 兼容</strong>
+            <p>云端或本地模型，端点自选</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="start">
+      <div class="container start-grid">
+        <div class="start-copy reveal">
+          <p class="eyebrow">DEVELOPMENT</p>
+          <h2>本地开发</h2>
+          <p>需要 Go 1.25.6+。使用 Git 面板时另需本机安装 Git。</p>
+          <ol class="steps">
+            <li>
+              <span>01</span>
+              <div>
+                <strong>克隆并构建</strong>
+                <p>Bash 或 PowerShell 构建脚本，产物在 dist/。</p>
+              </div>
+            </li>
+            <li>
+              <span>02</span>
+              <div>
+                <strong>配置模型</strong>
+                <p>复制 config.example.json，填入 OpenAI 兼容端点。</p>
+              </div>
+            </li>
+            <li>
+              <span>03</span>
+              <div>
+                <strong>打开工作台</strong>
+                <p>浏览器访问 127.0.0.1:2333，选一个工作区开聊。</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+        <div class="terminal reveal">
+          <div class="terminal-tabs">
+            <button class="tab is-active" type="button" data-tab="unix" role="tab" aria-selected="true">macOS / Linux</button>
+            <button class="tab" type="button" data-tab="win" role="tab" aria-selected="false">Windows</button>
+            <button class="copy" type="button">复制</button>
+          </div>
+          <pre class="term is-active" id="term-unix"><code><span class="prompt">$ </span>git clone https://github.com/Alphazer01214/my-go-lite-agent.git
+<span class="prompt">$ </span>cd my-go-lite-agent
+<span class="prompt">$ </span>bash scripts/build.sh
+<span class="prompt">$ </span>./dist/liteagent-server
+<span class="comment"># open http://127.0.0.1:2333</span></code></pre>
+          <pre class="term" id="term-win"><code><span class="prompt">$ </span>git clone https://github.com/Alphazer01214/my-go-lite-agent.git
+<span class="prompt">$ </span>cd my-go-lite-agent
+<span class="prompt">$ </span>powershell -File scripts\build.ps1
+<span class="prompt">$ </span>.\dist\liteagent-server.exe
+<span class="comment"># open http://127.0.0.1:2333</span></code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta">
+      <div class="container cta-inner reveal">
+        <h2>把工作台留在本机。</h2>
+        <p>克隆仓库，接上模型端点，开始开发。</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/Alphazer01214/my-go-lite-agent" target="_blank" rel="noreferrer">去 GitHub</a>
+          <a class="btn btn-ghost" href="#start">开始开发</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div class="footer-brand">
+        <img src="assets/logo.svg" width="34" height="34" alt="">
+        <p>本地优先的 Go Agent 工作台。<br>工作区留在本机，能力来自插件。</p>
+      </div>
+      <div class="footer-links">
+        <h4>项目</h4>
+        <a href="https://github.com/Alphazer01214/my-go-lite-agent" target="_blank" rel="noreferrer">GitHub</a>
+        <a href="#start">开发</a>
+        <a href="#features">特性</a>
+      </div>
+      <div class="footer-links">
+        <h4>文档</h4>
+        <a href="https://github.com/Alphazer01214/my-go-lite-agent/blob/main/ARCHITECTURE.md" target="_blank" rel="noreferrer">架构</a>
+        <a href="https://github.com/Alphazer01214/my-go-lite-agent/blob/main/CONTEXT.md" target="_blank" rel="noreferrer">术语</a>
+        <a href="https://github.com/Alphazer01214/my-go-lite-agent/tree/main/plugins" target="_blank" rel="noreferrer">插件契约</a>
+      </div>
+    </div>
+    <div class="container footer-bottom">
+      <span>© 2026 LiteAgent</span>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" id="lightbox" aria-label="截图预览">
+    <button class="lightbox-close" type="button" aria-label="关闭">×</button>
+    <img id="lightboxImg" alt="">
+    <p id="lightboxCaption"></p>
+  </dialog>
+</body>
+</html>

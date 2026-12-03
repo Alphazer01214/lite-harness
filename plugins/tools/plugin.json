@@ -7,6 +7,28 @@
   "priority": 0,
   "provides": ["tool"],
   "requires": [],
-  "depends_on": ["file-tools", "shell-tools", "python", "prompter"],
-  "description": "Tool catalog and dispatcher; loads provider catalogs from capability.info"
+  "depends_on": ["file-tools", "shell-tools", "python", "computer-tool", "prompter"],
+  "settings": {
+    "get": { "capability": "tool", "method": "settings.get" },
+    "save": { "capability": "tool", "method": "settings.save" },
+    "component": "tools-providers",
+    "schema": [
+      {
+        "key": "refresh_ttl_ms",
+        "label": "目录刷新间隔 (ms)",
+        "type": "number",
+        "required": true,
+        "description": "工具目录缓存时长，默认 2000。"
+      },
+      {
+        "key": "info_timeout_ms",
+        "label": "Provider info 超时 (ms)",
+        "type": "number",
+        "required": true,
+        "description": "单个 Provider 的 info 调用超时，默认 1500。"
+      }
+    ]
+  },
+  "ui": { "entry": "ui/main.js" },
+  "description": "Tool catalog and dispatcher; discovers providers from host.plugins and capability.info"
 }

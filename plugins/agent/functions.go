@@ -72,6 +72,7 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 		if _, err := p.sdk.Call(turnCtx, "session", "truncate", payload); err != nil {
 			return nil, err
 		}
+		p.clearPlan(sessionID)
 	}
 
 	attachments, err := normalizeImageFiles(in.Files)
@@ -91,8 +92,47 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 	seqs := append([]int(nil), userSeqs...)
 	modelMessages := make([]pluginsdk.ChatMessage, 0)
 	maxSteps := p.currentConfig().MaxSteps
+	checkpoints := newCheckpointTracker()
+	planSeq, planStep := 0, 0
+	planGateUsed := false
+	pendingGate := ""
 	for step := 1; step <= maxSteps; step++ {
-		reply, err := p.callLLM(turnCtx, r.ID, sessionID, turnID, in.Workspace, model)
+		elapsed := time.Since(startedAt)
+		budget := llmBudgetMeta{
+			Step:      step,
+			MaxSteps:  maxSteps,
+			ElapsedMS: elapsed.Milliseconds(),
+		}
+		checkpoint := checkpoints.next(step, maxSteps, elapsed)
+		if exists, seq, total, unfinished := p.planTurnProgress(sessionID, turnID); exists {
+			if seq != planSeq {
+				planSeq = seq
+				planStep = step
+			}
+			if checkpoint != "" {
+				checkpoint = joinHints(checkpoint, planCheckpointHint(step, planStep, total, unfinished))
+			}
+		}
+		if pendingGate != "" {
+			checkpoint = joinHints(checkpoint, pendingGate)
+			pendingGate = ""
+		}
+		budget.Checkpoint = checkpoint
+		if checkpoint != "" {
+			progress := loopProgressEvent{
+				Step:      step,
+				MaxSteps:  maxSteps,
+				ElapsedMS: elapsed.Milliseconds(),
+			}
+			if exists, _, total, unfinished := p.planTurnProgress(sessionID, turnID); exists {
+				progress.PlanTotal = total
+				progress.PlanDone = total - unfinished
+			}
+			if encoded, err := json.Marshal(progress); err == nil {
+				_ = p.sdk.EmitWithID(r.ID, "loop", "progress", encoded)
+			}
+		}
+		reply, err := p.callLLM(turnCtx, r.ID, sessionID, turnID, in.Workspace, model, budget)
 		if err != nil {
 			return nil, err
 		}
@@ -114,6 +154,17 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 
 		toolCalls := collectToolCalls(reply.Messages)
 		if len(toolCalls) == 0 {
+			// 最终回答前的一次性计划门：计划里还有未完成项时，先让模型
+			// 更新计划或完成工作；同一 turn 只拦截一次，避免死循环。
+			if !planGateUsed && step < maxSteps {
+				if exists, _, total, unfinished := p.planTurnProgress(sessionID, turnID); exists && unfinished > 0 {
+					planGateUsed = true
+					pendingGate = fmt.Sprintf(
+						"final answer blocked: the plan still has %d of %d items unfinished; complete them or call update_plan to record what is actually done or blocked, then answer again",
+						unfinished, total)
+					continue
+				}
+			}
 			return &turnResp{
 				SessionId: sessionID,
 				Model:     reply.Model,
@@ -231,6 +282,7 @@ func (p *plugin) appendFacts(ctx context.Context, sessionID string, facts []sess
 func (p *plugin) callLLM(
 	ctx context.Context,
 	callerID, sessionID, turnID, workspace, model string,
+	budget llmBudgetMeta,
 ) (*llmStreamResp, error) {
 	payload, err := json.Marshal(llmStreamReq{
 		Model: model,
@@ -239,6 +291,7 @@ func (p *plugin) callLLM(
 			TurnId:    turnID,
 			Workspace: workspace,
 			Model:     model,
+			Budget:    &budget,
 		},
 	})
 	if err != nil {
@@ -258,6 +311,66 @@ func (p *plugin) callLLM(
 		return nil, err
 	}
 	return &out, nil
+}
+
+func joinHints(parts ...string) string {
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+const checkpointStepInterval = 10
+
+var checkpointTimeouts = []time.Duration{10 * time.Minute, 20 * time.Minute, 30 * time.Minute}
+
+// checkpointTracker 生成软预算检查点：只产出简短的触发原因，
+// 具体提示措辞由 prompter 决定，agent 不感知 prompt 结构。
+type checkpointTracker struct {
+	seen map[string]bool
+}
+
+func newCheckpointTracker() *checkpointTracker {
+	return &checkpointTracker{seen: make(map[string]bool)}
+}
+
+func (c *checkpointTracker) next(step, maxSteps int, elapsed time.Duration) string {
+	reasons := make([]string, 0, 2)
+	if step > 0 {
+		if step%checkpointStepInterval == 0 {
+			reasons = append(reasons, fmt.Sprintf("step %d/%d", step, maxSteps))
+		}
+		if maxSteps > 0 {
+			if step*2 >= maxSteps && !c.seen["p50"] {
+				c.seen["p50"] = true
+				reasons = append(reasons, "half of the step budget is used")
+			}
+			if step*10 >= maxSteps*9 && !c.seen["p90"] {
+				c.seen["p90"] = true
+				reasons = append(reasons, "90% of the step budget is used")
+			}
+			if remaining := maxSteps - step; remaining >= 0 && remaining <= 3 && !c.seen["final"] {
+				c.seen["final"] = true
+				reasons = append(reasons, fmt.Sprintf("final approach: %d step(s) left", remaining))
+			}
+		}
+	}
+	for i := len(checkpointTimeouts) - 1; i >= 0; i-- {
+		if elapsed < checkpointTimeouts[i] {
+			continue
+		}
+		if !c.seen[fmt.Sprintf("time-%d", i)] {
+			for j := 0; j <= i; j++ {
+				c.seen[fmt.Sprintf("time-%d", j)] = true
+			}
+			reasons = append(reasons, fmt.Sprintf("%d+ minutes elapsed", int(checkpointTimeouts[i].Minutes())))
+		}
+		break
+	}
+	return strings.Join(reasons, "; ")
 }
 
 func (p *plugin) appendUsage(
@@ -508,9 +621,41 @@ func (p *plugin) executeToolCall(
 		Type:        factTypeMessage,
 		Role:        pluginsdk.RoleTool,
 		TextContent: content,
+		Files:       normalizeToolResultFiles(result.Files),
 		ToolCallID:  call.ID,
 		Meta:        toolResultMeta(result),
 	}, nil
+}
+
+const (
+	maxToolResultFiles      = 4
+	maxToolResultImageBytes = 5 << 20
+)
+
+// normalizeToolResultFiles keeps tool-produced images that the session store
+// and LLM request path can carry. Invalid or oversized entries are dropped.
+func normalizeToolResultFiles(files []pluginsdk.File) []pluginsdk.File {
+	if len(files) == 0 {
+		return nil
+	}
+	out := make([]pluginsdk.File, 0, len(files))
+	for _, file := range files {
+		if len(out) >= maxToolResultFiles {
+			break
+		}
+		mime := strings.ToLower(strings.TrimSpace(file.Mime))
+		if !strings.HasPrefix(mime, "image/") {
+			continue
+		}
+		if len(file.Data) == 0 && strings.TrimSpace(file.URL) == "" {
+			continue
+		}
+		if len(file.Data) > maxToolResultImageBytes {
+			continue
+		}
+		out = append(out, file)
+	}
+	return out
 }
 
 func toolResultMeta(result toolCallResp) json.RawMessage {

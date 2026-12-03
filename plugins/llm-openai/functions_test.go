@@ -417,6 +417,34 @@ func TestStreamRejectsImagesOnNonVisionModel(t *testing.T) {
 	}
 }
 
+func TestStripToolImagesKeepsUserAttachments(t *testing.T) {
+	messages := []pluginsdk.ChatMessage{
+		{
+			Role:  pluginsdk.RoleUser,
+			Text:  "look",
+			Files: []pluginsdk.File{{Name: "user.png", Mime: "image/png", Data: []byte("x")}},
+		},
+		{
+			Role:  pluginsdk.RoleTool,
+			Text:  "Screenshot captured.",
+			Files: []pluginsdk.File{{Name: "shot.png", Mime: "image/png", Data: []byte("y")}},
+		},
+	}
+	out := stripToolImages(messages)
+	if len(out[0].Files) != 1 {
+		t.Fatal("user attachments must be preserved")
+	}
+	if len(out[1].Files) != 0 {
+		t.Fatal("tool attachments must be dropped")
+	}
+	if !strings.Contains(out[1].Text, "no vision capability") {
+		t.Fatalf("tool text = %q, want an omission note", out[1].Text)
+	}
+	if len(messages[1].Files) != 1 {
+		t.Fatal("stripToolImages must not mutate its input")
+	}
+}
+
 func TestStreamPerRequestTimeoutOverride(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

@@ -6,11 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
-	"strconv"
-	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/tomori/my-go-lite-agent/internal/host"
@@ -22,18 +17,12 @@ import (
 // every bootstrap, so an unbounded slice would grow the payload forever.
 const maxDiagnostics = 256
 
-// maxReplayEnvelopes bounds the bus replay ring. Only replayable envelopes
-// (call lifecycle and diagnostics) enter it; plugin UI state is a snapshot and
-// must not be replayed.
-const maxReplayEnvelopes = 512
-
 const uiHeartbeatInterval = 15 * time.Second
 
 type uiEnvelope struct {
 	Version    int                `json:"version"`
 	ID         string             `json:"id"`
 	Seq        uint64             `json:"seq,omitempty"`
-	RSeq       uint64             `json:"rseq,omitempty"`
 	Type       string             `json:"type"`
 	Mount      *MountRef          `json:"mount,omitempty"`
 	Kind       string             `json:"kind,omitempty"`
@@ -42,194 +31,24 @@ type uiEnvelope struct {
 	Diagnostic *plugin.Diagnostic `json:"diagnostic,omitempty"`
 }
 
-type uiConnection struct {
-	id       string
-	queue    chan *uiEnvelope
-	drops    atomic.Uint64
-	overflow chan struct{}
-	// onOverflow unblocks a writer that is already stuck on a slow socket.
-	onOverflow   func()
-	overflowOnce sync.Once
-}
-
-func newUIConnection() *uiConnection {
-	return &uiConnection{
-		queue:    make(chan *uiEnvelope, 64),
-		overflow: make(chan struct{}),
-	}
-}
-
-func (c *uiConnection) markOverflow() {
-	c.overflowOnce.Do(func() {
-		if c.onOverflow != nil {
-			c.onOverflow()
-		}
-		close(c.overflow)
-	})
-}
-
-func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
-	connection := newUIConnection()
-	connection.id = fmt.Sprintf("ui-conn-%d", s.connectionSeq.Add(1))
-	controller := http.NewResponseController(w)
-	connection.onOverflow = func() {
-		// Wake a writer blocked on a slow or dead socket. A write deadline in
-		// the past makes the in-flight Encode fail so the handler can exit.
-		_ = controller.SetWriteDeadline(time.Now())
-	}
-	s.addUIConnection(connection)
-	defer s.removeUIConnection(connection)
-
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("X-Accel-Buffering", "no")
-	if err := controller.Flush(); err != nil {
-		return
-	}
-	writeEnvelope := func(envelope *uiEnvelope) bool {
-		if err := json.NewEncoder(w).Encode(envelope); err != nil {
-			return false
-		}
-		return controller.Flush() == nil
-	}
-	// hello is per connection and always precedes queued pushes. The SDK uses
-	// every hello after the first one as the signal to resync page state.
-	hello := &uiEnvelope{
-		Version: protocol.FrameVersion,
-		ID:      s.nextUIID(),
-		Seq:     s.envelopeSeq.Load(),
-		Type:    "hello",
-	}
-	if !writeEnvelope(hello) {
-		return
-	}
-
-	// A reconnecting page passes the last replay seq it saw. Replay only the
-	// host-owned lifecycle stream; plugin UI state is refreshed by resync.
-	after, afterErr := strconv.ParseUint(strings.TrimSpace(r.URL.Query().Get("after")), 10, 64)
-	if afterErr == nil && after > 0 {
-		events, gap := s.replayAfter(after)
-		if gap {
-			if !writeEnvelope(&uiEnvelope{
-				Version: protocol.FrameVersion,
-				ID:      s.nextUIID(),
-				Type:    "resync",
-			}) {
-				return
-			}
-		} else {
-			for _, envelope := range events {
-				if !writeEnvelope(envelope) {
-					return
-				}
-			}
-		}
-	}
-
-	heartbeat := time.NewTicker(uiHeartbeatInterval)
-	defer heartbeat.Stop()
-	for {
-		select {
-		case envelope := <-connection.queue:
-			if !writeEnvelope(envelope) {
-				return
-			}
-		case <-heartbeat.C:
-			if !writeEnvelope(&uiEnvelope{
-				Version: protocol.FrameVersion,
-				ID:      s.nextUIID(),
-				Type:    "ping",
-			}) {
-				return
-			}
-		case <-connection.overflow:
-			s.log("ui: slow connection closed id=%s drops=%d", connection.id, connection.drops.Load())
-			return
-		case <-r.Context().Done():
-			return
-		}
-	}
-}
-
-// replayAfter returns replayable envelopes newer than after, plus whether the
-// ring already lost events the caller would need.
-func (s *Server) replayAfter(after uint64) ([]*uiEnvelope, bool) {
-	s.replayMu.Lock()
-	defer s.replayMu.Unlock()
-	events := make([]*uiEnvelope, 0, len(s.replay))
-	for _, envelope := range s.replay {
-		if envelope.RSeq > after {
-			events = append(events, envelope)
-		}
-	}
-	gap := len(s.replay) == 0 || s.replay[0].RSeq > after+1
-	return events, gap
-}
-
-// addUIConnection publishes one more UI stream. Connections are independent:
-// a new page never displaces an existing one.
-func (s *Server) addUIConnection(connection *uiConnection) {
-	s.mu.Lock()
-	if s.connections == nil {
-		s.connections = make(map[*uiConnection]struct{})
-	}
-	s.connections[connection] = struct{}{}
-	total := len(s.connections)
-	s.mu.Unlock()
-	s.log("ui: connection opened id=%s total=%d", connection.id, total)
-}
-
-func (s *Server) removeUIConnection(connection *uiConnection) {
-	s.mu.Lock()
-	delete(s.connections, connection)
-	total := len(s.connections)
-	s.mu.Unlock()
-	s.log("ui: connection closed id=%s total=%d drops=%d",
-		connection.id, total, connection.drops.Load())
-}
-
-// enqueueUI fans one envelope out to every active connection. A slow or dead
-// page only loses its own queue; delivery succeeds when at least one page took
-// the envelope.
+// enqueueUI publishes one envelope on the SSE bus. UI state is a snapshot
+// (last value wins) while call lifecycle and diagnostics are ordered events;
+// delivery succeeds when at least one page received it.
 func (s *Server) enqueueUI(envelope *uiEnvelope) bool {
 	if envelope.Seq == 0 {
 		envelope.Seq = s.envelopeSeq.Add(1)
 	}
-	switch envelope.Type {
-	case "call", "diagnostic":
-		envelope.RSeq = s.replaySeq.Add(1)
-		s.replayMu.Lock()
-		s.replay = append(s.replay, envelope)
-		if len(s.replay) > maxReplayEnvelopes {
-			s.replay = append([]*uiEnvelope(nil), s.replay[len(s.replay)-maxReplayEnvelopes:]...)
-		}
-		s.replayMu.Unlock()
+	if s.events == nil {
+		return false
 	}
-
-	s.mu.Lock()
-	connections := make([]*uiConnection, 0, len(s.connections))
-	for connection := range s.connections {
-		connections = append(connections, connection)
+	event := sseEventFor(envelope)
+	if event == nil {
+		return false
 	}
-	s.mu.Unlock()
-
-	delivered := false
-	for _, connection := range connections {
-		select {
-		case connection.queue <- envelope:
-			delivered = true
-		default:
-			if connection.drops.Add(1) == 1 {
-				s.log("ui: queue full id=%s closing=true", connection.id)
-			}
-			connection.markOverflow()
-		}
-	}
-	return delivered
+	return s.events.broadcast(event)
 }
 
-// PushDiagnostic stores a runtime diagnostic in the snapshot and sends it to
-// the active UI connection when one is available.
+// PushDiagnostic stores a runtime diagnostic in the snapshot and publishes it.
 func (s *Server) PushDiagnostic(diagnostic plugin.Diagnostic) {
 	s.mu.Lock()
 	s.runtime = append(s.runtime, diagnostic)
@@ -273,8 +92,8 @@ func (s *Server) PublishState(from string, payload json.RawMessage) (json.RawMes
 		Kind:    "state",
 		Payload: state,
 	}) {
-		// No browser attached or the queue is saturated. The plugin is told so
-		// instead of being handed a success it cannot observe.
+		// No browser attached or the connection is saturated. The plugin is told
+		// so instead of being handed a success it cannot observe.
 		return nil, fmt.Errorf("%w: no ui connection for mount %s", protocol.ErrUINotMounted, input.MountID)
 	}
 	return json.RawMessage(`{}`), nil

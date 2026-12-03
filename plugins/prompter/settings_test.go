@@ -43,6 +43,7 @@ func TestSettingsSavePersistsAndPreservesConfig(t *testing.T) {
 		SkillsWorkspaceDir: ".liteagent/skills",
 		MCPEnabled:         true,
 		MCPTimeoutMS:       45000,
+		MaxContextImages:   6,
 	}))
 	if err != nil {
 		t.Fatalf("save settings: %v", err)
@@ -71,6 +72,9 @@ func TestSettingsSavePersistsAndPreservesConfig(t *testing.T) {
 	if !mcpGloballyEnabled(loaded) || loaded.MCPTimeoutMS != 45000 {
 		t.Fatalf("mcp = %+v", loaded)
 	}
+	if loaded.MaxContextImages != 6 {
+		t.Fatalf("max_context_images = %d, want 6", loaded.MaxContextImages)
+	}
 	if p.currentConfig().SkillsGlobalDir != globalDir {
 		t.Fatalf("hot reload failed: %+v", p.currentConfig())
 	}
@@ -83,7 +87,7 @@ func TestSettingsSavePersistsAndPreservesConfig(t *testing.T) {
 	if err := json.Unmarshal(getRaw, &got); err != nil {
 		t.Fatalf("decode settings: %v", err)
 	}
-	if got.Values.SkillsGlobalDir != globalDir || !got.Values.MCPEnabled || got.Values.MCPTimeoutMS != 45000 {
+	if got.Values.SkillsGlobalDir != globalDir || !got.Values.MCPEnabled || got.Values.MCPTimeoutMS != 45000 || got.Values.MaxContextImages != 6 {
 		t.Fatalf("settings values = %+v", got.Values)
 	}
 }

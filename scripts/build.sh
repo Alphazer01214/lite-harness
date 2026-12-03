@@ -9,7 +9,7 @@
 #
 # Incremental mode hashes each target's module-local Go deps (plus go.mod/go.sum,
 # the plugin manifest, and — for the server — the go:embed'ed WebUI assets under
-# internal/webui/static). Unchanged targets reuse the existing dist binary;
+# internal/webui/web). Unchanged targets reuse the existing dist binary;
 # assets (plugin.json/ui/README/examples) always refresh.
 #
 # The plugin directory is the single source of truth: every plugins/<name>/ owns
@@ -34,7 +34,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/dist"
 CACHE_DIR="$DIST/.build-cache"
-WEB_STATIC="$ROOT/internal/webui/static"
+WEB_APP="$ROOT/internal/webui/web"
 CLEAN=0
 LIST=0
 VERIFY=0
@@ -186,16 +186,18 @@ extra_input_paths() {
   local target="$1" pkg="$2"
   echo "$ROOT/go.mod"
   echo "$ROOT/go.sum"
-  # The server go:embeds internal/webui/static; without these files in the hash
-  # a shell/asset-only edit would leave a stale dist binary behind.
-  if [[ "$target" == "liteagent-server" && -d "$WEB_STATIC" ]]; then
-    find "$WEB_STATIC" -type f 2>/dev/null
+  # The server go:embeds internal/webui/web; without these files in the hash a
+  # shell/asset-only edit would leave a stale dist binary behind.
+  if [[ "$target" == "liteagent-server" && -d "$WEB_APP" ]]; then
+    find "$WEB_APP" -type f 2>/dev/null
   fi
   if [[ "$pkg" == ./plugins/* ]]; then
     local name="${pkg#./plugins/}"
     [[ -f "$ROOT/plugins/$name/plugin.json" ]] && echo "$ROOT/plugins/$name/plugin.json"
     # model-context go:embeds config.example.json as the shipped prompt default.
     [[ -f "$ROOT/plugins/$name/config.example.json" ]] && echo "$ROOT/plugins/$name/config.example.json"
+    # UI-only edits must invalidate the build stamp too.
+    [[ -d "$ROOT/plugins/$name/ui" ]] && echo "$ROOT/plugins/$name/ui"
   fi
   return 0
 }

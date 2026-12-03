@@ -98,11 +98,21 @@ func run() int {
 		}
 	}
 
+	// Shut down in dependency order. Host.Close marks the Host closed before
+	// closing plugin stdin, so plugin exits are expected and not logged as
+	// failures. It has its own grace period for plugin exit.
+	h.Close()
+
+	// SSE and call attach connections never go idle on their own; retire them
+	// so http.Server.Shutdown does not wait for browser streams until timeout.
+	uiServer.Close()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := server.Shutdown(ctx); err != nil {
-		logf("ERROR", "webui shutdown: %v", err)
-		return 1
+		// A handler that failed to drain must not keep the process alive: drop
+		// the remaining connections and finish the shutdown.
+		_ = server.Close()
 	}
 	logf("INFO", "shutting down…")
 	return 0

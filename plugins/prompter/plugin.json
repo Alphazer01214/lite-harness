@@ -7,6 +7,7 @@
     "skill",
     "mcp"
   ],
+  "tool_providers": ["skill", "mcp"],
   "requires": [
     "session",
     "llm",
@@ -77,6 +78,12 @@
         "label": "Compact 流空闲超时 (ms)",
         "type": "number",
         "description": "压缩调用连续无输出的中断时限，默认 300000（5 分钟）。"
+      },
+      {
+        "key": "max_context_images",
+        "label": "上下文图片预算",
+        "type": "number",
+        "description": "模型上下文中保留的最近工具图片数，默认 4，范围 0-16（0 使用默认值）。"
       }
     ]
   },

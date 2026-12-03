@@ -175,7 +175,7 @@ N3 为探索档。达到 p95 超基线 5 倍、错误率超 10%、RSS 超 1.5 GB
 
 中止条件：RSS 超过 1.5 GB；句柄超过 5000；CPU 连续 5 分钟超过 90%；错误率超过 10%；磁盘剩余不足 10 GB；panic 或数据损坏；浏览器崩溃或持续无响应。
 
-压测客户端走真实 `/bridge/ui` 与 `/bridge/call`，支持 N 条连接、限速追加、真实回合、attach、暂停单连接，输出 `summary.json` 与 `monitor.csv`；放在 `.tmp-e2e/pressure/`。
+压测客户端走真实 `/bridge/events`（SSE）与 `/bridge/calls`（任务式调用），支持 N 条连接、限速追加、真实回合、attach、暂停单连接，输出 `summary.json` 与 `monitor.csv`；放在 `.tmp-e2e/pressure/`。
 
 ## 7. 执行与记录
 

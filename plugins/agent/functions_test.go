@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tomori/my-go-lite-agent/pluginsdk"
 )
@@ -22,6 +23,41 @@ func TestTitleFromInput(t *testing.T) {
 	}
 	if got := titleFromInput("   \n\t "); got != "New Session" {
 		t.Fatalf("empty title = %q", got)
+	}
+}
+
+func TestCheckpointTracker(t *testing.T) {
+	tracker := newCheckpointTracker()
+	cases := []struct {
+		name    string
+		step    int
+		max     int
+		elapsed time.Duration
+		want    string
+	}{
+		{name: "quiet start", step: 1, max: 100, elapsed: time.Minute, want: ""},
+		{name: "every ten steps", step: 10, max: 100, elapsed: 2 * time.Minute, want: "step 10/100"},
+		{name: "half budget", step: 50, max: 100, elapsed: 3 * time.Minute, want: "half of the step budget is used"},
+		{name: "half budget once", step: 51, max: 100, elapsed: 3 * time.Minute, want: ""},
+		{name: "ninety percent", step: 90, max: 100, elapsed: 4 * time.Minute, want: "90% of the step budget is used"},
+		{name: "final approach", step: 97, max: 100, elapsed: 5 * time.Minute, want: "final approach: 3 step(s) left"},
+		{name: "ten minutes", step: 98, max: 100, elapsed: 11 * time.Minute, want: "10+ minutes elapsed"},
+		{name: "twenty minutes", step: 99, max: 100, elapsed: 21 * time.Minute, want: "20+ minutes elapsed"},
+		{name: "thirty minutes", step: 100, max: 100, elapsed: 31 * time.Minute, want: "30+ minutes elapsed"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tracker.next(tc.step, tc.max, tc.elapsed)
+			if tc.want == "" {
+				if got != "" {
+					t.Fatalf("reason = %q, want empty", got)
+				}
+				return
+			}
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("reason = %q, want contains %q", got, tc.want)
+			}
+		})
 	}
 }
 

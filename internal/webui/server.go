@@ -18,8 +18,8 @@ import (
 	"github.com/tomori/my-go-lite-agent/internal/plugin"
 )
 
-//go:embed static/*
-var staticFiles embed.FS
+//go:embed web/*
+var webFiles embed.FS
 
 type Server struct {
 	registryMu    sync.RWMutex
@@ -29,18 +29,14 @@ type Server struct {
 	lifecycle     PluginLifecycle
 	pickDirectory directoryPicker
 	mu            sync.Mutex
-	connections   map[*uiConnection]struct{}
 	logger        func(string, ...any)
 	diagnostics   []plugin.Diagnostic
 	discovery     []plugin.Diagnostic
 	runtime       []plugin.Diagnostic
 	sequence      atomic.Uint64
-	connectionSeq atomic.Uint64
 	envelopeSeq   atomic.Uint64
-	replaySeq     atomic.Uint64
-	replayMu      sync.Mutex
-	replay        []*uiEnvelope
 	callHub       *callHub
+	events        *sseHub
 }
 
 // NewServer creates the WebUI transport around one Host call backend.
@@ -55,11 +51,11 @@ func NewServer(registry *Registry, backend CallBackend) *Server {
 		registry:      registry,
 		backend:       backend,
 		pickDirectory: pickDirectoryNative,
-		connections:   make(map[*uiConnection]struct{}),
 		diagnostics:   diagnostics,
 		discovery:     diagnostics,
 	}
 	s.callHub = newCallHub(s.onCallFinished)
+	s.events = newSSEHub()
 	return s
 }
 
@@ -76,6 +72,14 @@ func combineDiagnostics(discovery, runtime []plugin.Diagnostic) []plugin.Diagnos
 	combined = append(combined, discovery...)
 	combined = append(combined, runtime...)
 	return combined[start:]
+}
+
+// Close retires every long-lived browser stream (SSE and call attach).
+// http.Server.Shutdown waits for active connections, so an open page would
+// otherwise hold process exit until the shutdown deadline.
+func (s *Server) Close() {
+	s.events.closeAll()
+	s.callHub.closeAll()
 }
 
 // SetLogFunc sets the optional connection/diagnostic logger.
@@ -126,22 +130,28 @@ func (s *Server) replaceRegistry(discoveries plugin.Discoveries) []plugin.Diagno
 }
 
 func (s *Server) Handler() http.Handler {
-	platformRoot, err := fs.Sub(staticFiles, "static")
+	webRoot, err := fs.Sub(webFiles, "web")
 	if err != nil {
 		panic(err)
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", serveIndex)
-	mux.HandleFunc("GET /platform/{path...}", func(w http.ResponseWriter, r *http.Request) {
-		serveEmbeddedAsset(w, r, platformRoot, r.PathValue("path"))
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		serveEmbeddedAsset(w, r, webFiles, "web/index.html")
+	})
+	mux.HandleFunc("GET /app/{path...}", func(w http.ResponseWriter, r *http.Request) {
+		serveEmbeddedAsset(w, r, webRoot, "app/"+r.PathValue("path"))
+	})
+	mux.HandleFunc("GET /platform/ui/{path...}", func(w http.ResponseWriter, r *http.Request) {
+		serveEmbeddedAsset(w, r, webRoot, "ui/"+r.PathValue("path"))
 	})
 	mux.HandleFunc("GET /bridge/bootstrap", s.serveBootstrap)
 	mux.HandleFunc("POST /bridge/plugins/rescan", sameOriginHandler(s.servePluginRescan))
 	mux.HandleFunc("POST /bridge/plugins/{plugin}/start", sameOriginHandler(s.servePluginStart))
 	mux.HandleFunc("POST /bridge/plugins/{plugin}/stop", sameOriginHandler(s.servePluginStop))
-	mux.HandleFunc("GET /bridge/ui", s.serveUI)
+	mux.HandleFunc("GET /bridge/events", s.serveEvents)
 	mux.HandleFunc("GET /bridge/calls", s.serveCalls)
+	mux.HandleFunc("POST /bridge/calls", sameOriginHandler(s.serveCallStart))
 	mux.HandleFunc("GET /bridge/calls/{call}", s.serveCallAttach)
 	mux.HandleFunc("POST /bridge/pick-directory", sameOriginHandler(s.servePickDirectory))
 	mux.HandleFunc("POST /bridge/call", sameOriginHandler(s.serveBrowserCall))
@@ -210,10 +220,6 @@ func (s *Server) serveBootstrap(w http.ResponseWriter, _ *http.Request) {
 	if err := json.NewEncoder(w).Encode(s.Bootstrap()); err != nil {
 		http.Error(w, "failed to encode bootstrap", http.StatusInternalServerError)
 	}
-}
-
-func serveIndex(w http.ResponseWriter, r *http.Request) {
-	serveEmbeddedAsset(w, r, staticFiles, "static/index.html")
 }
 
 func servePluginResource(

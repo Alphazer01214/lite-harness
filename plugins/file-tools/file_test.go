@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -68,6 +69,34 @@ func TestWriteReadEdit(t *testing.T) {
 	}
 	if read.Content != "there\n" {
 		t.Fatalf("range content = %q", read.Content)
+	}
+}
+
+func TestReadImageAttachesFile(t *testing.T) {
+	p, workspace := testPlugin(t)
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+	if err != nil {
+		t.Fatalf("decode png: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "shot.png"), png, 0o644); err != nil {
+		t.Fatalf("write png: %v", err)
+	}
+	read, err := p.read(context.Background(), request(workspace), &readArgs{Path: "shot.png"})
+	if err != nil {
+		t.Fatalf("read image: %v", err)
+	}
+	if read.IsError {
+		t.Fatalf("read image failed: %+v", read)
+	}
+	if len(read.Files) != 1 {
+		t.Fatalf("files = %+v", read.Files)
+	}
+	file := read.Files[0]
+	if file.Mime != "image/png" || file.Name != "shot.png" || len(file.Data) != len(png) {
+		t.Fatalf("file = %+v", file)
+	}
+	if !strings.Contains(read.Content, "attached") {
+		t.Fatalf("content = %q", read.Content)
 	}
 }
 

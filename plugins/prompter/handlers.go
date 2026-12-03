@@ -63,7 +63,7 @@ func (p *plugin) handleCompact(ctx context.Context, req *pluginsdk.Request) (jso
 		return nil, prompterError("read session facts", err)
 	}
 	model := strings.TrimSpace(info.Model)
-	baseline, err := p.baselineFacts(info.Workspace, model)
+	baseline, err := p.baselineFacts(info.Workspace, model, runtimeHints{})
 	if err != nil {
 		return nil, prompterError("render prompt", err)
 	}
@@ -77,6 +77,7 @@ func (p *plugin) handleCompact(ctx context.Context, req *pluginsdk.Request) (jso
 	}
 
 	messages := projectMessages(facts)
+	messages = trimToolImages(messages, p.currentConfig().maxContextImages())
 	result, _, compactedMessages, err := p.compactContext(ctx, compactRequest{
 		SessionID: sessionID,
 		Model:     model,
