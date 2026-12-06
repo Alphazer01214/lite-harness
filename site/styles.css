@@ -2199,3 +2199,210 @@ body.reveal-ready .reveal.is-visible {
     grid-template-columns: 1fr;
   }
 }
+
+/* Architecture page */
+.arch-hero {
+  padding: 76px 0 44px;
+}
+
+.arch-hero h1 {
+  margin: 16px 0 18px;
+  font-size: clamp(2.4rem, 5.4vw, 4.2rem);
+  line-height: 1.04;
+  letter-spacing: -0.05em;
+}
+
+.arch-hero .lead {
+  max-width: 54ch;
+  margin: 0;
+}
+
+.arch-diagram {
+  margin: 0;
+  padding: 16px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--la-panel);
+}
+
+.arch-diagram svg {
+  display: block;
+  width: 100%;
+  min-width: 760px;
+  height: auto;
+}
+
+.arch-svg-box {
+  fill: var(--la-panel);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.arch-svg-box-accent {
+  fill: var(--la-layer);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.arch-svg-title {
+  fill: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.arch-svg-sub {
+  fill: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.arch-svg-label {
+  fill: var(--faint);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+.arch-svg-line {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.arch-svg-dashed {
+  stroke-dasharray: 5 5;
+}
+
+.arch-svg-arrow {
+  fill: var(--muted);
+}
+
+.arch-table-wrap {
+  margin-top: 24px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.arch-table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.arch-table th,
+.arch-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.arch-table th {
+  background: var(--la-layer);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.arch-table td {
+  color: var(--muted);
+}
+
+.arch-table td:first-child {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.arch-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.arch-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 22px;
+}
+
+.arch-fields span {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--la-layer);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.arch-note {
+  margin-top: 18px;
+  padding: 12px 14px;
+  border-left: 2px solid var(--accent-2);
+  background: var(--la-accent-soft);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.start-copy .arch-note {
+  margin: 18px 0 0;
+  font-size: 13px;
+}
+
+.glossary-title {
+  margin: 28px 0 12px;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+
+.glossary-title:first-of-type {
+  margin-top: 0;
+}
+
+.glossary-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.glossary-item {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--la-panel);
+}
+
+.glossary-item strong {
+  display: block;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.glossary-item p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+@media (max-width: 760px) {
+  .arch-hero {
+    padding: 62px 0 36px;
+  }
+
+  .glossary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .arch-diagram svg {
+    min-width: 720px;
+  }
+}

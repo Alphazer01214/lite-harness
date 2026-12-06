@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>架构：薄内核，进程外插件 — LiteAgent</title>
+  <meta name="description" content="LiteAgent 架构：Host 薄内核、进程外 Plugin、Frame 路由、Capability、Manifest 与 WebUI 挂载。">
+  <meta name="theme-color" content="#ffffff" id="themeColor">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="架构：薄内核，进程外插件 — LiteAgent">
+  <meta property="og:description" content="Host 只负责发现、启动、路由和 UI 壳；插件是独立进程，通过 capability.method 接入。">
+  <meta property="og:image" content="https://raw.githubusercontent.com/Alphazer01214/my-go-lite-agent/main/site/assets/screenshots/app-plugins.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/logo-l-core.svg" type="image/svg+xml">
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="styles.css">
+  <script src="main.js" defer></script>
+</head>
+<body id="top" class="architecture-page">
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html" aria-label="LiteAgent 首页">
+        <svg class="brand-mark" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+          <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"></path>
+          <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"></path>
+          <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"></circle>
+          <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"></rect>
+          <circle class="logo-accent" cx="92" cy="80" r="10"></circle>
+        </svg>
+        <span>LiteAgent</span>
+      </a>
+      <div class="header-actions">
+        <nav class="nav" id="nav" aria-label="主导航">
+          <a href="index.html#features">特性</a>
+          <a href="index.html#plugin-sdk">插件</a>
+          <a href="index.html#preview">界面</a>
+          <a href="examples.html">案例</a>
+          <a href="index.html#stack">技术栈</a>
+          <a href="architecture.html" aria-current="page">架构</a>
+          <a href="index.html#start">开发</a>
+          <a class="nav-github" href="https://github.com/Alphazer01214/my-go-lite-agent" target="_blank" rel="noreferrer">GitHub ↗</a>
+        </nav>
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换深浅色" title="切换深浅色">
+          <span class="theme-icon theme-icon-sun" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="3.1"></circle><path d="M8 1.4v1.4M8 13.2v1.4M1.4 8h1.4M13.2 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1"></path></svg>
+          </span>
+          <span class="theme-icon theme-icon-moon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8 5.6 5.6 0 1 0 13.2 9.6Z"></path></svg>
+          </span>
+        </button>
+        <button class="nav-toggle" id="navToggle" type="button" aria-expanded="false" aria-controls="nav">菜单</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="arch-hero">
+      <div class="container">
+        <p class="eyebrow">ARCHITECTURE</p>
+        <h1>薄内核，<br><span class="grad">进程外插件</span></h1>
+        <p class="lead">Host 只负责发现、启动、路由和 UI 壳；插件是独立进程，通过 Frame 暴露 Capability。项目不指定插件种类，也不要求所有插件组成某个固定产品。</p>
+        <div class="case-meta" aria-label="架构关键词">
+          <span>Host</span>
+          <span>Frame</span>
+          <span>Capability</span>
+          <span>Manifest</span>
+          <span>Execution Context</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="structure">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">STRUCTURE</p>
+          <h2>五个平台模块，一条 Frame 链路</h2>
+          <p>Browser 通过 Host Web Bridge 进入 Host；Host 用 pluginsdk 装载独立插件。插件之间不直连，所有调用回到 Host 路由。</p>
+        </div>
+
+        <figure class="arch-diagram reveal">
+          <svg viewBox="0 0 960 360" role="img" aria-label="LiteAgent 架构：Browser 经 Host Web Bridge 进入 Host，pluginsdk 装载 Plugin A、B、C；插件通过 Host 返回 res 与 evt。">
+            <defs>
+              <marker id="arch-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+                <path d="M1 1 L7 4 L1 7 Z" class="arch-svg-arrow"></path>
+              </marker>
+            </defs>
+
+            <rect x="30" y="40" width="150" height="64" rx="10" class="arch-svg-box"></rect>
+            <text x="105" y="68" text-anchor="middle" class="arch-svg-title">Browser</text>
+            <text x="105" y="86" text-anchor="middle" class="arch-svg-sub">WebUI</text>
+
+            <rect x="220" y="40" width="180" height="64" rx="10" class="arch-svg-box"></rect>
+            <text x="310" y="68" text-anchor="middle" class="arch-svg-title">Host Web Bridge</text>
+            <text x="310" y="86" text-anchor="middle" class="arch-svg-sub">HTTP / WS</text>
+
+            <rect x="440" y="40" width="150" height="64" rx="10" class="arch-svg-box-accent"></rect>
+            <text x="515" y="68" text-anchor="middle" class="arch-svg-title">Host</text>
+            <text x="515" y="86" text-anchor="middle" class="arch-svg-sub">route / lifecycle</text>
+
+            <rect x="630" y="40" width="160" height="64" rx="10" class="arch-svg-box-accent"></rect>
+            <text x="710" y="68" text-anchor="middle" class="arch-svg-title">pluginsdk</text>
+            <text x="710" y="86" text-anchor="middle" class="arch-svg-sub">Register / Serve</text>
+
+            <path d="M180 72 H220" class="arch-svg-line" marker-end="url(#arch-arrow)"></path>
+            <path d="M400 72 H440" class="arch-svg-line" marker-end="url(#arch-arrow)"></path>
+            <path d="M590 72 H630" class="arch-svg-line" marker-end="url(#arch-arrow)"></path>
+            <text x="200" y="62" text-anchor="middle" class="arch-svg-label">call</text>
+            <text x="420" y="62" text-anchor="middle" class="arch-svg-label">frame</text>
+            <text x="610" y="62" text-anchor="middle" class="arch-svg-label">req</text>
+
+            <path d="M710 104 V140" class="arch-svg-line"></path>
+            <path d="M660 140 H890" class="arch-svg-line"></path>
+            <path d="M660 140 V200" class="arch-svg-line" marker-end="url(#arch-arrow)"></path>
+            <path d="M775 140 V200" class="arch-svg-line" marker-end="url(#arch-arrow)"></path>
+            <path d="M890 140 V200" class="arch-svg-line" marker-end="url(#arch-arrow)"></path>
+            <text x="730" y="128" class="arch-svg-label">req</text>
+
+            <rect x="610" y="200" width="100" height="52" rx="10" class="arch-svg-box"></rect>
+            <text x="660" y="230" text-anchor="middle" class="arch-svg-title">Plugin A</text>
+            <rect x="725" y="200" width="100" height="52" rx="10" class="arch-svg-box"></rect>
+            <text x="775" y="230" text-anchor="middle" class="arch-svg-title">Plugin B</text>
+            <rect x="840" y="200" width="100" height="52" rx="10" class="arch-svg-box"></rect>
+            <text x="890" y="230" text-anchor="middle" class="arch-svg-title">Plugin C</text>
+
+            <path d="M890 252 V320 H515 V104" class="arch-svg-line arch-svg-dashed" marker-end="url(#arch-arrow)"></path>
+            <text x="700" y="312" text-anchor="middle" class="arch-svg-label">res / evt</text>
+          </svg>
+        </figure>
+
+        <div class="arch-table-wrap reveal">
+          <table class="arch-table">
+            <thead>
+              <tr><th>模块</th><th>职责</th><th>非职责</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>protocol</td><td>Frame 编解码、版本和错误码</td><td>业务数据</td></tr>
+              <tr><td>pluginsdk</td><td>注册、Call、Event、插件 UI 驱动接口</td><td>页面布局</td></tr>
+              <tr><td>internal/host</td><td>Plugin Instance、执行上下文、Frame 路由、pending</td><td>业务策略</td></tr>
+              <tr><td>internal/plugin</td><td>Manifest 发现和 autostart 排序</td><td>运行业务</td></tr>
+              <tr><td>internal/webui</td><td>Shell、Mount Bootstrap、静态资源、Browser Bridge</td><td>插件业务状态</td></tr>
+              <tr><td>cmd/liteagent-server</td><td>组装 Host 与 WebUI，管理 HTTP 生命周期</td><td>业务实现</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="arch-note reveal"><strong>plugins/ 是扩展层。</strong>插件能力、数据模型和 UI 由各自目录定义；平台文档只定义它们与 Host 的接口。</p>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="routing">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">ROUTING</p>
+          <h2>只认 capability.method</h2>
+          <p>路由键是 (capability, method)。插件名只用于身份、日志和依赖图，不参与业务寻址。</p>
+        </div>
+
+        <ol class="steps reveal">
+          <li>
+            <span>01</span>
+            <div>
+              <strong>请求</strong>
+              <p>插件 A 发 req，指定 capability.method 和 payload；Host 注入 from，用于溯源。</p>
+            </div>
+          </li>
+          <li>
+            <span>02</span>
+            <div>
+              <strong>路由</strong>
+              <p>Host 找到该路由的 Provider；有 context_id 时进入绑定的 Plugin Instance，否则进入默认实例。</p>
+            </div>
+          </li>
+          <li>
+            <span>03</span>
+            <div>
+              <strong>响应</strong>
+              <p>Provider 回 res，与请求同 id 闭环；带 id 的 evt 属于在途 Call，无 id 的 evt 是广播。</p>
+            </div>
+          </li>
+        </ol>
+
+        <div class="stack-grid reveal">
+          <div class="stack-item">
+            <span>Request</span>
+            <strong>type=req</strong>
+            <p>要求对端执行一个 capability.method，可携带 context_id。</p>
+          </div>
+          <div class="stack-item">
+            <span>Call</span>
+            <strong>同步调用</strong>
+            <p>pluginsdk 发起的 Request，等待同 id 的 Response。</p>
+          </div>
+          <div class="stack-item">
+            <span>Response</span>
+            <strong>type=res</strong>
+            <p>与 Request 同 id 闭环，携带结果或稳定错误码。</p>
+          </div>
+          <div class="stack-item">
+            <span>Event</span>
+            <strong>type=evt</strong>
+            <p>不建立闭环；归因 Event 保留所属执行上下文。</p>
+          </div>
+        </div>
+
+        <p class="arch-note reveal"><strong>执行上下文是第二层调度。</strong>它把 Capability 绑定到 Plugin Instance；Plugin Instance 不改变插件身份。请求可以标记取消，Host 负责把 cancel 送到正确的在途 Call。</p>
+      </div>
+    </section>
+
+    <section class="section" id="extension">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">EXTENSION</p>
+          <h2>插件自己决定三件事</h2>
+          <p>提供哪些 Capability、如何保存业务状态、哪些 Component 负责前端展示。Host 不读取插件业务状态。</p>
+        </div>
+
+        <div class="stack-grid reveal">
+          <div class="stack-item">
+            <span>Manifest</span>
+            <strong>静态声明</strong>
+            <p>身份、能力、依赖、UI 和 Settings Schema；不保存运行状态和真实密钥。</p>
+          </div>
+          <div class="stack-item">
+            <span>Runtime</span>
+            <strong>业务执行</strong>
+            <p>插件进程注册 handler，使用 Call 与 Emit 与其他 Capability 通信。</p>
+          </div>
+          <div class="stack-item">
+            <span>Component</span>
+            <strong>业务展示</strong>
+            <p>插件拥有的原生 Custom Element；通过 setData 和 runCommand 接收状态与指令。</p>
+          </div>
+          <div class="stack-item">
+            <span>Storage</span>
+            <strong>业务持久化</strong>
+            <p>插件自行保存业务状态；Host 只装载和连接，不解释业务字段。</p>
+          </div>
+        </div>
+
+        <div class="arch-fields reveal" aria-label="Manifest 字段">
+          <span>name</span><span>version</span><span>protocol</span><span>entry</span>
+          <span>autostart</span><span>priority</span><span>provides</span><span>requires</span>
+          <span>depends_on</span><span>tool_providers</span><span>ui</span><span>settings</span>
+        </div>
+
+        <p class="arch-note reveal"><strong>Requires 与 DependsOn 不同。</strong>Requires 是弱依赖能力，缺失时插件仍可启动，调用时返回可恢复错误；DependsOn 是硬依赖插件名，Host 用它安排启动顺序。两者都不参与业务路由。</p>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="webui">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">WEBUI</p>
+          <h2>Host 装载，组件自己画</h2>
+          <p>Host WebUI 只提供 Shell、Slot、加载器和 Bridge；插件 Component 拥有业务状态和展示逻辑。</p>
+        </div>
+
+        <div class="start-grid reveal">
+          <div class="start-copy">
+            <ol class="steps">
+              <li>
+                <span>01</span>
+                <div>
+                  <strong>Host Shell</strong>
+                  <p>提供页面骨架和布局位置；Slot 为 top、left、center、right、bottom。</p>
+                </div>
+              </li>
+              <li>
+                <span>02</span>
+                <div>
+                  <strong>Slot Registry + Component Loader</strong>
+                  <p>按 Manifest 的 ui.components 装载插件元素，把实例挂到 Mount。</p>
+                </div>
+              </li>
+              <li>
+                <span>03</span>
+                <div>
+                  <strong>Browser Bridge</strong>
+                  <p>封装 Call、Response、Event、State 和 Command；不理解业务字段。</p>
+                </div>
+              </li>
+            </ol>
+            <p class="arch-note">Mount 身份是 plugin_name + mount_id；mount_id 只定位实例，不参与业务路由。State 决定组件当前是什么，Command 决定此刻做什么。</p>
+          </div>
+
+          <div class="terminal reveal">
+            <div class="terminal-tabs">
+              <span class="sdk-file">Plugin Component contract</span>
+            </div>
+            <pre class="term is-active"><code>class HelloPanel extends HTMLElement {
+  setData(state) {
+    // 重建可预期的界面
+  }
+
+  runCommand(command, payload) {
+    // 响应滚动、聚焦等瞬时动作
+  }
+
+  connectedCallback() {}
+  disconnectedCallback() {}
+}</code></pre>
+            <p class="terminal-note">pluginsdk: WebUI().SetState(mountID, state) · WebUI().SendCommand(mountID, command, payload)</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="glossary">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">CONTEXT</p>
+          <h2>术语表</h2>
+          <p>平台术语统一在 CONTEXT.md；插件业务术语由各插件文档定义。</p>
+        </div>
+
+        <h3 class="glossary-title">运行时</h3>
+        <div class="glossary-grid reveal">
+          <div class="glossary-item"><strong>Host</strong><p>薄平台内核。发现插件、启动进程、路由 Frame、维护调用闭环和提供 WebUI 壳。</p></div>
+          <div class="glossary-item"><strong>Plugin</strong><p>进程外可执行单元。通过 stdio 与 Host 交换 Frame；不得直连其他插件。</p></div>
+          <div class="glossary-item"><strong>Plugin Instance</strong><p>Plugin 的进程激活身份。同一插件可有多个实例，Host 用 instance_id 隔离进程、代号和 pending。</p></div>
+          <div class="glossary-item"><strong>Execution Context</strong><p>Host 管理的通用调度范围。记录根、父级和 Capability 绑定；Host 不解释业务术语。</p></div>
+          <div class="glossary-item"><strong>Config Revision</strong><p>配置快照的不透明版本标识。Host 只传递和追踪，不读取插件配置内容。</p></div>
+          <div class="glossary-item"><strong>Capability</strong><p>业务能力名。路由键是 (capability, method)；插件名不参与路由。</p></div>
+          <div class="glossary-item"><strong>Requires</strong><p>弱依赖能力。能力缺失时插件仍可启动，并在调用时返回可恢复错误。</p></div>
+          <div class="glossary-item"><strong>DependsOn</strong><p>硬依赖插件名。Host 用它安排启动顺序；不参与 Frame 路由。</p></div>
+          <div class="glossary-item"><strong>Identity</strong><p>插件进程声明的插件名。用于日志、溯源和依赖图，不用于业务寻址。</p></div>
+        </div>
+
+        <h3 class="glossary-title">通信</h3>
+        <div class="glossary-grid reveal">
+          <div class="glossary-item"><strong>Frame</strong><p>Host 与 Plugin 之间的一条完整消息。线格式是 4 字节大端长度加 UTF-8 JSON。</p></div>
+          <div class="glossary-item"><strong>Request</strong><p>type=req 的 Frame。要求对端执行 capability.method，可携带 context_id。</p></div>
+          <div class="glossary-item"><strong>Call</strong><p>pluginsdk 发起的一次同步 Request，等待同 id 的 Response。</p></div>
+          <div class="glossary-item"><strong>Response</strong><p>type=res 的 Frame。与 Request 使用同一个 id 闭环。</p></div>
+          <div class="glossary-item"><strong>Event</strong><p>type=evt 的 Frame。不建立 Request/Response 闭环；带 id 的 Event 属于在途 Call。</p></div>
+        </div>
+
+        <h3 class="glossary-title">WebUI</h3>
+        <div class="glossary-grid reveal">
+          <div class="glossary-item"><strong>Manifest</strong><p>插件包的静态注册面。描述身份、能力、依赖、UI 和 Settings Schema；不保存运行状态和真实密钥。</p></div>
+          <div class="glossary-item"><strong>Component</strong><p>插件拥有的原生 Custom Element。通过 setData 接收状态，通过 runCommand 响应瞬时指令。</p></div>
+          <div class="glossary-item"><strong>Mount</strong><p>Component 的一个实例位置。实例身份是 plugin_name + mount_id；mount_id 不参与业务路由。</p></div>
+          <div class="glossary-item"><strong>Slot</strong><p>Host Shell 的布局位置。Slot 为 top、left、center、right 和 bottom。</p></div>
+          <div class="glossary-item"><strong>State</strong><p>决定 Component 当前是什么。State 的业务含义由插件定义。</p></div>
+          <div class="glossary-item"><strong>Command</strong><p>决定 Component 此刻做什么。滚动、聚焦和临时动画属于 Command，不是持久化记录。</p></div>
+          <div class="glossary-item"><strong>Web Bridge</strong><p>Host 对浏览器的传输适配器。封装 Call、Response、Event、State 和 Command；不理解业务字段。</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="directories">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">DIRECTORIES</p>
+          <h2>目录映射</h2>
+          <p>契约位置固定，扩展层独立。</p>
+        </div>
+
+        <div class="arch-table-wrap reveal">
+          <table class="arch-table">
+            <thead>
+              <tr><th>契约</th><th>位置</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Frame</td><td>protocol/</td></tr>
+              <tr><td>插件 SDK</td><td>pluginsdk/</td></tr>
+              <tr><td>Host 路由</td><td>internal/host/</td></tr>
+              <tr><td>WebUI</td><td>internal/webui/</td></tr>
+              <tr><td>Manifest</td><td>internal/plugin/</td></tr>
+              <tr><td>平台文档</td><td>docs/</td></tr>
+              <tr><td>插件契约</td><td>plugins/&lt;name&gt;/</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta">
+      <div class="container cta-inner reveal">
+        <h2>从一个小插件开始。</h2>
+        <p>看 pluginsdk 的最小示例，或者直接读 file-tools 的插件契约。</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="index.html#plugin-sdk">查看插件 SDK</a>
+          <a class="btn btn-ghost" href="https://github.com/Alphazer01214/my-go-lite-agent/tree/main/pluginsdk" target="_blank" rel="noreferrer">pluginsdk ↗</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div class="footer-brand">
+        <img src="assets/logo-l-core.svg" width="34" height="34" alt="">
+        <p>轻量化组件式 Go Agent 工作台</p>
+      </div>
+      <div class="footer-links">
+        <h4>项目</h4>
+        <a href="https://github.com/Alphazer01214/my-go-lite-agent" target="_blank" rel="noreferrer">GitHub</a>
+        <a href="examples.html">案例</a>
+        <a href="index.html#start">开发</a>
+        <a href="index.html#features">特性</a>
+      </div>
+      <div class="footer-links">
+        <h4>文档</h4>
+        <a href="architecture.html">架构</a>
+        <a href="index.html#plugin-sdk">插件 SDK</a>
+        <a href="https://github.com/Alphazer01214/my-go-lite-agent/blob/main/CONTEXT.md" target="_blank" rel="noreferrer">术语</a>
+        <a href="https://github.com/Alphazer01214/my-go-lite-agent/tree/main/plugins" target="_blank" rel="noreferrer">插件契约</a>
+      </div>
+    </div>
+    <div class="container footer-bottom">
+      <span>© 2026 LiteAgent</span>
+    </div>
+  </footer>
+</body>
+</html>
