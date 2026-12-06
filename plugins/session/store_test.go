@@ -302,6 +302,52 @@ func TestMessagesPaginateNewestAndBeforeSeq(t *testing.T) {
 	}
 }
 
+func TestMessagesAfterSeqAndMeta(t *testing.T) {
+	p := newPluginAtDir(t.TempDir())
+	defer p.close()
+	ctx := context.Background()
+
+	meta, err := p.create(ctx, &createReq{Title: "after", Workspace: t.TempDir()})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	requestMeta := json.RawMessage(`{"request_id":"req-1","turn_id":"t-1"}`)
+	var facts []factIn
+	for _, text := range []string{"m1", "m2", "m3", "m4", "m5"} {
+		facts = append(facts, factIn{
+			Type:        TypeMessage,
+			Role:        "user",
+			TextContent: text,
+			Meta:        requestMeta,
+		})
+	}
+	if _, err := p.appendFacts(ctx, &appendReq{SessionId: meta.SessionId, Facts: facts}); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+
+	page, err := p.messages(ctx, &messagesReq{SessionId: meta.SessionId, AfterSeq: 2, Limit: 2})
+	if err != nil {
+		t.Fatalf("messages after: %v", err)
+	}
+	if page.Total != 5 || !page.HasMore || len(page.Messages) != 2 {
+		t.Fatalf("unexpected after page: total=%d more=%v n=%d", page.Total, page.HasMore, len(page.Messages))
+	}
+	if page.Messages[0].Text != "m3" || page.Messages[1].Text != "m4" {
+		t.Fatalf("after page = %+v", page.Messages)
+	}
+	if !strings.Contains(string(page.Messages[0].Meta), `"request_id":"req-1"`) {
+		t.Fatalf("message meta not exposed: %s", page.Messages[0].Meta)
+	}
+
+	tail, err := p.messages(ctx, &messagesReq{SessionId: meta.SessionId, AfterSeq: 4, Limit: 2})
+	if err != nil {
+		t.Fatalf("messages tail: %v", err)
+	}
+	if tail.HasMore || len(tail.Messages) != 1 || tail.Messages[0].Text != "m5" {
+		t.Fatalf("tail page = %+v more=%v", tail.Messages, tail.HasMore)
+	}
+}
+
 func TestFactsNewestPageAndBeforeSeq(t *testing.T) {
 	p := newPluginAtDir(t.TempDir())
 	defer p.close()

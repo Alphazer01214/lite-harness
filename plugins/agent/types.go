@@ -32,6 +32,9 @@ type fromWebUI struct {
 	SessionId string `json:"session_id"`
 	UserInput string `json:"user_input"`
 	Model     string `json:"model,omitempty"`
+	// RequestID 是前端为一次发送生成的幂等键，写入 user/assistant fact
+	// 的 meta，供 UI 对账 pending echo 与流式草稿。
+	RequestID string `json:"request_id,omitempty"`
 	// Files 是随本次输入发送的图片附件；会话存储与 LLM 投递链路已支持，
 	// agent 只做入口校验（仅图片、大小上限）。
 	Files []pluginsdk.File `json:"files,omitempty"`
@@ -154,6 +157,7 @@ type turnResp struct {
 type loopStartedEvent struct {
 	SessionId string `json:"session_id"`
 	TurnId    string `json:"turn_id"`
+	RequestID string `json:"request_id,omitempty"`
 }
 
 // loopProgressEvent 是检查点上的轻量进度事件，供 Session UI 显示可见进度。
@@ -176,8 +180,17 @@ type cancelResp struct {
 
 type turnStartMeta struct {
 	TurnId    string `json:"turn_id"`
+	RequestID string `json:"request_id,omitempty"`
 	Workspace string `json:"workspace,omitempty"`
 	Model     string `json:"model,omitempty"`
+}
+
+// turnMessageMeta 写入 user/assistant message fact 的 meta，供前端按
+// request_id/turn_id 对账 pending echo 与流式草稿。
+type turnMessageMeta struct {
+	TurnID    string `json:"turn_id"`
+	RequestID string `json:"request_id,omitempty"`
+	Step      int    `json:"step,omitempty"`
 }
 
 type turnEndMeta struct {

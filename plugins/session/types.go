@@ -79,8 +79,15 @@ type infoResp struct {
 	NextSeq    int `json:"next_seq"`
 }
 
+// messageItem 在聊天消息上附带原始 fact meta，前端用它按 request_id /
+// turn_id 对账 pending echo 和流式草稿。
+type messageItem struct {
+	pluginsdk.ChatMessage
+	Meta json.RawMessage `json:"meta,omitempty"`
+}
+
 type messageResp struct {
-	Messages []pluginsdk.ChatMessage `json:"messages"`
+	Messages []messageItem `json:"messages"`
 	// Total counts every message fact, so a windowed page still lets the UI
 	// know how much history exists.
 	Total   int  `json:"total"`
@@ -88,9 +95,11 @@ type messageResp struct {
 }
 
 // messagesReq pages the chat projection. before_seq loads the page before the
-// oldest loaded message; limit=0 keeps the old "everything" behavior.
+// oldest loaded message; after_seq loads the page after the newest loaded
+// message; limit=0 keeps the old "everything" behavior.
 type messagesReq struct {
 	SessionId string `json:"session_id"`
+	AfterSeq  int    `json:"after_seq,omitempty"`
 	BeforeSeq int    `json:"before_seq,omitempty"`
 	Limit     int    `json:"limit,omitempty"`
 }

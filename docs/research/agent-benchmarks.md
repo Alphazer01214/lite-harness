@@ -3,7 +3,7 @@
 # 主流 Agent 基准与 LiteAgent 的适配性
 
 范围：公开 Agent 任务基准的规模、判分方式与接入路径，访问日期 2026-11-11。
-不含性能与稳定性压测，那部分见 [PRESSURE.md](../../PRESSURE.md)。
+不含性能与稳定性压测，那部分见 [BENCHMARK.md](../../BENCHMARK.md)。
 
 ## 1. 结论摘要
 
@@ -81,7 +81,7 @@ Agent 不估算 token，供应商不返回 `usage` 时该步缺失。
 
 | 项 | 归属 |
 |---|---|
-| 并发、内存、长会话、故障恢复 | [PRESSURE.md](../../PRESSURE.md) |
+| 并发、内存、长会话、故障恢复 | [BENCHMARK.md](../../BENCHMARK.md) |
 | 模型能力横评 | 模型方榜单 |
 | 训练数据与 RL 配方 | 不讨论 |
 
@@ -500,7 +500,7 @@ SWE-bench 家族：
 - [Prompter 插件](../../plugins/prompter/README.md)
 - [Sandbox 插件](../../plugins/sandbox/README.md)
 - [Browser Bridge](../platform/webui.md)
-- [PRESSURE](../../PRESSURE.md)
+- [BENCHMARK](../../BENCHMARK.md)
 
 ## 8. 未确认项
 

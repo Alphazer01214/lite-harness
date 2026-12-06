@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 860" width="1200" height="860" role="img" aria-label="LiteAgent L-Core logo draft">
+  <style>
+    .title { font: 600 30px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #0f1115; }
+    .subtitle { font: 400 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #61666b; }
+    .panel-title { font: 600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #0f1115; }
+    .caption { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #81858c; }
+    .wordmark { font: 600 32px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; letter-spacing: -0.02em; }
+    .tagline { font: 400 10px "SF Mono", "JetBrains Mono", Consolas, monospace; letter-spacing: 2.4px; }
+    .foot { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #61666b; }
+  </style>
+
+  <rect width="1200" height="860" fill="#f5f7fa"/>
+
+  <text class="title" x="64" y="76">LiteAgent</text>
+  <text class="subtitle" x="64" y="104">Logo draft 01 · L-Core / 核心 + 插件</text>
+  <rect x="64" y="124" width="1072" height="1" fill="#e3e7ee"/>
+
+  <!-- Panel 1: primary mark -->
+  <rect x="64" y="154" width="520" height="316" rx="16" fill="#ffffff" stroke="#e3e7ee"/>
+  <text class="panel-title" x="88" y="190">主标志 · 透明底</text>
+
+  <rect x="88" y="210" width="220" height="156" rx="12" fill="#ffffff" stroke="#e3e7ee"/>
+  <svg x="150" y="240" width="96" height="96" viewBox="0 0 120 120">
+    <g color="#0f1115">
+      <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"/>
+      <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"/>
+      <circle cx="92" cy="80" r="10" fill="#2563eb"/>
+    </g>
+  </svg>
+
+  <rect x="324" y="210" width="220" height="156" rx="12" fill="#151517" stroke="#2a2f3a"/>
+  <svg x="386" y="240" width="96" height="96" viewBox="0 0 120 120">
+    <g color="#f9fafb">
+      <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"/>
+      <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"/>
+      <circle cx="92" cy="80" r="10" fill="#7aaaff"/>
+    </g>
+  </svg>
+
+  <rect x="88" y="382" width="456" height="64" rx="10" fill="#f5f7fa"/>
+  <svg x="112" y="406" width="16" height="16" viewBox="0 0 120 120">
+    <g color="#0f1115">
+      <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"/>
+      <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"/>
+      <circle cx="92" cy="80" r="10" fill="#2563eb"/>
+    </g>
+  </svg>
+  <svg x="160" y="402" width="24" height="24" viewBox="0 0 120 120">
+    <g color="#0f1115">
+      <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"/>
+      <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"/>
+      <circle cx="92" cy="80" r="10" fill="#2563eb"/>
+    </g>
+  </svg>
+  <svg x="216" y="398" width="32" height="32" viewBox="0 0 120 120">
+    <g color="#0f1115">
+      <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"/>
+      <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"/>
+      <circle cx="92" cy="80" r="10" fill="#2563eb"/>
+    </g>
+  </svg>
+  <svg x="280" y="390" width="48" height="48" viewBox="0 0 120 120">
+    <g color="#0f1115">
+      <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"/>
+      <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"/>
+      <circle cx="92" cy="80" r="10" fill="#2563eb"/>
+    </g>
+  </svg>
+  <text class="caption" x="352" y="420">16 / 24 / 32 / 48</text>
+
+  <!-- Panel 2: app tile -->
+  <rect x="616" y="154" width="520" height="316" rx="16" fill="#ffffff" stroke="#e3e7ee"/>
+  <text class="panel-title" x="640" y="190">应用图标 · 深色方块</text>
+
+  <rect x="640" y="210" width="160" height="160" rx="36" fill="#151517" stroke="#2a2f3a"/>
+  <svg x="664" y="234" width="112" height="112" viewBox="0 0 120 120">
+    <g color="#f9fafb">
+      <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"/>
+      <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"/>
+      <circle cx="92" cy="80" r="10" fill="#7aaaff"/>
+    </g>
+  </svg>
+
+  <rect x="824" y="266" width="64" height="64" rx="16" fill="#151517" stroke="#2a2f3a"/>
+  <svg x="836" y="278" width="40" height="40" viewBox="0 0 120 120">
+    <g color="#f9fafb">
+      <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"/>
+      <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"/>
+      <circle cx="92" cy="80" r="10" fill="#7aaaff"/>
+    </g>
+  </svg>
+
+  <rect x="912" y="278" width="40" height="40" rx="10" fill="#151517" stroke="#2a2f3a"/>
+  <svg x="919" y="285" width="26" height="26" viewBox="0 0 120 120">
+    <g color="#f9fafb">
+      <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"/>
+      <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"/>
+      <circle cx="92" cy="80" r="10" fill="#7aaaff"/>
+    </g>
+  </svg>
+  <text class="caption" x="824" y="360">160 / 64 / 40 px</text>
+  <text class="caption" x="640" y="410">深色底保证 favicon 在浅色标签栏清晰；蓝色节点保留识别点。</text>
+
+  <!-- Panel 3: lockup -->
+  <rect x="64" y="494" width="1072" height="280" rx="16" fill="#ffffff" stroke="#e3e7ee"/>
+  <text class="panel-title" x="88" y="530">横向组合 · 标志 + 字标</text>
+
+  <rect x="88" y="552" width="480" height="96" rx="12" fill="#ffffff" stroke="#e3e7ee"/>
+  <svg x="112" y="568" width="64" height="64" viewBox="0 0 120 120">
+    <g color="#0f1115">
+      <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"/>
+      <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"/>
+      <circle cx="92" cy="80" r="10" fill="#2563eb"/>
+    </g>
+  </svg>
+  <text class="wordmark" x="196" y="604" fill="#0f1115">LiteAgent</text>
+  <text class="tagline" x="198" y="622" fill="#81858c">LOCAL AGENT WORKBENCH</text>
+
+  <rect x="600" y="552" width="480" height="96" rx="12" fill="#151517" stroke="#2a2f3a"/>
+  <svg x="624" y="568" width="64" height="64" viewBox="0 0 120 120">
+    <g color="#f9fafb">
+      <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"/>
+      <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"/>
+      <circle cx="92" cy="80" r="10" fill="#7aaaff"/>
+    </g>
+  </svg>
+  <text class="wordmark" x="708" y="604" fill="#f9fafb">LiteAgent</text>
+  <text class="tagline" x="710" y="622" fill="#81858c">LOCAL AGENT WORKBENCH</text>
+
+  <text class="caption" x="88" y="696">标志中的实心圆角方块是 Host / 本地核心，向上和向右的两个圆点是可插拔能力。</text>
+  <text class="caption" x="88" y="718">整体轮廓构成 L，对应 LiteAgent 的首字母；去掉渐变、辉光和多余节点。</text>
+  <text class="caption" x="88" y="740">浅色使用 #2563eb，深色使用 #7aaaff；单色时两个节点都退为 currentColor 的 35%。</text>
+
+  <text class="foot" x="64" y="818">L-Core · 一个核心，两个插件节点，整体构成 L</text>
+  <text class="foot" x="946" y="818">16px legible / monochrome ready</text>
+</svg>

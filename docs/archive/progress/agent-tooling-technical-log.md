@@ -56,7 +56,7 @@ Session 只存事实；Prompter 决定模型可见内容；Agent 只做编排。
 
 ### A1. 工具矩阵
 
-`plugins/computer-tool` 提供 `computer` Capability，共 16 个工具：
+`../../../plugins/computer-tool` 提供 `computer` Capability，共 16 个工具：
 
 | 类别 | 工具 |
 |---|---|
@@ -113,31 +113,31 @@ Session 只存事实；Prompter 决定模型可见内容；Agent 只做编排。
 
 ### B1. Provider 声明
 
-- `internal/plugin/manifest.go` 增加 `tool_providers` 字段。
-- `internal/host/snapshot.go` 让 `host.plugins` 返回活动插件的 `tool_providers`。
+- `../../../internal/plugin/manifest.go` 增加 `tool_providers` 字段。
+- `../../../internal/host/snapshot.go` 让 `host.plugins` 返回活动插件的 `tool_providers`。
 - 各 Provider 在自己 `plugin.json` 声明能力，工具目录不再硬编码插件名。
 
 ### B2. Tools 发现
 
-- `plugins/tools/discover.go` 动态发现活动 Provider，再调用 `<capability>.info` 收集工具。
+- `../../../plugins/tools/discover.go` 动态发现活动 Provider，再调用 `<capability>.info` 收集工具。
 - `config.example.json` 从旧的 `capabilities` 白名单迁移到 `disabled_capabilities`。
 - 保存设置后立即失效目录缓存，下一次 `tool.list` 重新构建。
 
 ### B3. 设置面板
 
-- `plugins/tools/settings.go` 支持动态 Provider 列表读写。
-- `plugins/tools/ui/main.js` 根据运行时发现的 Provider 渲染复选框，不再硬编码字段。
+- `../../../plugins/tools/settings.go` 支持动态 Provider 列表读写。
+- `../../../plugins/tools/ui/main.js` 根据运行时发现的 Provider 渲染复选框，不再硬编码字段。
 - computer-tool 放入默认启动链路：`autostart=true`、shipped-plugins 的 core 分组、tools 的 `depends_on`。
 
 ### B4. 默认链路与构建
 
-- `scripts/shipped-plugins.conf` 把 computer-tool 放入 core 分组，默认随服务启动。
-- `plugins/tools/plugin.json` 的 `depends_on` 包含 computer-tool，保证启动顺序。
-- `scripts/build.ps1` / `build.sh` 的增量 hash 纳入插件的 `ui/` 目录，UI-only 改动也会刷新 dist 资产。
+- `../../../scripts/shipped-plugins.conf` 把 computer-tool 放入 core 分组，默认随服务启动。
+- `../../../plugins/tools/plugin.json` 的 `depends_on` 包含 computer-tool，保证启动顺序。
+- `../../../scripts/build.ps1` / `build.sh` 的增量 hash 纳入插件的 `ui/` 目录，UI-only 改动也会刷新 dist 资产。
 
 ### B5. 结果校验
 
-`plugins/tools/validation.go` 接受可选 `files`：
+`../../../plugins/tools/validation.go` 接受可选 `files`：
 
 - 最多 8 项。
 - MIME 必须是 `image/*`。
@@ -161,9 +161,9 @@ Session 只存事实；Prompter 决定模型可见内容；Agent 只做编排。
 相关改动：
 
 - `pluginsdk.File` 增加 `URL`、`Data`、`Mime`、`Name`。
-- `plugins/agent` 将工具图片写入 tool message Fact。
-- `plugins/session` 持久化 `files`，`session.messages` 原样返回。
-- `plugins/llm-openai` 支持多模态 parts；非视觉模型剥离工具图片。
+- `../../../plugins/agent` 将工具图片写入 tool message Fact。
+- `../../../plugins/session` 持久化 `files`，`session.messages` 原样返回。
+- `../../../plugins/llm-openai` 支持多模态 parts；非视觉模型剥离工具图片。
 - Session UI 渲染用户附件和工具结果图片，点击可放大。
 
 ---
@@ -380,62 +380,62 @@ dist 已重建 7 个目标，退出码 0。
 
 ### computer-tool
 
-- `plugins/computer-tool/plugin.json`
-- `plugins/computer-tool/info.go`
-- `plugins/computer-tool/handlers.go`
+- `../../../plugins/computer-tool/plugin.json`
+- `../../../plugins/computer-tool/info.go`
+- `../../../plugins/computer-tool/handlers.go`
 - `plugins/computer-tool/desktop*.go`
 - `plugins/computer-tool/browser*.go`
-- `plugins/computer-tool/websocket.go`
-- `plugins/computer-tool/result.go`
-- `plugins/computer-tool/config.go`
-- `plugins/computer-tool/README.md`
+- `../../../plugins/computer-tool/websocket.go`
+- `../../../plugins/computer-tool/result.go`
+- `../../../plugins/computer-tool/config.go`
+- `../../../plugins/computer-tool/README.md`
 
 ### 工具链路
 
-- `internal/plugin/manifest.go`
-- `internal/host/snapshot.go`
-- `plugins/tools/discover.go`
-- `plugins/tools/catalog.go`
-- `plugins/tools/settings.go`
-- `plugins/tools/validation.go`
-- `plugins/tools/ui/main.js`
+- `../../../internal/plugin/manifest.go`
+- `../../../internal/host/snapshot.go`
+- `../../../plugins/tools/discover.go`
+- `../../../plugins/tools/catalog.go`
+- `../../../plugins/tools/settings.go`
+- `../../../plugins/tools/validation.go`
+- `../../../plugins/tools/ui/main.js`
 
 ### 多模态
 
-- `pluginsdk/messages.go`
-- `plugins/agent/functions.go`
-- `plugins/session/store.go`
-- `plugins/session/functions.go`
-- `plugins/prompter/context.go`
-- `plugins/llm-openai/functions.go`
-- `plugins/session/ui/chat.js`
-- `plugins/session/ui/styles.js`
+- `../../../pluginsdk/messages.go`
+- `../../../plugins/agent/functions.go`
+- `../../../plugins/session/store.go`
+- `../../../plugins/session/functions.go`
+- `../../../plugins/prompter/context.go`
+- `../../../plugins/llm-openai/functions.go`
+- `../../../plugins/session/ui/chat.js`
+- `../../../plugins/session/ui/styles.js`
 
 ### 计划
 
-- `plugins/agent/plan.go`
-- `plugins/agent/plugin.go`
-- `plugins/agent/main.go`
-- `plugins/agent/plugin.json`
-- `plugins/agent/ui/main.js`
-- `internal/webui/web/app/shell/topbar.js`
+- `../../../plugins/agent/plan.go`
+- `../../../plugins/agent/plugin.go`
+- `../../../plugins/agent/main.go`
+- `../../../plugins/agent/plugin.json`
+- `../../../plugins/agent/ui/main.js`
+- `../../../internal/webui/web/app/shell/topbar.js`
 
 ### Harness 与本次修复
 
-- `plugins/prompter/prompt.go`
-- `plugins/prompter/functions.go`
-- `plugins/prompter/types.go`
-- `plugins/prompter/config.go`
-- `plugins/prompter/settings.go`
-- `plugins/agent/functions.go`
-- `plugins/agent/types.go`
-- `plugins/file-tools/read.go`
-- `plugins/file-tools/types.go`
-- `plugins/shell-tools/runner.go`
-- `plugins/shell-tools/types.go`
-- `plugins/python/execute.go`
-- `plugins/python/types.go`
-- `plugins/session/ui/store.js`
+- `../../../plugins/prompter/prompt.go`
+- `../../../plugins/prompter/functions.go`
+- `../../../plugins/prompter/types.go`
+- `../../../plugins/prompter/config.go`
+- `../../../plugins/prompter/settings.go`
+- `../../../plugins/agent/functions.go`
+- `../../../plugins/agent/types.go`
+- `../../../plugins/file-tools/read.go`
+- `../../../plugins/file-tools/types.go`
+- `../../../plugins/shell-tools/runner.go`
+- `../../../plugins/shell-tools/types.go`
+- `../../../plugins/python/execute.go`
+- `../../../plugins/python/types.go`
+- `../../../plugins/session/ui/store.js`
 
 ---
 

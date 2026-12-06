@@ -64,7 +64,7 @@ npx wrangler pages deploy
 
 ```bash
 curl -I https://你的域名/
-curl -I https://你的域名/assets/logo.svg
+curl -I https://你的域名/assets/logo-l-core.svg
 ```
 
 应该能看到 CSP、`X-Content-Type-Options` 和静态资源的长期缓存。

@@ -6,7 +6,8 @@ import { css, html, repeat } from "/platform/ui/lit.js";
 
 const ACTIVE_SESSION_EVENT = "liteagent:session-changed";
 const ACTIVE_SESSION_REQUEST = "liteagent:session-request";
-const REFRESH_MS = 2000;
+const TURN_SETTLED_EVENT = "liteagent:turn-settled";
+const PLAN_CHANGED_EVENT = "liteagent:plan-changed";
 
 const STYLES = css`
 	:host {
@@ -174,7 +175,6 @@ class AgentPlanPanel extends PluginElement {
 		this.loading = false;
 		this.error = "";
 		this.dialogOpen = false;
-		this.timer = 0;
 		this.loadSeq = 0;
 	}
 
@@ -182,14 +182,16 @@ class AgentPlanPanel extends PluginElement {
 		super.connectedCallback();
 		globalThis.addEventListener?.(ACTIVE_SESSION_EVENT, this.#onSessionChanged);
 		globalThis.addEventListener?.("liteagent:plan-open", this.#onPlanOpen);
+		globalThis.addEventListener?.(TURN_SETTLED_EVENT, this.#onTurnSettled);
+		globalThis.addEventListener?.(PLAN_CHANGED_EVENT, this.#onPlanChanged);
 		this.#requestActiveSession();
-		this.#startPoll();
 	}
 
 	disconnectedCallback() {
 		globalThis.removeEventListener?.(ACTIVE_SESSION_EVENT, this.#onSessionChanged);
 		globalThis.removeEventListener?.("liteagent:plan-open", this.#onPlanOpen);
-		this.#stopPoll();
+		globalThis.removeEventListener?.(TURN_SETTLED_EVENT, this.#onTurnSettled);
+		globalThis.removeEventListener?.(PLAN_CHANGED_EVENT, this.#onPlanChanged);
 		this.plan = null;
 		this.#notifyPlanState();
 		super.disconnectedCallback();
@@ -216,6 +218,19 @@ class AgentPlanPanel extends PluginElement {
 	#onSessionChanged = (event) => {
 		const id = String(event?.detail?.session_id || "");
 		this.#applySession(id);
+	};
+
+	// plan 面板不再 2 秒轮询：只在 turn 结束或 Session UI 发现新 plan fact 时拉取。
+	#onTurnSettled = (event) => {
+		const id = String(event?.detail?.session_id || "");
+		if (id && id !== this.sessionId) return;
+		if (this.sessionId) void this.#load();
+	};
+
+	#onPlanChanged = (event) => {
+		const id = String(event?.detail?.session_id || "");
+		if (id && id !== this.sessionId) return;
+		if (this.sessionId) void this.#load();
 	};
 
 	#requestActiveSession() {
@@ -250,17 +265,6 @@ class AgentPlanPanel extends PluginElement {
 		} catch {
 			// The Host topbar is optional; a failed event must not break the dock.
 		}
-	}
-
-	#startPoll() {
-		if (this.timer) return;
-		this.timer = setInterval(() => { void this.#load(); }, REFRESH_MS);
-	}
-
-	#stopPoll() {
-		if (!this.timer) return;
-		clearInterval(this.timer);
-		this.timer = 0;
 	}
 
 	async #load() {

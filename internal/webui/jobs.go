@@ -36,6 +36,7 @@ func (s *Server) serveCallStart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	record := s.callHub.begin(request.ID, request.Capability, request.Method, request.Payload, s.onCallStarted)
+	record.retain = true
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusAccepted)

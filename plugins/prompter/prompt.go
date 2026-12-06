@@ -110,7 +110,7 @@ func renderFailureGuard(summary string) string {
 	if summary == "" {
 		return ""
 	}
-	return "## Failure guard\n\n" + summary + " If several different calls are failing for the same goal, treat them as one failing approach. Do not repeat an identical failing call. Diagnose the error, change the tool or arguments, or tell the user what blocks you and what you need."
+	return "## Failure guard\n\n" + summary + "\n\nIf several different calls are failing for the same goal, treat them as one failing approach. Do not repeat an identical failing call. Diagnose the error, change the tool or arguments, or tell the user what blocks you and what you need."
 }
 
 func (c config) renderStatic(vars map[string]string) (string, error) {

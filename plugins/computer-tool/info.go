@@ -284,7 +284,7 @@ func (p *plugin) toolInfo() infoResponse {
 				Name:        "browser_navigate",
 				Description: "Navigate the controlled tab to an http, https, file, about or data URL and wait until readyState is complete.",
 				Parameters:  browserNavigateParameters,
-				Method:      "navigate",
+				Method:      "browser_navigate",
 			},
 			{
 				Name: "browser_snapshot",
@@ -292,39 +292,39 @@ func (p *plugin) toolInfo() infoResponse {
 					"Each element gets a ref such as e12. Pass that ref to browser_click or browser_type. " +
 					"Call this after every navigation or DOM change.",
 				Parameters: browserSnapshotParameters,
-				Method:     "snapshot",
+				Method:     "browser_snapshot",
 			},
 			{
 				Name: "browser_click",
 				Description: "Click an element by ref from browser_snapshot, by CSS selector, or at viewport coordinates x,y. " +
 					"The element is scrolled into view before the click.",
 				Parameters: browserClickParameters,
-				Method:     "click",
+				Method:     "browser_click",
 			},
 			{
 				Name: "browser_type",
 				Description: "Focus an element by ref or selector, optionally replace its content, insert text, and optionally press Enter. " +
 					"Use browser_press for keyboard shortcuts.",
 				Parameters: browserTypeParameters,
-				Method:     "type",
+				Method:     "browser_type",
 			},
 			{
 				Name:        "browser_press",
 				Description: "Press a key or chord in the controlled tab, for example enter, tab, ctrl+l, ctrl+c or alt+arrowleft.",
 				Parameters:  browserPressParameters,
-				Method:      "press",
+				Method:      "browser_press",
 			},
 			{
 				Name:        "browser_eval",
 				Description: "Evaluate a JavaScript expression in the controlled tab and return its JSON-serializable value.",
 				Parameters:  browserEvalParameters,
-				Method:      "eval",
+				Method:      "browser_eval",
 			},
 			{
 				Name:        "browser_screenshot",
 				Description: "Capture the controlled tab as PNG. full_page captures the whole scrollable page.",
 				Parameters:  browserScreenshotParameters,
-				Method:      "screenshot",
+				Method:      "browser_screenshot",
 			},
 			{
 				Name: "browser_close",
@@ -332,7 +332,7 @@ func (p *plugin) toolInfo() infoResponse {
 					"If the plugin launched the browser, the browser process is closed too; " +
 					"an externally connected browser is only detached.",
 				Parameters: browserCloseParameters,
-				Method:     "close",
+				Method:     "browser_close",
 			},
 		},
 	}

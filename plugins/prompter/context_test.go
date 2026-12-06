@@ -110,14 +110,42 @@ func TestFailureGuardSummaryStickyAfterSuccess(t *testing.T) {
 			{ID: "c", FunctionCall: pluginsdk.FunctionCall{Name: "file_read", Arguments: json.RawMessage(`{"path":"c"}`)}},
 			{ID: "d", FunctionCall: pluginsdk.FunctionCall{Name: "computer_screenshot", Arguments: json.RawMessage(`{"inline":true}`)}},
 		}},
-		{Seq: 3, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "a", Meta: json.RawMessage(`{"is_error":true}`)},
+		{Seq: 3, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "a", TextContent: "exit_code: 1\nstderr:\ncompile failed", Meta: json.RawMessage(`{"is_error":true}`)},
 		{Seq: 4, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "b", Meta: json.RawMessage(`{"is_error":true}`)},
 		{Seq: 5, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "c", Meta: json.RawMessage(`{"is_error":true}`)},
 		{Seq: 6, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "d", Meta: json.RawMessage(`{"is_error":false}`)},
 	}
 	got := failureGuardSummary(facts)
-	if !strings.Contains(got, "3 tool calls failed in this turn so far") {
+	if !strings.Contains(got, "3 tool calls failed since the last successful run") {
 		t.Fatalf("summary = %q", got)
+	}
+	if !strings.Contains(got, "Recent failures:") ||
+		!strings.Contains(got, `shell_execute({"command":"a"})`) ||
+		!strings.Contains(got, "exit_code: 1 stderr: compile failed") {
+		t.Fatalf("summary missing failure details = %q", got)
+	}
+}
+
+func TestFailureGuardSummaryClearsAfterSuccessStreak(t *testing.T) {
+	calls := make([]pluginsdk.ToolCall, 0, 5)
+	for _, id := range []string{"a", "b", "c", "d", "e"} {
+		calls = append(calls, pluginsdk.ToolCall{
+			ID:           id,
+			FunctionCall: pluginsdk.FunctionCall{Name: "shell_execute", Arguments: json.RawMessage(`{"command":"` + id + `"}`)},
+		})
+	}
+	facts := []sessionFact{
+		{Seq: 1, Type: factTypeMessage, Role: pluginsdk.RoleUser, TextContent: "do it"},
+		{Seq: 2, Type: factTypeMessage, Role: pluginsdk.RoleAssistant, ToolCalls: calls},
+		{Seq: 3, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "a", Meta: json.RawMessage(`{"is_error":true}`)},
+		{Seq: 4, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "b", Meta: json.RawMessage(`{"is_error":true}`)},
+		{Seq: 5, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "c", Meta: json.RawMessage(`{"is_error":true}`)},
+		// 连续 2 次成功视为已切换策略，不再翻旧账。
+		{Seq: 6, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "d", Meta: json.RawMessage(`{"is_error":false}`)},
+		{Seq: 7, Type: factTypeMessage, Role: pluginsdk.RoleTool, ToolCallID: "e", Meta: json.RawMessage(`{"is_error":false}`)},
+	}
+	if got := failureGuardSummary(facts); got != "" {
+		t.Fatalf("summary = %q, want empty after success streak", got)
 	}
 }
 

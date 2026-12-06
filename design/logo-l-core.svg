@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="LiteAgent L-Core mark">
+  <g color="#0f1115">
+    <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+    <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"/>
+    <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"/>
+    <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"/>
+    <circle cx="92" cy="80" r="10" fill="#2563eb"/>
+  </g>
+</svg>

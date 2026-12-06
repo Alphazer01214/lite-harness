@@ -145,6 +145,23 @@ type toolCallSignature struct {
 	args string
 }
 
+// toolOutcome 是一次工具结果事实的简化视图，供失败守卫统计与展示。
+type toolOutcome struct {
+	name  string
+	args  string
+	sig   string
+	isErr bool
+	text  string
+}
+
+// failureGuardResetAfterSuccesses 是累计失败计数的清零阈值：连续这么多次
+// 工具调用成功后，认为已经切换了失败策略，守卫不再翻旧账。
+const failureGuardResetAfterSuccesses = 2
+
+// failureGuardDetailLimit 是守卫里附带的具体失败调用条数上限；只列最近几次，
+// 避免把整段历史工具输出塞进模型上下文。
+const failureGuardDetailLimit = 3
+
 // failureGuardSummary 只依赖消息与工具结果事实，不感知具体工具实现。
 // 当一个 turn 内出现连续失败、同一调用重复失败或单一工具反复失败时，
 // 返回一段给模型的护栏摘要；否则返回空。
@@ -166,12 +183,7 @@ func failureGuardSummary(facts []sessionFact) string {
 		}
 	}
 
-	type outcome struct {
-		name  string
-		sig   string
-		isErr bool
-	}
-	outcomes := make([]outcome, 0, 16)
+	outcomes := make([]toolOutcome, 0, 16)
 	for _, fact := range facts {
 		if fact.Type != factTypeMessage || fact.Role != pluginsdk.RoleTool ||
 			fact.Seq <= lastUserSeq || fact.ToolCallID == "" {
@@ -187,10 +199,12 @@ func failureGuardSummary(facts []sessionFact) string {
 			}
 		}
 		call := calls[fact.ToolCallID]
-		outcomes = append(outcomes, outcome{
+		outcomes = append(outcomes, toolOutcome{
 			name:  call.name,
+			args:  call.args,
 			sig:   call.name + "\x00" + call.args,
 			isErr: isErr,
+			text:  fact.TextContent,
 		})
 	}
 	if len(outcomes) == 0 {
@@ -204,10 +218,24 @@ func failureGuardSummary(facts []sessionFact) string {
 	sigErrors := make(map[string]int)
 	toolErrors := make(map[string]int)
 	totalErrors := 0
-	for _, item := range outcomes {
+	successStreak := 0
+	// episodeStart 标记当前这段连续失败从哪条结果开始；连续成功后清零，
+	// 守卫只描述最近一段失败，不翻整个 turn 的旧账。
+	episodeStart := 0
+	for index, item := range outcomes {
 		if !item.isErr {
+			successStreak++
+			// 连续成功说明已经走出失败策略：清空累计计数，避免长 turn 里
+			// 历史失败一直触发守卫。单次成功不清零，保留 F3 的粘滞语义。
+			if successStreak >= failureGuardResetAfterSuccesses {
+				sigErrors = make(map[string]int)
+				toolErrors = make(map[string]int)
+				totalErrors = 0
+				episodeStart = index + 1
+			}
 			continue
 		}
+		successStreak = 0
 		totalErrors++
 		if item.name == "" {
 			continue
@@ -239,15 +267,70 @@ func failureGuardSummary(facts []sessionFact) string {
 	if maxToolCount >= 3 {
 		parts = append(parts, fmt.Sprintf("tool %q failed %d times", maxToolName, maxToolCount))
 	}
-	// 守卫在本 turn 内保持粘滞：即使最近一次调用成功，累计失败也继续提示，
-	// 避免模型在“失败-成功-失败”之间反复回到同一策略。
+	// 守卫在 turn 内保持粘滞，但连续成功会清零：失败-成功-失败交替时
+	// 继续提示；已经连续成功多次后不再累计历史失败，避免守卫一直变吵。
 	if totalErrors >= 3 {
-		parts = append(parts, fmt.Sprintf("%d tool calls failed in this turn so far", totalErrors))
+		parts = append(parts, fmt.Sprintf("%d tool calls failed since the last successful run", totalErrors))
 	}
 	if len(parts) == 0 {
 		return ""
 	}
-	return strings.Join(parts, "; ") + "."
+	summary := strings.Join(parts, "; ") + "."
+	if details := failureGuardDetails(outcomes[episodeStart:]); len(details) > 0 {
+		summary += "\nRecent failures:\n" + strings.Join(details, "\n")
+	}
+	return summary
+}
+
+// failureGuardDetails 列出最近几次失败调用的参数与输出摘要，让模型不用回翻
+// 工具结果就能看到具体命令和错误。按调用签名去重，只保留最近一条。
+func failureGuardDetails(outcomes []toolOutcome) []string {
+	seen := make(map[string]bool)
+	details := make([]string, 0, failureGuardDetailLimit)
+	for i := len(outcomes) - 1; i >= 0 && len(details) < failureGuardDetailLimit; i-- {
+		item := outcomes[i]
+		if !item.isErr {
+			continue
+		}
+		sig := item.sig
+		if sig == "" {
+			sig = item.name
+		}
+		if seen[sig] {
+			continue
+		}
+		seen[sig] = true
+		name := item.name
+		if name == "" {
+			name = "tool"
+		}
+		line := "- " + name
+		if args := compactGuardText(item.args, 160); args != "" {
+			line += "(" + args + ")"
+		}
+		if text := compactGuardText(item.text, 220); text != "" {
+			line += ": " + text
+		}
+		details = append(details, line)
+	}
+	for i, j := 0, len(details)-1; i < j; i, j = i+1, j-1 {
+		details[i], details[j] = details[j], details[i]
+	}
+	return details
+}
+
+// compactGuardText 把任意工具参数/输出压成单行摘要并截断，避免守卫本身
+// 变成新的上下文噪声。
+func compactGuardText(text string, limit int) string {
+	compact := strings.Join(strings.Fields(text), " ")
+	if compact == "" {
+		return ""
+	}
+	runes := []rune(compact)
+	if len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return compact
 }
 
 // trimToolImages keeps only the newest limit images attached to tool results.

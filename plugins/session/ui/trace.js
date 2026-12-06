@@ -151,7 +151,9 @@ export class SessionTrace extends PluginElement {
 		if (this.hidden) return;
 		const badge = this.renderRoot.querySelector(".count");
 		if (!badge) return;
-		const value = String(state.factsTotal || state.facts.length);
+		const loaded = state.facts.length;
+		const total = Number(state.factsTotal) || loaded;
+		const value = loaded === total ? String(total) : `${loaded}/${total}`;
 		if (badge.textContent !== value) badge.textContent = value;
 	}
 
@@ -186,7 +188,7 @@ export class SessionTrace extends PluginElement {
 			<div class="trace">
 				<div class="head">
 					<span class="head-title">记录</span>
-					<span class="count">${state.factsTotal || facts.length}</span>
+					<span class="count">${facts.length === (Number(state.factsTotal) || facts.length) ? facts.length : `${facts.length}/${state.factsTotal}`}</span>
 					<button class="icon-button" type="button" title="刷新记录" ?disabled=${!ready || loading} @click=${this.#onRefresh}>${this.#ui.refresh}</button>
 				</div>
 				<div class="filters">

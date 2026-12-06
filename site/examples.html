@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>案例：搭建钢琴音频自动转录工作流 — LiteAgent</title>
+  <meta name="description" content="LiteAgent 案例：从一段 4:51 的钢琴音频出发，从零搭一套 9 模块的自动转录工作流，输出 MIDI、9 页乐谱 PDF 和 PNG。">
+  <meta name="theme-color" content="#ffffff" id="themeColor">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="案例：搭建钢琴音频自动转录工作流 — LiteAgent">
+  <meta property="og:description" content="四引擎对比、9 模块流水线、MIDI/PDF/PNG 导出与全量校验，全部发生在一个会话里。">
+  <meta property="og:image" content="https://raw.githubusercontent.com/Alphazer01214/my-go-lite-agent/main/site/assets/cases/sirius/score-page-01.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/logo-l-core.svg" type="image/svg+xml">
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="styles.css">
+  <script src="main.js" defer></script>
+</head>
+<body id="top" class="case-page">
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html" aria-label="LiteAgent 首页">
+        <svg class="brand-mark" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+          <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"></path>
+          <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"></path>
+          <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"></circle>
+          <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"></rect>
+          <circle class="logo-accent" cx="92" cy="80" r="10"></circle>
+        </svg>
+        <span>LiteAgent</span>
+      </a>
+      <div class="header-actions">
+        <nav class="nav" id="nav" aria-label="主导航">
+          <a href="index.html#features">特性</a>
+          <a href="index.html#plugin-sdk">插件</a>
+          <a href="index.html#preview">界面</a>
+          <a href="examples.html" aria-current="page">案例</a>
+          <a href="index.html#stack">技术栈</a>
+          <a href="index.html#start">开发</a>
+          <a class="nav-github" href="https://github.com/Alphazer01214/my-go-lite-agent" target="_blank" rel="noreferrer">GitHub ↗</a>
+        </nav>
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换深浅色" title="切换深浅色">
+          <span class="theme-icon theme-icon-sun" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="3.1"></circle><path d="M8 1.4v1.4M8 13.2v1.4M1.4 8h1.4M13.2 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1"></path></svg>
+          </span>
+          <span class="theme-icon theme-icon-moon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8 5.6 5.6 0 1 0 13.2 9.6Z"></path></svg>
+          </span>
+        </button>
+        <button class="nav-toggle" id="navToggle" type="button" aria-expanded="false" aria-controls="nav">菜单</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="case-hero">
+      <div class="container case-hero-inner">
+        <div class="case-hero-copy reveal">
+          <p class="eyebrow">CASE 01 · PIPELINE BUILD</p>
+          <h1>搭建钢琴音频<br><span class="grad">自动转录工作流</span></h1>
+          <p class="lead">不是跑一次命令，而是把音频预处理、钢琴转录、MIDI 生成、乐谱排版和校验拆成 9 个可复用模块，最后用一首 4:51 的钢琴曲完成端到端验收。</p>
+          <div class="case-meta" aria-label="案例关键数据">
+            <span>4:51 原曲</span>
+            <span>3 模型对比</span>
+            <span>9 个模块</span>
+            <span>2489 音符</span>
+            <span>9 页乐谱</span>
+          </div>
+        </div>
+        <aside class="case-hero-note reveal">
+          <span>SESSION REPLAY</span>
+          <p>左侧是搭建过程，右侧是模型对比、流水线和最终产物。滚动对话，右侧会跟着高亮当前阶段。</p>
+          <a class="btn btn-ghost" href="#workbench">进入回放</a>
+        </aside>
+      </div>
+    </section>
+
+    <section class="case-audio-wrap">
+      <div class="container">
+        <div class="case-audio">
+          <div class="case-audio-copy">
+            <span>OUTPUT AUDIO</span>
+            <strong>シリウスの心臓.mp3</strong>
+            <p>转录效果</p>
+          </div>
+          <audio controls preload="none" src="assets/cases/sirius/sirius.mp3"></audio>
+        </div>
+      </div>
+    </section>
+
+    <section class="case-workbench" id="workbench">
+      <div class="container">
+        <div class="workbench-shell">
+          <aside class="workbench-side" aria-label="会话列表">
+            <div class="side-head">会话</div>
+            <div class="side-item is-active">
+              <span class="side-dot" aria-hidden="true"></span>
+              <span>sirius</span>
+            </div>
+            <div class="side-item">
+              <span class="side-dot" aria-hidden="true"></span>
+              <span>excerpt_44</span>
+            </div>
+            <div class="side-item">
+              <span class="side-dot" aria-hidden="true"></span>
+              <span>bench_models</span>
+            </div>
+            <div class="side-foot">workspace / piano</div>
+          </aside>
+
+          <div class="workbench-chat">
+            <div class="workbench-head">
+              <div class="workbench-title">
+                <h2>搭建钢琴音频自动转录工作流</h2>
+                <p>workspace: piano · model: deepseek-flash · 1 turn</p>
+              </div>
+              <span class="session-state">已完成</span>
+            </div>
+
+            <div class="chat-scroll">
+              <div class="chat-column">
+                <section class="stage" id="stage-input" data-stage="input">
+                  <span class="stage-tag">01 · 任务与环境</span>
+
+                  <div class="msg user">
+                    <div class="bubble">搭建一套可复用的钢琴音频自动转录工作流：输入音频，输出 MIDI、乐谱 PNG 和 PDF。先读 AGENT.md，优先复用现有模型、MuseScore 和 ffmpeg。</div>
+                  </div>
+
+                  <div class="msg assistant">
+                    <details class="reasoning">
+                      <summary>思考 · 工作区几乎是空的</summary>
+                      <div class="reasoning-body">E:\piano 里只有原曲、muscriptor 权重和 AGENTS.md；AGENTS.md 提到的 tools/ 目录并不存在，所以要从零搭。先核对 py314、GPU、MuseScore、ffmpeg 和三个模型的权重。</div>
+                    </details>
+
+                    <div class="body">
+                      <p>先确认环境和源音频，再从零搭流水线。</p>
+                    </div>
+
+                    <div class="plan-card">
+                      <div class="plan-head">
+                        <span>任务计划</span>
+                        <span>8/8</span>
+                      </div>
+                      <ol class="plan-list">
+                        <li class="done">核实环境（py314、GPU、MuseScore、ffmpeg）</li>
+                        <li class="done">模型实测对比（PTI 主引擎，TransKun 交叉校验）</li>
+                        <li class="done">模块化工程（9 模块 + CLI + 配置）</li>
+                        <li class="done">端到端跑通（主曲 16.5 s）</li>
+                        <li class="done">排版：9 页、每行 4 小节、和弦不拆声部、不可见休止</li>
+                        <li class="done">时序：100% 写入、残差 0.15 ms、chroma 0.912</li>
+                        <li class="done">README + benchmark 工具 + 临时文件清理</li>
+                        <li class="done">最终重跑确认无回退，抽看首/中/末页成品</li>
+                      </ol>
+                    </div>
+
+                    <details class="tool-card">
+                      <summary class="tool-head">
+                        <span class="tool-icon" aria-hidden="true">EN</span>
+                        <span class="tool-name">环境核对</span>
+                        <span class="tool-summary">py314 · RTX 5060 8.5 GB · MuseScore 4.5.2</span>
+                        <span class="tool-meta">
+                          <span class="tool-duration">通过</span>
+                          <span class="tool-status ok">完成</span>
+                        </span>
+                      </summary>
+                      <div class="tool-body">
+                        <div class="tool-kv">
+                          <div><span>Python</span><strong>py314 · 3.14.7</strong></div>
+                          <div><span>GPU</span><strong>RTX 5060 · 8.55 GB</strong></div>
+                          <div><span>打谱 / 解码</span><strong>MuseScore / ffmpeg</strong></div>
+                        </div>
+                      </div>
+                    </details>
+
+                    <details class="tool-card">
+                      <summary class="tool-head">
+                        <span class="tool-icon" aria-hidden="true">AU</span>
+                        <span class="tool-name">ffprobe</span>
+                        <span class="tool-summary">291.417 s · 44.1 kHz · stereo</span>
+                        <span class="tool-meta">
+                          <span class="tool-duration">0.1 s</span>
+                          <span class="tool-status ok">完成</span>
+                        </span>
+                      </summary>
+                      <div class="tool-body">
+                        <div class="tool-kv">
+                          <div><span>源音频</span><strong>シリウスの心臓.mp3</strong></div>
+                          <div><span>时长</span><strong>291.417 s</strong></div>
+                          <div><span>采样 / 声道</span><strong>44.1 kHz / 2</strong></div>
+                        </div>
+                      </div>
+                    </details>
+                  </div>
+                </section>
+
+                <section class="stage" id="stage-design" data-stage="design">
+                  <span class="stage-tag">02 · 模型选型</span>
+
+                  <div class="msg assistant">
+                    <div class="body">
+                      <p>先用同一段 48 秒真实音频跑三个模型，再把输出 MIDI 重新合成音频，和原曲做 chroma 与起音包络对比。</p>
+                    </div>
+
+                    <div class="engine-grid">
+                      <details class="tool-card engine-card">
+                        <summary class="tool-head">
+                          <span class="tool-icon" aria-hidden="true">PTI</span>
+                          <span class="tool-name">Piano Transcription</span>
+                          <span class="tool-summary">467 音符 · chroma 0.925</span>
+                          <span class="tool-meta">
+                            <span class="tool-duration">14.0 s</span>
+                            <span class="tool-status ok">主引擎</span>
+                          </span>
+                        </summary>
+                        <div class="tool-body">
+                          <div class="tool-kv">
+                            <div><span>起音相关</span><strong>0.727</strong></div>
+                            <div><span>踏板 / 力度</span><strong>CC64 · 43–105</strong></div>
+                          </div>
+                        </div>
+                      </details>
+
+                      <details class="tool-card engine-card">
+                        <summary class="tool-head">
+                          <span class="tool-icon" aria-hidden="true">TK</span>
+                          <span class="tool-name">TransKun 2.0</span>
+                          <span class="tool-summary">473 音符 · chroma 0.800</span>
+                          <span class="tool-meta">
+                            <span class="tool-duration">8.7 s</span>
+                            <span class="tool-status info">交叉校验</span>
+                          </span>
+                        </summary>
+                        <div class="tool-body">
+                          <div class="tool-kv">
+                            <div><span>起音相关</span><strong>0.716</strong></div>
+                            <div><span>备注</span><strong>中位时值 0.13 s</strong></div>
+                          </div>
+                        </div>
+                      </details>
+
+                      <details class="tool-card engine-card">
+                        <summary class="tool-head">
+                          <span class="tool-icon" aria-hidden="true">MS</span>
+                          <span class="tool-name">MuScriptor Medium</span>
+                          <span class="tool-summary">430 音符 · chroma 0.622</span>
+                          <span class="tool-meta">
+                            <span class="tool-duration">16.0 s</span>
+                            <span class="tool-status">淘汰</span>
+                          </span>
+                        </summary>
+                        <div class="tool-body">
+                          <div class="tool-kv">
+                            <div><span>起音相关</span><strong>-0.237</strong></div>
+                            <div><span>问题</span><strong>首音晚 1.4 s</strong></div>
+                          </div>
+                        </div>
+                      </details>
+                    </div>
+
+                    <div class="body">
+                      <p>MuScriptor 的首音晚 1.4 秒，起音相关为负，时间轴和音频不一致；TransKun 中位时值 0.13 秒，音符太碎。PTI 的 chroma 0.925 / 起音 0.727 最好，保留 TransKun 做交叉校验。</p>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="stage" id="stage-build" data-stage="build">
+                  <span class="stage-tag">03 · 工程实现</span>
+
+                  <div class="msg assistant">
+                    <div class="body">
+                      <p>把流程拆成 9 个模块，统一 CLI 入口；模型输出按音频 SHA1 + 引擎缓存，改排版参数不重跑 GPU。</p>
+                    </div>
+
+                    <details class="tool-card">
+                      <summary class="tool-head">
+                        <span class="tool-icon" aria-hidden="true">MD</span>
+                        <span class="tool-name">piano_pipeline/</span>
+                        <span class="tool-summary">9 模块 + CLI + config</span>
+                        <span class="tool-meta">
+                          <span class="tool-duration">从零搭建</span>
+                          <span class="tool-status ok">完成</span>
+                        </span>
+                      </summary>
+                      <div class="tool-body">
+                        <div class="module-grid">
+                          <div class="module-item"><strong>config.py</strong>参数与 JSON 覆盖</div>
+                          <div class="module-item"><strong>audio.py</strong>解码 / 归一化 / 高通</div>
+                          <div class="module-item"><strong>engines.py</strong>三模型封装 + 缓存</div>
+                          <div class="module-item"><strong>midi_io.py</strong>清洗 + tempo map + CC64</div>
+                          <div class="module-item"><strong>rhythm.py</strong>拍点 / 拍号 / 量化</div>
+                          <div class="module-item"><strong>hands.py</strong>左右手 / 声部</div>
+                          <div class="module-item"><strong>score.py</strong>MusicXML 排谱</div>
+                          <div class="module-item"><strong>render.py</strong>MuseScore 导出</div>
+                          <div class="module-item"><strong>validate.py</strong>MIDI / XML / 音频校验</div>
+                        </div>
+                      </div>
+                    </details>
+
+                    <details class="tool-card">
+                      <summary class="tool-head">
+                        <span class="tool-icon" aria-hidden="true">CLI</span>
+                        <span class="tool-name">transcribe.py</span>
+                        <span class="tool-summary">一条命令完成转录</span>
+                        <span class="tool-meta">
+                          <span class="tool-duration">16.5 s</span>
+                          <span class="tool-status ok">跑通</span>
+                        </span>
+                      </summary>
+                      <div class="tool-body">
+                        <pre class="tool-pre">D:\Code\Miniconda\envs\py314\python.exe E:\piano\transcribe.py "E:\piano\シリウスの心臓\シリウスの心臓.mp3" --name sirius</pre>
+                      </div>
+                    </details>
+
+                    <div class="body">
+                      <p>首次整曲推理 52.8 秒；命中缓存后 16.5 秒。中间结果都在 work/&lt;name&gt;/stages/，可以断点续跑。</p>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="stage" id="stage-notate" data-stage="notate">
+                  <span class="stage-tag">04 · 乐谱排版</span>
+
+                  <div class="msg assistant">
+                    <div class="body">
+                      <p>乐谱不是把 MIDI 直接丢给 MuseScore。第一版 2 页塞了 179 小节，换谱表时游标没回退导致左右手错位，量化误差 44.8 ms。逐项修。</p>
+                    </div>
+
+                    <details class="tool-card">
+                      <summary class="tool-head">
+                        <span class="tool-icon" aria-hidden="true">SC</span>
+                        <span class="tool-name">score.py</span>
+                        <span class="tool-summary">MusicXML 排谱 · 2 页 → 9 页</span>
+                        <span class="tool-meta">
+                          <span class="tool-duration">已修正</span>
+                          <span class="tool-status ok">完成</span>
+                        </span>
+                      </summary>
+                      <div class="tool-body">
+                        <div class="tool-kv">
+                          <div><span>分页</span><strong>9 页 · 每页 5–6 行</strong></div>
+                          <div><span>每行</span><strong>4 小节 · 末行均衡</strong></div>
+                          <div><span>谱表</span><strong>大谱表 · ≤2 声部</strong></div>
+                        </div>
+                        <div class="tool-kv">
+                          <div><span>量化</span><strong>16 分网格 · 8.7 ms</strong></div>
+                          <div><span>连音</span><strong>跨小节自动延音线</strong></div>
+                          <div><span>休止</span><strong>第二声部不可见休止</strong></div>
+                        </div>
+                      </div>
+                    </details>
+
+                    <figure class="case-figure">
+                      <button class="shot-btn" type="button" data-full="assets/cases/sirius/score-page-01.png" data-caption="最终乐谱第 1 页：大谱表、3/4 拍、E♭ 大调，每行 4 小节。">
+                        <img src="assets/cases/sirius/score-page-01.png" width="1653" height="2339" loading="lazy" alt="最终乐谱第 1 页">
+                      </button>
+                      <figcaption>最终乐谱 · 第 1 页 / 共 9 页</figcaption>
+                    </figure>
+
+                    <div class="body">
+                      <p>最终 179 小节、3/4 拍、E♭ 大调，9 页 A4；每行 4 小节，末行自动均衡。和弦按同起同止整体分配声部，符干不再打架。</p>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="stage" id="stage-verify" data-stage="verify">
+                  <span class="stage-tag">05 · 校验与交付</span>
+
+                  <div class="msg assistant">
+                    <div class="body">
+                      <p>最后用报告校验，而不是只看文件是否存在。</p>
+                    </div>
+
+                    <details class="tool-card">
+                      <summary class="tool-head">
+                        <span class="tool-icon" aria-hidden="true">QC</span>
+                        <span class="tool-name">validate.py</span>
+                        <span class="tool-summary">全部校验通过</span>
+                        <span class="tool-meta">
+                          <span class="tool-duration">report.json</span>
+                          <span class="tool-status ok">完成</span>
+                        </span>
+                      </summary>
+                      <div class="tool-body">
+                        <div class="pass-grid">
+                          <span class="pass-chip">MIDI 结构</span>
+                          <span class="pass-chip">100% 音符写入</span>
+                          <span class="pass-chip">音频一致性</span>
+                          <span class="pass-chip">乐谱结构</span>
+                          <span class="pass-chip">页面图像</span>
+                        </div>
+                        <div class="tool-kv">
+                          <div><span>MIDI</span><strong>type 1 · PPQ 960 · 452 CC64</strong></div>
+                          <div><span>音符</span><strong>2489/2489 · 残差 0.15 ms</strong></div>
+                          <div><span>音频</span><strong>chroma 0.912 · onset 0.878</strong></div>
+                        </div>
+                        <div class="tool-kv">
+                          <div><span>乐谱</span><strong>179 小节 · 9 页</strong></div>
+                          <div><span>量化</span><strong>8.7 ms</strong></div>
+                          <div><span>产物</span><strong>MIDI / PDF / PNG / JSON</strong></div>
+                        </div>
+                      </div>
+                    </details>
+
+                    <div class="final-card">
+                      <div class="final-head">完成</div>
+                      <ul>
+                        <li>4:51 音频 → 2489 音符 / 226 段踏板 / 3/4 拍 / 179 小节 / 9 页，16.5 s（含缓存）。</li>
+                        <li>主引擎 PTI（chroma 0.925 / 起音 0.727）；TransKun 交叉校验；MuScriptor 因时间轴漂移淘汰。</li>
+                        <li>输出：output.mid、output.pdf（9 页 A4）、output.png、page-01..09.png、report.json。</li>
+                        <li>限制：踏板只进 MIDI、极端音区用加线、16 分网格、每谱表最多 2 声部、力度不标谱面、末段延音线较密。</li>
+                      </ul>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+
+          <aside class="workbench-rail" aria-label="产物与指标">
+            <div class="rail-head">
+              <span>产物与指标</span>
+              <span class="rail-live">滚动联动</span>
+            </div>
+
+            <div class="rail-body">
+              <div class="rail-metrics">
+                <div><strong>4:51</strong><span>原曲</span></div>
+                <div><strong>9</strong><span>模块</span></div>
+                <div><strong>2489</strong><span>音符</span></div>
+                <div><strong>9</strong><span>页乐谱</span></div>
+              </div>
+
+              <article class="artifact is-active" data-stage="input">
+                <span class="artifact-kicker">01 · 任务</span>
+                <h3>从零搭一套工作流</h3>
+                <p>输入 4:51 钢琴录音，输出 MIDI、乐谱 PNG 和可打印 PDF。</p>
+                <div class="artifact-kv"><span>工作区</span><strong>piano/</strong></div>
+                <div class="artifact-kv"><span>源音频</span><strong>291.417 s · stereo</strong></div>
+                <div class="artifact-kv"><span>起点</span><strong>只有原曲和模型权重</strong></div>
+                <a class="artifact-jump" href="#stage-input">定位对话</a>
+              </article>
+
+              <article class="artifact" data-stage="design">
+                <span class="artifact-kicker">02 · 选型</span>
+                <h3>三个模型，一个主引擎</h3>
+                <table class="artifact-table">
+                  <thead>
+                    <tr><th>引擎</th><th>chroma</th><th>起音</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr class="is-best"><td>PTI</td><td>0.925</td><td>0.727</td></tr>
+                    <tr><td>TransKun</td><td>0.800</td><td>0.716</td></tr>
+                    <tr><td>MuScriptor</td><td>0.622</td><td>-0.237</td></tr>
+                  </tbody>
+                </table>
+                <p>判定方式：重合成音频 vs 原音频，不只看音符数。</p>
+                <a class="artifact-jump" href="#stage-design">定位对话</a>
+              </article>
+
+              <article class="artifact" data-stage="build">
+                <span class="artifact-kicker">03 · 工程</span>
+                <h3>9 模块 + CLI + 配置</h3>
+                <div class="artifact-kv"><span>预处理</span><strong>audio / config</strong></div>
+                <div class="artifact-kv"><span>转录与 MIDI</span><strong>engines / midi_io</strong></div>
+                <div class="artifact-kv"><span>排谱与导出</span><strong>score / render</strong></div>
+                <div class="artifact-kv"><span>质量校验</span><strong>validate / pipeline</strong></div>
+                <a class="artifact-jump" href="#stage-build">定位对话</a>
+              </article>
+
+              <article class="artifact" data-stage="notate">
+                <span class="artifact-kicker">04 · 乐谱</span>
+                <h3>179 小节，9 页 A4</h3>
+                <button class="artifact-shot shot-btn" type="button" data-full="assets/cases/sirius/score-page-01.png" data-caption="最终乐谱第 1 页：大谱表、3/4 拍、E♭ 大调，每行 4 小节。">
+                  <img src="assets/cases/sirius/score-page-01.png" width="1653" height="2339" loading="lazy" alt="最终乐谱第 1 页">
+                </button>
+                <div class="artifact-kv"><span>拍号 / 调性</span><strong>3/4 · E♭</strong></div>
+                <div class="artifact-kv"><span>排版</span><strong>4 小节/行 · 5–6 行/页</strong></div>
+                <div class="artifact-kv"><span>量化</span><strong>8.7 ms</strong></div>
+                <a class="artifact-jump" href="#stage-notate">定位对话</a>
+              </article>
+
+              <article class="artifact" data-stage="verify">
+                <span class="artifact-kicker">05 · 校验</span>
+                <h3>全部校验通过</h3>
+                <div class="artifact-kv"><span>音符写入</span><strong>2489 / 2489</strong></div>
+                <div class="artifact-kv"><span>残差均值</span><strong>0.15 ms</strong></div>
+                <div class="artifact-kv"><span>音频一致性</span><strong>chroma 0.912</strong></div>
+                <div class="artifact-kv"><span>起音相关</span><strong>0.878</strong></div>
+                <div class="artifact-note">踏板只在 MIDI；极端音区用加线；节奏限制在 16 分网格。</div>
+                <a class="artifact-jump" href="#stage-verify">定位对话</a>
+              </article>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="section case-notes">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">BOUNDARIES</p>
+          <h2>案例的边界</h2>
+          <p>这里展示的是一套可复用的工作流和真实运行数据，不是一份正式出版谱。</p>
+        </div>
+        <div class="case-note-grid reveal">
+          <article class="case-note-card">
+            <h3>可复用的工程</h3>
+            <p>9 个模块 + CLI + JSON 配置；模型输出按音频 SHA1 缓存，换排版参数不重跑 GPU，第二首 4/4 曲目也跑通了。</p>
+          </article>
+          <article class="case-note-card">
+            <h3>已知限制</h3>
+            <p>踏板只写 MIDI，不画谱面；极端音区用加线，未自动 8va/8vb；三连音会吸附到 16 分网格；每谱表最多 2 声部。</p>
+          </article>
+          <article class="case-note-card">
+            <h3>音频与版权</h3>
+            <p>原曲音频仅用于案例试听，版权归原作者所有；谱面是自动转录结果，不作为正式出版谱使用。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div class="footer-brand">
+        <img src="assets/logo-l-core.svg" width="34" height="34" alt="">
+        <p>本地优先的 Go Agent 工作台。<br>工作区留在本机，能力来自插件。</p>
+      </div>
+      <div class="footer-links">
+        <h4>项目</h4>
+        <a href="https://github.com/Alphazer01214/my-go-lite-agent" target="_blank" rel="noreferrer">GitHub</a>
+        <a href="index.html#start">开发</a>
+        <a href="index.html#features">特性</a>
+      </div>
+      <div class="footer-links">
+        <h4>案例</h4>
+        <a href="examples.html">钢琴转录工作流</a>
+        <a href="index.html#plugin-sdk">插件 SDK</a>
+        <a href="https://github.com/Alphazer01214/my-go-lite-agent/blob/main/ARCHITECTURE.md" target="_blank" rel="noreferrer">架构</a>
+        <a href="https://github.com/Alphazer01214/my-go-lite-agent/tree/main/plugins" target="_blank" rel="noreferrer">插件契约</a>
+      </div>
+    </div>
+    <div class="container footer-bottom">
+      <span>© 2026 LiteAgent</span>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" id="lightbox" aria-label="截图预览">
+    <button class="lightbox-close" type="button" aria-label="关闭">×</button>
+    <img id="lightboxImg" alt="">
+    <p id="lightboxCaption"></p>
+  </dialog>
+</body>
+</html>
