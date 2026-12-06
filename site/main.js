@@ -34,6 +34,50 @@
     });
   }
 
+  const themeToggle = document.getElementById("themeToggle");
+  if (themeToggle) {
+    const themeKey = "liteagent.theme";
+    const themeColor = document.getElementById("themeColor");
+    const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
+
+    const readTheme = () => {
+      try {
+        return localStorage.getItem(themeKey);
+      } catch {
+        return null;
+      }
+    };
+
+    const applyTheme = (theme) => {
+      const dark = theme === "dark";
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      themeToggle.setAttribute("aria-label", dark ? "切换到浅色" : "切换到深色");
+      themeToggle.setAttribute("title", dark ? "切换到浅色" : "切换到深色");
+      themeToggle.setAttribute("aria-pressed", String(dark));
+      if (themeColor) {
+        themeColor.setAttribute("content", dark ? "#151517" : "#ffffff");
+      }
+    };
+
+    applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+
+    themeToggle.addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      applyTheme(next);
+      try {
+        localStorage.setItem(themeKey, next);
+      } catch {
+        // Persisting the choice is optional.
+      }
+    });
+
+    themeMedia.addEventListener("change", (event) => {
+      const stored = readTheme();
+      if (stored === "light" || stored === "dark") return;
+      applyTheme(event.matches ? "dark" : "light");
+    });
+  }
+
   const revealItems = document.querySelectorAll(".reveal");
   if (revealItems.length) {
     document.body.classList.add("reveal-ready");
@@ -137,5 +181,41 @@
         copyButton.textContent = original;
       }, 1600);
     });
+  }
+
+  const workbench = document.querySelector(".workbench-shell");
+  if (workbench) {
+    const chatScroll = workbench.querySelector(".chat-scroll");
+    const stages = Array.from(workbench.querySelectorAll(".stage[data-stage]"));
+    const artifacts = Array.from(workbench.querySelectorAll(".artifact[data-stage]"));
+    const desktop = window.matchMedia("(min-width: 821px)");
+
+    if (chatScroll && stages.length && artifacts.length && "IntersectionObserver" in window) {
+      let activeStage = "";
+
+      const setActive = (key) => {
+        if (!desktop.matches || key === activeStage) return;
+        activeStage = key;
+        artifacts.forEach((artifact) => {
+          const active = artifact.dataset.stage === key;
+          artifact.classList.toggle("is-active", active);
+          if (active) {
+            artifact.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          }
+        });
+      };
+
+      const observer = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) setActive(entry.target.dataset.stage);
+          });
+        },
+        { root: chatScroll, threshold: 0.3, rootMargin: "-8% 0px -58% 0px" }
+      );
+
+      stages.forEach((stage) => observer.observe(stage));
+      setActive(stages[0].dataset.stage);
+    }
   }
 })();

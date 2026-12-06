@@ -20,6 +20,25 @@ function parseEventData(event) {
 	}
 }
 
+function parseMessage(data) {
+	try {
+		return JSON.parse(data ?? "null");
+	} catch {
+		return null;
+	}
+}
+
+function callChannel(callId) {
+	return `call:${callId}`;
+}
+
+function websocketURL(path) {
+	const location = globalThis.location;
+	if (!location?.host) return `ws://127.0.0.1:2333${path}`;
+	const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+	return `${scheme}//${location.host}${path}`;
+}
+
 class HandlerRegistry {
 	#groups = new Map();
 
@@ -44,25 +63,34 @@ class HandlerRegistry {
 	}
 }
 
-// BridgeClient owns the browser side of the Host transport. Live UI events
-// arrive over one SSE stream; calls keep the POST NDJSON shape until the job
-// API lands, while the public method surface already matches the final design.
+// BridgeClient owns the browser side of the Host transport. One WebSocket
+// multiplexes UI events and call channels; when the endpoint is unavailable
+// the client falls back to the original SSE + per-call NDJSON pair. Calls keep
+// the POST start shape in both modes.
 export class BridgeClient {
 	#fetch;
 	#eventSourceFactory;
+	#webSocketFactory;
 	#handlers = new HandlerRegistry(["ui", "call", "diagnostic", "status", "resync"]);
 	#status = "connecting";
 	#connectedOnce = false;
 	#closed = false;
+	#transport = "ws";
 	#eventSource = null;
+	#ws = null;
+	#reconnectTimer = null;
+	#reconnectAttempt = 0;
 	#pendingCalls = new Map();
+	#callWatches = new Map();
 
 	constructor({
 		fetchImpl = globalThis.fetch?.bind(globalThis),
 		eventSourceFactory = (url) => new EventSource(url),
+		webSocketFactory = (url) => new WebSocket(url),
 	} = {}) {
 		this.#fetch = fetchImpl;
 		this.#eventSourceFactory = eventSourceFactory;
+		this.#webSocketFactory = webSocketFactory;
 	}
 
 	get status() {
@@ -70,78 +98,39 @@ export class BridgeClient {
 	}
 
 	connect() {
-		if (this.#closed || this.#eventSource) return;
-		const source = this.#eventSourceFactory("/bridge/events");
-		this.#eventSource = source;
-
-		source.addEventListener("hello", () => {
-			const reconnected = this.#connectedOnce;
-			this.#connectedOnce = true;
-			this.#setStatus("connected");
-			if (reconnected) {
-				this.#emitSafe("resync", { type: "resync", reason: "reconnect" });
-				void this.#recoverCalls();
-			}
-		});
-		source.addEventListener("ui.state", (event) => {
-			const data = parseEventData(event);
-			if (!data) return;
-			this.#emitSafe("ui", { type: "ui", kind: "state", mount: data.mount, payload: data.payload });
-		});
-		source.addEventListener("ui.command", (event) => {
-			const data = parseEventData(event);
-			if (!data) return;
-			this.#emitSafe("ui", {
-				type: "ui",
-				kind: "command",
-				mount: data.mount,
-				command: data.command,
-				payload: data.payload,
-			});
-		});
-		source.addEventListener("call.phase", (event) => {
-			const data = parseEventData(event);
-			if (!data) return;
-			this.#emitSafe("call", { type: "call", payload: data });
-		});
-		source.addEventListener("call.delta", (event) => {
-			const data = parseEventData(event);
-			if (!data?.call_id) return;
-			const pending = this.#pendingCalls.get(String(data.call_id));
-			if (!pending) return;
-			const seq = Number(data.seq) || 0;
-			if (seq > pending.lastSeq) pending.lastSeq = seq;
-			try {
-				pending.onEvent?.(data.frame);
-			} catch (error) {
-				this.#reportHandlerError("call event", error);
-			}
-		});
-		source.addEventListener("call.result", (event) => {
-			const data = parseEventData(event);
-			if (!data?.call_id) return;
-			this.#settleCall(String(data.call_id), data.frame || {});
-		});
-		source.addEventListener("diagnostic", (event) => {
-			const data = parseEventData(event);
-			if (data) this.#emitDiagnostic(data);
-		});
-		source.addEventListener("resync", () => {
-			this.#emitSafe("resync", { type: "resync", reason: "server" });
-			void this.#recoverCalls();
-		});
-		source.onerror = () => {
-			if (this.#closed) return;
-			this.#setStatus(this.#connectedOnce ? "reconnecting" : "connecting");
-		};
+		if (this.#closed || this.#ws || this.#eventSource) return;
+		if (this.#transport === "sse") {
+			this.#connectSSE();
+			return;
+		}
+		try {
+			this.#connectWS();
+		} catch {
+			this.#useSSE();
+		}
 	}
 
 	close() {
 		if (this.#closed) return;
 		this.#closed = true;
+		this.#teardownWS();
 		this.#eventSource?.close();
 		this.#eventSource = null;
 		this.#setStatus("closed");
+
+		for (const [callId, watch] of this.#callWatches) {
+			this.#callWatches.delete(callId);
+			watch.settled = true;
+			const error = new Error("bridge closed");
+			error.code = "bridge_closed";
+			for (const listener of [...watch.listeners]) {
+				try {
+					listener.reject(error);
+				} catch {
+					// A failing consumer must not affect shutdown.
+				}
+			}
+		}
 		for (const [callId, pending] of this.#pendingCalls) {
 			this.#pendingCalls.delete(callId);
 			const error = new Error("bridge closed");
@@ -246,7 +235,44 @@ export class BridgeClient {
 			this.#pendingCalls.delete(id);
 			throw error;
 		}
+		if (this.#transport === "ws") {
+			this.#watchJobCall(id);
+		}
 		return promise;
+	}
+
+	// The job starts before the page subscribes, so the first subscription
+	// replays from seq 0. A reconnect resumes from the last seq seen.
+	#watchJobCall(callId) {
+		this.#watchCallWS(callId, (frame) => {
+			const pending = this.#pendingCalls.get(callId);
+			if (!pending) return;
+			if (frame.type === "event") {
+				const seq = Number(frame.seq) || 0;
+				if (seq > pending.lastSeq) pending.lastSeq = seq;
+				try {
+					pending.onEvent?.(frame.event);
+				} catch (error) {
+					this.#reportHandlerError("call event", error);
+				}
+				return;
+			}
+			if (frame.type === "result") {
+				this.#settleCall(callId, frame.response || {});
+			}
+		}).then(() => {
+			const pending = this.#pendingCalls.get(callId);
+			if (!pending) return;
+			this.#pendingCalls.delete(callId);
+			const error = new Error("call stream closed");
+			error.code = "call_stream_closed";
+			pending.reject(error);
+		}).catch((error) => {
+			const pending = this.#pendingCalls.get(callId);
+			if (!pending) return;
+			this.#pendingCalls.delete(callId);
+			pending.reject(error);
+		});
 	}
 
 	#settleCall(callId, frame) {
@@ -257,6 +283,7 @@ export class BridgeClient {
 		else pending.resolve(frame?.payload);
 	}
 
+	// SSE fallback: recovery of a live call whose page reloaded.
 	#recoverCalls() {
 		for (const callId of [...this.#pendingCalls.keys()]) {
 			void this.#recoverCall(callId);
@@ -268,7 +295,7 @@ export class BridgeClient {
 		if (!pending || pending.recovering) return;
 		pending.recovering = true;
 		try {
-			await this.watchCall(callId, (frame) => {
+			await this.#watchCallHTTP(callId, (frame) => {
 				if (!frame || typeof frame !== "object") return;
 				if (frame.type === "replay") {
 					if (frame.truncated) {
@@ -347,6 +374,376 @@ export class BridgeClient {
 	async watchCall(callId, onFrame, options = {}) {
 		if (!callId) throw new TypeError("callId is required");
 		if (typeof onFrame !== "function") throw new TypeError("onFrame must be a function");
+		if (this.#transport === "ws" && this.#connectedOnce) {
+			await this.#watchCallWS(callId, onFrame, options);
+			return;
+		}
+		await this.#watchCallHTTP(callId, onFrame, options);
+	}
+
+	// Call channels share one subscription per call id. The watch survives a
+	// websocket reconnect: hello re-subscribes from lastSeq and duplicates are
+	// dropped by seq.
+	#watchCallWS(callId, onFrame, options = {}) {
+		const after = Number(options.after) || 0;
+		const signal = options.signal;
+		return new Promise((resolve, reject) => {
+			let watch = this.#callWatches.get(callId);
+			if (!watch) {
+				watch = {
+					callId,
+					listeners: new Set(),
+					lastSeq: 0,
+					settled: false,
+				};
+				this.#callWatches.set(callId, watch);
+				this.#subscribeCallWatch(watch, after);
+			}
+			const listener = { onFrame, resolve, reject };
+			watch.listeners.add(listener);
+			if (!signal) return;
+			const abort = () => {
+				if (!watch.listeners.delete(listener)) return;
+				if (watch.listeners.size === 0 && !watch.settled) {
+					this.#callWatches.delete(callId);
+					this.#sendWS({ type: "unsubscribe", channel: callChannel(callId) });
+				}
+				resolve();
+			};
+			if (signal.aborted) abort();
+			else signal.addEventListener("abort", abort, { once: true });
+		});
+	}
+
+	#subscribeCallWatch(watch, after) {
+		if (!this.#wsOpen()) return;
+		this.#sendWS({
+			type: "subscribe",
+			channel: callChannel(watch.callId),
+			after: Math.max(0, Number(after) || 0),
+		});
+	}
+
+	#resubscribeCalls() {
+		for (const watch of this.#callWatches.values()) {
+			this.#subscribeCallWatch(watch, watch.lastSeq);
+		}
+	}
+
+	#handleCallMessage(message) {
+		const callId = String(message.call_id || "");
+		if (!callId) return;
+		const watch = this.#callWatches.get(callId);
+		if (!watch) return;
+		const frame = { ...message };
+		delete frame.channel;
+
+		if (frame.type === "event") {
+			const seq = Number(frame.seq) || 0;
+			if (seq > 0 && seq <= watch.lastSeq) return;
+			if (seq > 0) watch.lastSeq = seq;
+		} else if (frame.type === "error") {
+			watch.settled = true;
+			this.#callWatches.delete(callId);
+			const error = new Error(frame.message || "call stream failed");
+			error.code = frame.code || "call_stream_failed";
+			for (const listener of [...watch.listeners]) {
+				try {
+					listener.reject(error);
+				} catch {
+					// A failing consumer must not affect the transport.
+				}
+			}
+			return;
+		} else if (frame.type === "result") {
+			watch.settled = true;
+			this.#callWatches.delete(callId);
+		}
+
+		for (const listener of [...watch.listeners]) {
+			try {
+				listener.onFrame(frame);
+			} catch (error) {
+				this.#reportHandlerError("call watch", error);
+			}
+		}
+		if (frame.type === "result") {
+			for (const listener of [...watch.listeners]) {
+				try {
+					listener.resolve();
+				} catch {
+					// A failing consumer must not affect the transport.
+				}
+			}
+		}
+	}
+
+	// Transport: WebSocket (preferred).
+
+	#connectWS() {
+		const socket = this.#webSocketFactory(websocketURL("/bridge/ws"));
+		this.#ws = socket;
+		socket.onopen = () => {
+			if (this.#ws !== socket) return;
+			this.#sendWS({ version: 1, type: "hello" });
+			this.#sendWS({ type: "subscribe", channel: "ui" });
+		};
+		socket.onmessage = (event) => {
+			if (this.#ws !== socket) return;
+			this.#handleWSMessage(event.data);
+		};
+		socket.onerror = () => {
+			// onclose carries the recovery decision.
+		};
+		socket.onclose = () => this.#handleWSClose(socket);
+	}
+
+	#handleWSMessage(raw) {
+		const message = parseMessage(raw);
+		if (!message) return;
+		const channel = String(message.channel || "");
+		if (channel.startsWith("call:")) {
+			this.#handleCallMessage(message);
+			return;
+		}
+		if (message.type === "hello") {
+			this.#onTransportReady();
+			return;
+		}
+		if (message.type === "event" && channel === "ui") {
+			this.#dispatchUIEvent(message);
+			return;
+		}
+		switch (message.type) {
+			case "pong":
+			case "subscribed":
+				return;
+			case "error":
+				this.#emitDiagnostic({
+					plugin: "webui",
+					path: "/bridge/ws",
+					code: message.code || "ws_error",
+					message: message.message || "websocket transport error",
+				});
+				return;
+			default:
+				return;
+		}
+	}
+
+	#dispatchUIEvent(message) {
+		const data = message.data;
+		switch (message.name) {
+			case "ui.state":
+				if (!data) return;
+				this.#emitSafe("ui", { type: "ui", kind: "state", mount: data.mount, payload: data.payload });
+				return;
+			case "ui.command":
+				if (!data) return;
+				this.#emitSafe("ui", {
+					type: "ui",
+					kind: "command",
+					mount: data.mount,
+					command: data.command,
+					payload: data.payload,
+				});
+				return;
+			case "call.phase":
+				if (!data) return;
+				this.#emitSafe("call", { type: "call", payload: data });
+				return;
+			case "diagnostic":
+				if (data) this.#emitDiagnostic(data);
+				return;
+			default:
+				return;
+		}
+	}
+
+	#onTransportReady() {
+		const reconnected = this.#connectedOnce;
+		this.#connectedOnce = true;
+		this.#reconnectAttempt = 0;
+		this.#setStatus("connected");
+		this.#resubscribeCalls();
+		if (reconnected) {
+			this.#emitSafe("resync", { type: "resync", reason: "reconnect" });
+		}
+	}
+
+	#handleWSClose(socket) {
+		if (this.#ws !== socket) return;
+		this.#ws = null;
+		if (this.#closed) return;
+		if (!this.#connectedOnce) {
+			// The Host does not expose /bridge/ws (or refused the handshake):
+			// this page runs on the SSE + NDJSON fallback.
+			this.#useSSE();
+			return;
+		}
+		this.#setStatus("reconnecting");
+		this.#scheduleWSReconnect();
+	}
+
+	#scheduleWSReconnect() {
+		if (this.#reconnectTimer || this.#closed) return;
+		const delay = Math.min(5000, 500 * 2 ** this.#reconnectAttempt);
+		this.#reconnectAttempt += 1;
+		this.#reconnectTimer = setTimeout(() => {
+			this.#reconnectTimer = null;
+			if (this.#closed || this.#ws) return;
+			try {
+				this.#connectWS();
+			} catch {
+				this.#scheduleWSReconnect();
+			}
+		}, delay);
+	}
+
+	#useSSE() {
+		if (this.#closed) return;
+		this.#transport = "sse";
+		if (this.#reconnectTimer) {
+			clearTimeout(this.#reconnectTimer);
+			this.#reconnectTimer = null;
+		}
+		const socket = this.#ws;
+		this.#ws = null;
+		if (socket) {
+			socket.onopen = null;
+			socket.onmessage = null;
+			socket.onerror = null;
+			socket.onclose = null;
+			try {
+				socket.close();
+			} catch {
+				// Already closed.
+			}
+		}
+		this.#resumeWatchesOverHTTP();
+		this.#connectSSE();
+	}
+
+	// Any call watch registered before the fallback keeps running: move it to
+	// the per-call NDJSON stream instead of leaving its listeners waiting for
+	// a websocket that will never open.
+	#resumeWatchesOverHTTP() {
+		for (const [callId, watch] of [...this.#callWatches]) {
+			this.#callWatches.delete(callId);
+			watch.settled = true;
+			for (const listener of [...watch.listeners]) {
+				void this.#watchCallHTTP(
+					callId,
+					(frame) => listener.onFrame(frame),
+					{ after: watch.lastSeq },
+				).then(() => listener.resolve()).catch((error) => listener.reject(error));
+			}
+		}
+	}
+
+	#teardownWS() {
+		if (this.#reconnectTimer) {
+			clearTimeout(this.#reconnectTimer);
+			this.#reconnectTimer = null;
+		}
+		const socket = this.#ws;
+		this.#ws = null;
+		if (!socket) return;
+		socket.onopen = null;
+		socket.onmessage = null;
+		socket.onerror = null;
+		socket.onclose = null;
+		try {
+			socket.close();
+		} catch {
+			// Already closed.
+		}
+	}
+
+	#wsOpen() {
+		return this.#ws?.readyState === 1;
+	}
+
+	#sendWS(payload) {
+		const socket = this.#ws;
+		if (!socket || socket.readyState !== 1) return false;
+		try {
+			socket.send(JSON.stringify(payload));
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
+	// Transport: EventSource fallback (pre-mux Hosts).
+
+	#connectSSE() {
+		const source = this.#eventSourceFactory("/bridge/events");
+		this.#eventSource = source;
+
+		source.addEventListener("hello", () => {
+			const reconnected = this.#connectedOnce;
+			this.#connectedOnce = true;
+			this.#setStatus("connected");
+			if (reconnected) {
+				this.#emitSafe("resync", { type: "resync", reason: "reconnect" });
+				void this.#recoverCalls();
+			}
+		});
+		source.addEventListener("ui.state", (event) => {
+			const data = parseEventData(event);
+			if (!data) return;
+			this.#emitSafe("ui", { type: "ui", kind: "state", mount: data.mount, payload: data.payload });
+		});
+		source.addEventListener("ui.command", (event) => {
+			const data = parseEventData(event);
+			if (!data) return;
+			this.#emitSafe("ui", {
+				type: "ui",
+				kind: "command",
+				mount: data.mount,
+				command: data.command,
+				payload: data.payload,
+			});
+		});
+		source.addEventListener("call.phase", (event) => {
+			const data = parseEventData(event);
+			if (!data) return;
+			this.#emitSafe("call", { type: "call", payload: data });
+		});
+		source.addEventListener("call.delta", (event) => {
+			const data = parseEventData(event);
+			if (!data?.call_id) return;
+			const pending = this.#pendingCalls.get(String(data.call_id));
+			if (!pending) return;
+			const seq = Number(data.seq) || 0;
+			if (seq > pending.lastSeq) pending.lastSeq = seq;
+			try {
+				pending.onEvent?.(data.frame);
+			} catch (error) {
+				this.#reportHandlerError("call event", error);
+			}
+		});
+		source.addEventListener("call.result", (event) => {
+			const data = parseEventData(event);
+			if (!data?.call_id) return;
+			this.#settleCall(String(data.call_id), data.frame || {});
+		});
+		source.addEventListener("diagnostic", (event) => {
+			const data = parseEventData(event);
+			if (data) this.#emitDiagnostic(data);
+		});
+		source.addEventListener("resync", () => {
+			this.#emitSafe("resync", { type: "resync", reason: "server" });
+			void this.#recoverCalls();
+		});
+		source.onerror = () => {
+			if (this.#closed) return;
+			this.#setStatus(this.#connectedOnce ? "reconnecting" : "connecting");
+		};
+	}
+
+	async #watchCallHTTP(callId, onFrame, options = {}) {
 		const after = Number(options.after) || 0;
 		const query = after > 0 ? `?after=${after}` : "";
 		const response = await this.#fetch(`/bridge/calls/${encodeURIComponent(callId)}${query}`, {

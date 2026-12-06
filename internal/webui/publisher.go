@@ -31,21 +31,29 @@ type uiEnvelope struct {
 	Diagnostic *plugin.Diagnostic `json:"diagnostic,omitempty"`
 }
 
-// enqueueUI publishes one envelope on the SSE bus. UI state is a snapshot
-// (last value wins) while call lifecycle and diagnostics are ordered events;
-// delivery succeeds when at least one page received it.
+// enqueueUI publishes one envelope on the live UI buses (websocket and SSE).
+// UI state is a snapshot (last value wins) while call lifecycle and
+// diagnostics are ordered events; delivery succeeds when at least one page
+// received it.
 func (s *Server) enqueueUI(envelope *uiEnvelope) bool {
 	if envelope.Seq == 0 {
 		envelope.Seq = s.envelopeSeq.Add(1)
 	}
-	if s.events == nil {
+	if s.events == nil && s.ws == nil {
 		return false
 	}
 	event := sseEventFor(envelope)
 	if event == nil {
 		return false
 	}
-	return s.events.broadcast(event)
+	delivered := false
+	if s.events != nil && s.events.broadcast(event) {
+		delivered = true
+	}
+	if s.ws != nil && s.ws.broadcast(event) {
+		delivered = true
+	}
+	return delivered
 }
 
 // PushDiagnostic stores a runtime diagnostic in the snapshot and publishes it.

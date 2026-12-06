@@ -17,8 +17,9 @@ const (
 	defaultCallMaxEvents = 8192
 	defaultCallMaxBytes  = 1 << 20
 	// One attached page is a slow consumer only for itself; the call keeps
-	// running and the page can reattach from its last seq.
-	defaultCallSubscriberBuffer = 256
+	// running and the page can reattach from its last seq. The buffer must cover
+	// live traffic while a websocket subscription replays a long call.
+	defaultCallSubscriberBuffer = 1024
 )
 
 type callEvent struct {
@@ -42,6 +43,10 @@ type callRecord struct {
 	startedAt  time.Time
 	maxEvents  int
 	maxBytes   int
+	// retain keeps a job call attachable even when it finished without events:
+	// a websocket subscriber may arrive after the job completed and still needs
+	// its result. Unary calls keep the original "drop eventless" behavior.
+	retain bool
 
 	mu     sync.Mutex
 	closed bool   // hub shutdown: no new attach, live subscribers retired
@@ -173,7 +178,7 @@ func (h *callHub) list() []callSummary {
 
 func (h *callHub) finish(rec *callRecord, frame *protocol.Frame, failed bool) {
 	broadcast, tracked := rec.finish(frame, failed)
-	if !tracked {
+	if !tracked && !rec.retain {
 		h.mu.Lock()
 		delete(h.calls, rec.id)
 		h.mu.Unlock()

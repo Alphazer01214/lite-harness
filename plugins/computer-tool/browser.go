@@ -145,9 +145,12 @@ func (p *plugin) browserLaunch(ctx context.Context, args browserLaunchArgs) (too
 		"--disable-background-networking",
 		"--disable-features=Translate,MediaRouter",
 		"--disable-sync",
+		"--disable-background-timer-throttling",
+		"--disable-backgrounding-occluded-windows",
+		"--disable-renderer-backgrounding",
 	}
 	if headless {
-		commandArgs = append(commandArgs, "--headless=new", "--disable-gpu")
+		commandArgs = append(commandArgs, "--headless=new", "--disable-gpu", "--window-size=1440,900")
 	}
 
 	command := exec.Command(executable, commandArgs...)

@@ -9,7 +9,9 @@ import (
 	"time"
 )
 
-const sseSubscriberBuffer = 256
+// sseSubscriberBuffer holds a live burst from several parallel turns before a
+// slow page is retired; fallback pages have no per-call replay to recover gaps.
+const sseSubscriberBuffer = 1024
 
 type sseEvent struct {
 	ID   uint64
@@ -145,6 +147,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-sub.overflow:
+			s.log("webui: sse closed: slow consumer")
 			return
 		case <-r.Context().Done():
 			return

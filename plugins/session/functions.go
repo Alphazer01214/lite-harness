@@ -387,7 +387,7 @@ func trimFactFiles(facts []Fact) {
 	}
 }
 
-func trimMessageFiles(messages []pluginsdk.ChatMessage) {
+func trimMessageFiles(messages []messageItem) {
 	budget := maxInlineFileBytes
 	for i := len(messages) - 1; i >= 0; i-- {
 		trimFileBudget(messages[i].Files, &budget)
@@ -465,32 +465,43 @@ func (p *plugin) messages(ctx context.Context, req *messagesReq) (*messageResp, 
 	if err != nil {
 		return nil, errHandler(err)
 	}
-	messages := make([]pluginsdk.ChatMessage, 0, len(facts))
+	messages := make([]messageItem, 0, len(facts))
 	total := 0
 	for _, f := range facts {
 		if f.Type != TypeMessage || f.Role == "" {
 			continue
 		}
 		total++
+		if req.AfterSeq > 0 && f.Seq <= req.AfterSeq {
+			continue
+		}
 		if req.BeforeSeq > 0 && f.Seq >= req.BeforeSeq {
 			continue
 		}
-		messages = append(messages, pluginsdk.ChatMessage{
-			Seq:        f.Seq,
-			Role:       f.Role,
-			Text:       f.TextContent,
-			Reasoning:  f.Reasoning,
-			Files:      f.Files,
-			ToolCalls:  f.ToolCalls,
-			ToolCallID: f.ToolCallID,
-			Timestamp:  f.Timestamp,
+		messages = append(messages, messageItem{
+			ChatMessage: pluginsdk.ChatMessage{
+				Seq:        f.Seq,
+				Role:       f.Role,
+				Text:       f.TextContent,
+				Reasoning:  f.Reasoning,
+				Files:      f.Files,
+				ToolCalls:  f.ToolCalls,
+				ToolCallID: f.ToolCallID,
+				Timestamp:  f.Timestamp,
+			},
+			Meta: f.Meta,
 		})
 	}
 	hasMore := false
 	if req.Limit > 0 && len(messages) > req.Limit {
-		// 默认页是最新 limit 条；before_seq 页同样取游标之前的最新一批。
-		messages = messages[len(messages)-req.Limit:]
 		hasMore = true
+		if req.AfterSeq > 0 {
+			// 游标之后按时间正序取最早一页，供前端增量追加。
+			messages = messages[:req.Limit]
+		} else {
+			// 默认页和 before_seq 页取最新一批。
+			messages = messages[len(messages)-req.Limit:]
+		}
 	}
 	trimMessageFiles(messages)
 	return &messageResp{Messages: messages, Total: total, HasMore: hasMore}, nil

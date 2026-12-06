@@ -36,6 +36,30 @@ import {
 	loadEarlierMessages,
 } from "./store.js";
 
+const DRAFT_STORAGE_KEY = "liteagent.session.drafts.v1";
+
+function readDraftStore() {
+	try {
+		const raw = globalThis.sessionStorage?.getItem(DRAFT_STORAGE_KEY);
+		const parsed = raw ? JSON.parse(raw) : {};
+		return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+	} catch {
+		return {};
+	}
+}
+
+function writeDraftStore(drafts) {
+	try {
+		const data = {};
+		for (const [key, value] of drafts) {
+			if (typeof value === "string" && value) data[key] = value;
+		}
+		globalThis.sessionStorage?.setItem(DRAFT_STORAGE_KEY, JSON.stringify(data));
+	} catch {
+		// 存储不可用时退化为仅内存草稿。
+	}
+}
+
 function shouldRenderTurn(turn, messages) {
 	if (!turn) return false;
 	if (turn.status !== "done") return true;
@@ -64,6 +88,42 @@ function turnEndStatus(fact) {
 	if (fact?.type !== "turn_end") return "";
 	const status = String(factMeta(fact).status || "");
 	return status === "error" || status === "cancelled" ? status : "";
+}
+
+function messageTurnID(message) {
+	const meta = message?.meta;
+	if (!meta) return "";
+	if (typeof meta === "object") return String(meta.turn_id || meta.turnId || "");
+	try {
+		const parsed = JSON.parse(meta) || {};
+		return String(parsed.turn_id || parsed.turnId || "");
+	} catch {
+		return "";
+	}
+}
+
+// turnStartSeq 找到当前 turn 的 turn_start fact seq。pending 回显要插在
+// 本轮输出的开头，而不是所有工具调用之后。
+function turnStartSeq(turn, facts) {
+	const turnId = String(turn?.turnId || "");
+	if (!turnId) return 0;
+	let seq = 0;
+	for (const fact of Array.isArray(facts) ? facts : []) {
+		if (fact?.type !== "turn_start") continue;
+		if (String(factMeta(fact).turn_id || "") !== turnId) continue;
+		const value = Number(fact.seq) || 0;
+		if (value > seq) seq = value;
+	}
+	return seq;
+}
+
+// echoBeforeMessage 判断这条消息是不是本轮输出的起点。优先用 turn_start 的
+// seq，其次用消息 meta 里的 turn_id，最后用本轮开始时间兜底。
+function echoBeforeMessage(message, { anchorSeq, turnId, anchorTime }) {
+	if (anchorSeq > 0) return (Number(message?.seq) || 0) > anchorSeq;
+	if (turnId && messageTurnID(message) === turnId) return true;
+	if (anchorTime > 0) return (Number(message?.timestamp) || 0) >= anchorTime;
+	return false;
 }
 
 function buildTimeline(messages, facts) {
@@ -328,7 +388,7 @@ export class SessionChat extends PluginElement {
 		super();
 		this.off = [];
 		this.pinned = true;
-		this.drafts = new Map();
+		this.drafts = new Map(Object.entries(readDraftStore()));
 		this.inputKey = null;
 		this.messageWindow = MESSAGE_WINDOW;
 		this.attachments = [];
@@ -400,7 +460,10 @@ export class SessionChat extends PluginElement {
 		if (!this.isConnected) return;
 		const key = state.sessionId || "new";
 		if (this.inputKey !== key) {
-			if (this.inputKey !== null) this.drafts.set(this.inputKey, this.textarea?.value ?? "");
+			if (this.inputKey !== null) {
+				this.drafts.set(this.inputKey, this.textarea?.value ?? "");
+				writeDraftStore(this.drafts);
+			}
 			this.inputKey = key;
 			this.messageWindow = MESSAGE_WINDOW;
 			this.#rowCache.clear();
@@ -426,7 +489,7 @@ export class SessionChat extends PluginElement {
 		const turn = currentTurn();
 		const messages = state.messages;
 		const facts = state.facts;
-		const key = `${state.sessionId}|${this.messageWindow}|${isBusy() ? 1 : 0}|${state.messagesHasMore ? 1 : 0}|${turn ? `${turn.key}:${turn.status}:${turn.userPersisted ? 1 : 0}` : ""}`;
+		const key = `${state.sessionId}|${this.messageWindow}|${isBusy() ? 1 : 0}|${state.messagesHasMore ? 1 : 0}|${turn ? `${turn.key}:${turn.status}:${turn.userPersisted ? 1 : 0}:${turn.turnId || ""}:${turn.startedAt || 0}` : ""}`;
 		const cached = this.#itemsCache;
 		if (cached && cached.messages === messages && cached.facts === facts && cached.key === key) {
 			return cached.result;
@@ -453,9 +516,28 @@ export class SessionChat extends PluginElement {
 			used.add(itemKey);
 			items.push({ ...item, key: itemKey });
 		};
+		const userPersisted = Boolean(turn && (turn.userPersisted
+			|| messages.some((message) =>
+				message?.role === "user"
+				&& String(message.text || "").trim() === String(turn.userText || "").trim())));
+		const echo = turn && !userPersisted
+			? { kind: "user-pending", turn, text: String(turn.userText || "") }
+			: null;
+		const anchor = {
+			anchorSeq: turn ? turnStartSeq(turn, facts) : 0,
+			turnId: String(turn?.turnId || ""),
+			anchorTime: Number(turn?.startedAt) || 0,
+		};
+		let echoPlaced = false;
+		const placeEcho = () => {
+			if (!echo || echoPlaced) return;
+			push(echo, `up:${turn.key}`);
+			echoPlaced = true;
+		};
 		for (let index = 0; index < visible.length; index += 1) {
 			const item = visible[index];
 			if (item.kind === "message") {
+				if (echo && !echoPlaced && echoBeforeMessage(item.message, anchor)) placeEcho();
 				const seq = Number(item.message?.seq) || 0;
 				push({
 					kind: "message",
@@ -475,12 +557,7 @@ export class SessionChat extends PluginElement {
 				}, seq ? `e:${seq}` : `e:i${hidden + index}`);
 			}
 		}
-		const userPersisted = Boolean(turn && (turn.userPersisted
-			|| messages.some((message) =>
-				message?.role === "user" && String(message.text || "") === String(turn.userText || ""))));
-		if (turn && !userPersisted) {
-			push({ kind: "user-pending", turn, text: String(turn.userText || "") }, `up:${turn.key}`);
-		}
+		placeEcho();
 		if (turn && shouldRenderTurn(turn, messages)) {
 			push({ kind: "draft", turn }, `d:${turn.key}`);
 		}
@@ -1263,7 +1340,7 @@ export class SessionChat extends PluginElement {
 		}
 	}
 
-	#send = () => {
+	#send = async () => {
 		const textarea = this.textarea;
 		const text = (textarea?.value || "").trim();
 		if (!text || isBusy()) return;
@@ -1285,11 +1362,21 @@ export class SessionChat extends PluginElement {
 		this.autosize();
 		this.pinned = true;
 		this.requestUpdate();
-		sendTurn(text, model, files, rollbackSeq);
+		const sent = await sendTurn(text, model, files, rollbackSeq);
+		if (!sent) {
+			// sendTurn 拒绝发送时恢复输入和附件，避免用户内容丢失。
+			if (textarea) textarea.value = text;
+			this.saveDraft(text);
+			this.hasText = true;
+			this.attachments = files;
+			this.autosize();
+			this.requestUpdate();
+		}
 	};
 
 	saveDraft(value) {
 		this.drafts.set(this.inputKey || "new", value);
+		writeDraftStore(this.drafts);
 	}
 
 	autosize() {

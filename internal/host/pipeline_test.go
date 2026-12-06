@@ -26,7 +26,7 @@ type testHost struct {
 // the frames Host writes on each instance's pipe and answers with routeFrame.
 // Names listed in consumers get a consume registration for x.y; role is
 // explicit at registration, not read from the manifest.
-func newTestHost(t *testing.T, manifests []plugin.Manifest, consumers ...string) *testHost {
+func newTestHost(t testing.TB, manifests []plugin.Manifest, consumers ...string) *testHost {
 	t.Helper()
 	th := &testHost{
 		Host:      New(plugin.Discoveries{}, func(string) {}),

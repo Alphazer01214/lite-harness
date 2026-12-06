@@ -33,14 +33,19 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 	}
 	defer p.unregisterTurn(sessionID, turnID)
 
-	started, err := json.Marshal(loopStartedEvent{SessionId: sessionID, TurnId: turnID})
+	started, err := json.Marshal(loopStartedEvent{SessionId: sessionID, TurnId: turnID, RequestID: in.RequestID})
 	if err != nil {
 		return nil, err
 	}
 	_ = p.sdk.EmitWithID(r.ID, "loop", "started", started)
 
 	startedAt := time.Now()
-	startMeta, err := json.Marshal(turnStartMeta{TurnId: turnID, Workspace: in.Workspace, Model: model})
+	startMeta, err := json.Marshal(turnStartMeta{
+		TurnId:    turnID,
+		RequestID: in.RequestID,
+		Workspace: in.Workspace,
+		Model:     model,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -79,11 +84,16 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 	if err != nil {
 		return nil, err
 	}
+	userMeta, err := json.Marshal(turnMessageMeta{TurnID: turnID, RequestID: in.RequestID})
+	if err != nil {
+		return nil, err
+	}
 	userSeqs, err := p.appendFacts(turnCtx, sessionID, []sessionFact{{
 		Type:        factTypeMessage,
 		Role:        pluginsdk.RoleUser,
 		TextContent: input,
 		Files:       attachments,
+		Meta:        userMeta,
 	}})
 	if err != nil {
 		return nil, err
@@ -140,7 +150,15 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 			return nil, err
 		}
 
-		assistantSeqs, err := p.appendMessages(turnCtx, sessionID, reply.Messages)
+		messageMeta, metaErr := json.Marshal(turnMessageMeta{
+			TurnID:    turnID,
+			RequestID: in.RequestID,
+			Step:      step,
+		})
+		if metaErr != nil {
+			return nil, metaErr
+		}
+		assistantSeqs, err := p.appendMessages(turnCtx, sessionID, reply.Messages, messageMeta)
 		if err != nil {
 			return nil, err
 		}
@@ -692,7 +710,7 @@ func toolErrorFact(callID string, err error) sessionFact {
 	}
 }
 
-func (p *plugin) appendMessages(ctx context.Context, sessionID string, messages []pluginsdk.ChatMessage) ([]int, error) {
+func (p *plugin) appendMessages(ctx context.Context, sessionID string, messages []pluginsdk.ChatMessage, meta json.RawMessage) ([]int, error) {
 	if len(messages) == 0 {
 		return nil, nil
 	}
@@ -706,6 +724,7 @@ func (p *plugin) appendMessages(ctx context.Context, sessionID string, messages 
 			Files:       m.Files,
 			ToolCalls:   m.ToolCalls,
 			ToolCallID:  m.ToolCallID,
+			Meta:        meta,
 		})
 	}
 	return p.appendFacts(ctx, sessionID, facts)

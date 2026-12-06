@@ -6,6 +6,8 @@ sessions/
 test/
 __pycache__/
 *.py[cod]
+.trae-html-share-packages/
+.screenshots/
 
 # Local secrets — never commit real keys (keep *.example.json)
 plugins/**/config.json

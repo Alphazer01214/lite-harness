@@ -115,7 +115,7 @@ runtime context 除环境、Skills 和 MCP 外，固定包含以下策略段：
 两个按需段落：
 
 - `## Checkpoint`：Agent 在 `llm.stream` 的 `meta.budget.checkpoint` 里给出触发原因（例如 `step 20/128`），Prompter 负责措辞。Agent 决定何时检查，Prompter 不感知步数配置。
-- `## Failure guard`：Prompter 从当前 turn 的 message / tool Fact 计算；连续 3 次失败、同一调用失败 2 次、单一工具失败至少 3 次，或本 turn 累计失败至少 3 次时出现。守卫在 turn 内保持，不因后续成功而消失。
+- `## Failure guard`：Prompter 从当前 turn 的 message / tool Fact 计算；连续 3 次失败、同一调用失败 2 次、单一工具失败至少 3 次，或累计失败至少 3 次时出现。守卫附带最近 3 次失败调用的参数与输出摘要（压缩成单行并截断），让模型直接看到具体命令和错误。守卫在 turn 内保持粘滞，不因单次成功消失；但连续 2 次工具调用成功后累计计数清零，避免长 turn 里历史失败一直触发。
 
 检查点与失败守卫不再写 `runtime_context` Fact，而是作为一次性的 user 消息附加在本次模型请求末尾（`<harness_checkpoint>` / `<harness_failure_guard>`），不进入会话历史，也不触发 runtime context 重写。
 

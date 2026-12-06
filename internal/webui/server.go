@@ -37,6 +37,7 @@ type Server struct {
 	envelopeSeq   atomic.Uint64
 	callHub       *callHub
 	events        *sseHub
+	ws            *wsHub
 }
 
 // NewServer creates the WebUI transport around one Host call backend.
@@ -56,6 +57,7 @@ func NewServer(registry *Registry, backend CallBackend) *Server {
 	}
 	s.callHub = newCallHub(s.onCallFinished)
 	s.events = newSSEHub()
+	s.ws = newWSHub()
 	return s
 }
 
@@ -74,11 +76,12 @@ func combineDiagnostics(discovery, runtime []plugin.Diagnostic) []plugin.Diagnos
 	return combined[start:]
 }
 
-// Close retires every long-lived browser stream (SSE and call attach).
-// http.Server.Shutdown waits for active connections, so an open page would
-// otherwise hold process exit until the shutdown deadline.
+// Close retires every long-lived browser stream (SSE, websocket and call
+// attach). http.Server.Shutdown waits for active connections, so an open page
+// would otherwise hold process exit until the shutdown deadline.
 func (s *Server) Close() {
 	s.events.closeAll()
+	s.ws.closeAll()
 	s.callHub.closeAll()
 }
 
@@ -150,6 +153,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /bridge/plugins/{plugin}/start", sameOriginHandler(s.servePluginStart))
 	mux.HandleFunc("POST /bridge/plugins/{plugin}/stop", sameOriginHandler(s.servePluginStop))
 	mux.HandleFunc("GET /bridge/events", s.serveEvents)
+	mux.HandleFunc("GET /bridge/ws", s.serveWS)
 	mux.HandleFunc("GET /bridge/calls", s.serveCalls)
 	mux.HandleFunc("POST /bridge/calls", sameOriginHandler(s.serveCallStart))
 	mux.HandleFunc("GET /bridge/calls/{call}", s.serveCallAttach)

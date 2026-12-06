@@ -1,14 +1,14 @@
 <div align="center">
 
-<img src="site/assets/logo.svg" width="88" alt="LiteAgent" />
+<img src="site/assets/logo-l-core.svg" width="88" alt="LiteAgent" />
 
 # LiteAgent
 
-**本地优先的 Agent 工作台。**
+**轻量化、可扩展的 Agent 工作台。**
 
 在浏览器里对话、调用工具、派子代理、看 Git diff。工作区留在本机，能力来自插件。
 
-[开发](#开发) · [核心特性](#核心特性) · [界面](#界面) · [文档](#文档)
+[开发](#开发) · [核心特性](#核心特性) · [插件 SDK](#插件-sdk) · [界面](#界面) · [文档](#文档)
 
 </div>
 
@@ -24,6 +24,73 @@ LiteAgent 是一个用 Go 写的本地 Agent 平台。Host 只负责启动插件
 - **子代理**：把自足任务派给独立子会话，父会话不被过程污染。
 - **Git 面板**：分支、状态、逐行 diff，只做本地操作。
 - **MCP / Skills**：外部工具和内置工具进入同一套目录与裁决。
+- **插件 SDK**：用 Go 和 pluginsdk 写独立进程插件，通过 capability.method 接入，不需要改 Host。
+
+## 插件 SDK
+
+LiteAgent 的扩展单位是进程外 Plugin。Host 只负责发现、启动、路由 Frame 和提供 WebUI 壳；插件自己决定提供哪些 Capability、怎么保存业务状态、用哪个 Component 展示。Go 插件用 `pluginsdk` 写，核心只有三步：
+
+```go
+package main
+
+import (
+    "context"
+    "encoding/json"
+
+    "github.com/tomori/my-go-lite-agent/pluginsdk"
+)
+
+func main() {
+    p := pluginsdk.NewPlugin("hello")
+    p.Register("hello", "greet", func(ctx context.Context, req *pluginsdk.Request) (json.RawMessage, error) {
+        return json.RawMessage(`{"hello":"world"}`), nil
+    })
+    if err := p.Serve(); err != nil {
+        panic(err)
+    }
+}
+```
+
+`Register` 是 Provider：没有人占用 `hello.greet` 时，路由归这个插件。`Consume` 是 Consumer：在 Provider 之前运行，调用 `req.Proceed(ctx, payload)` 把请求交给下一跳；适合鉴权、审计、改写等横切逻辑。SDK 还提供 `Call` / `CallInContext`、`Emit` / `EmitInContext` 和 `WebUI().SetState/SendCommand`，插件可以调用其他 Capability、发事件、更新自己的 UI。
+
+插件目录：
+
+```text
+plugins/hello/
+├─ plugin.json      # 身份、provides/requires/depends_on、UI、settings
+├─ main.go          # pluginsdk 入口
+└─ ui/              # 可选：自定义 Custom Element
+```
+
+`plugin.json` 最小示例：
+
+```json
+{
+  "name": "hello",
+  "version": "0.1.0",
+  "protocol": 1,
+  "entry": "hello",
+  "autostart": true,
+  "provides": ["hello"],
+  "description": "Minimal pluginsdk example"
+}
+```
+
+把 `hello` 加入 `scripts/shipped-plugins.conf`，然后只构建这个插件：
+
+```powershell
+powershell -File scripts\build.ps1 -Only hello
+```
+
+`scripts/build.ps1` 会编译 `plugins/hello`，把二进制、`plugin.json`、`ui/` 和 `README.md` 安装到 `dist/plugins/hello/`。参考实现见 [`plugins/file-tools/`](plugins/file-tools/)：`file.info` 暴露工具目录，`file.read/write/glob/grep/edit` 是具体方法。
+
+三条边界：
+
+- 路由键是 `(capability, method)`，插件名只用于身份、日志和依赖图，不参与寻址；`from` 由 Host 注入，插件之间不直接互调。
+- Host 不读插件业务状态。Manifest、Runtime、Component、Storage 都属于插件；Host 只装载和连接。
+- `pluginsdk` 是 Go 的第一等实现，不是唯一入口。线协议是 4 字节大端长度 + UTF-8 JSON Frame，其他语言可以按 `protocol/` 实现插件。
+
+v1 已具备 Manifest、插件实例、执行上下文、Frame 路由和插件 UI；暂不实现插件市场、任意第三方代码沙箱、多用户和远程同步。协议细节见 [`ARCHITECTURE.md`](ARCHITECTURE.md)，术语见 [`CONTEXT.md`](CONTEXT.md)。
 
 ## 界面
 
@@ -56,7 +123,7 @@ powershell -File scripts\build.ps1
 ## 技术栈
 
 - **Host**：Go 1.25，薄内核，负责插件生命周期、Frame 路由和 WebUI 壳。
-- **Plugins**：独立进程，stdio 上的长度前缀 JSON Frame。
+- **Plugins**：pluginsdk + 独立进程，stdio 上的长度前缀 JSON Frame。
 - **WebUI**：浏览器里的原生 Custom Elements，无前端框架。
 - **Models**：任意 OpenAI 兼容端点，包括本地模型。
 
@@ -65,6 +132,8 @@ powershell -File scripts\build.ps1
 - [ARCHITECTURE.md](ARCHITECTURE.md)：平台结构
 - [CONTEXT.md](CONTEXT.md)：平台术语
 - [CONSTRAINT.md](CONSTRAINT.md)：协作规则
+- [pluginsdk/](pluginsdk/)：Go 插件 SDK
+- [plugins/file-tools/](plugins/file-tools/)：参考插件
 - `plugins/<name>/README.md`：插件契约
 
 
