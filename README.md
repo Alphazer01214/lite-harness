@@ -84,13 +84,13 @@ powershell -File scripts\build.ps1 -Only hello
 
 `scripts/build.ps1` 会编译 `plugins/hello`，把二进制、`plugin.json`、`ui/` 和 `README.md` 安装到 `dist/plugins/hello/`。参考实现见 [`plugins/file-tools/`](plugins/file-tools/)：`file.info` 暴露工具目录，`file.read/write/glob/grep/edit` 是具体方法。
 
-三条边界：
+三条设计原则：
 
 - 路由键是 `(capability, method)`，插件名只用于身份、日志和依赖图，不参与寻址；`from` 由 Host 注入，插件之间不直接互调。
 - Host 不读插件业务状态。Manifest、Runtime、Component、Storage 都属于插件；Host 只装载和连接。
 - `pluginsdk` 是 Go 的第一等实现，不是唯一入口。线协议是 4 字节大端长度 + UTF-8 JSON Frame，其他语言可以按 `protocol/` 实现插件。
 
-v1 已具备 Manifest、插件实例、执行上下文、Frame 路由和插件 UI；暂不实现插件市场、任意第三方代码沙箱、多用户和远程同步。协议细节见 [`ARCHITECTURE.md`](ARCHITECTURE.md)，术语见 [`CONTEXT.md`](CONTEXT.md)。
+Manifest、插件实例、执行上下文、Frame 路由和插件 UI 都已具备。协议细节见 [`ARCHITECTURE.md`](ARCHITECTURE.md)，术语见 [`CONTEXT.md`](CONTEXT.md)。
 
 ## 界面
 
@@ -132,6 +132,7 @@ powershell -File scripts\build.ps1
 - [ARCHITECTURE.md](ARCHITECTURE.md)：平台结构
 - [CONTEXT.md](CONTEXT.md)：平台术语
 - [CONSTRAINT.md](CONSTRAINT.md)：协作规则
+- [site/architecture.html](site/architecture.html)：架构与术语（站点版）
 - [pluginsdk/](pluginsdk/)：Go 插件 SDK
 - [plugins/file-tools/](plugins/file-tools/)：参考插件
 - `plugins/<name>/README.md`：插件契约

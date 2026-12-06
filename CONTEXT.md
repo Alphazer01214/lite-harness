@@ -84,7 +84,7 @@ Mount 是 Component 的一个实例位置。实例身份是 `plugin_name + mount
 
 ### Slot
 
-Slot 是 Host Shell 的布局位置。v1 Slot 为 `top`、`left`、`center`、`right` 和 `bottom`。
+Slot 是 Host Shell 的布局位置。Slot 为 `top`、`left`、`center`、`right` 和 `bottom`。
 
 ### State
 
