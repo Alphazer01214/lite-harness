@@ -119,7 +119,16 @@ func TestProbeRejectsUnknownProviderAndEmptyBaseURL(t *testing.T) {
 
 func TestModelsFetchReturnsRemoteModels(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"data":[{"id":"deepseek-chat"},{"id":""},{"id":"deepseek-reasoner","owned_by":"deepseek"}]}`))
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"deepseek-chat"},
+			{"id":""},
+			{"id":"deepseek-reasoner","owned_by":"deepseek"},
+			{"id":"qwen/reasoner","name":"Qwen Reasoner","context_length":1048576,
+			 "top_provider":{"context_length":1048576,"max_completion_tokens":65536},
+			 "architecture":{"input_modalities":["text","image"]},
+			 "supported_parameters":["reasoning_effort","tools"],
+			 "reasoning":{"default_effort":"high","supported_efforts":["low","high","xhigh"]}}
+		]}`))
 	}))
 	defer server.Close()
 
@@ -138,11 +147,21 @@ func TestModelsFetchReturnsRemoteModels(t *testing.T) {
 	if err := json.Unmarshal(raw, &resp); err != nil || !resp.OK {
 		t.Fatalf("fetch response = %s err = %v", raw, err)
 	}
-	if len(resp.Models) != 2 {
-		t.Fatalf("models = %+v, want 2 (blank id dropped)", resp.Models)
+	if len(resp.Models) != 3 {
+		t.Fatalf("models = %+v, want 3 (blank id dropped)", resp.Models)
 	}
 	if resp.Models[1].OwnedBy != "deepseek" {
 		t.Fatalf("owned_by lost: %+v", resp.Models[1])
+	}
+	remote := resp.Models[2]
+	if remote.Label != "Qwen Reasoner" || remote.ContextWindow != 1048576 || remote.MaxTokens != 65536 {
+		t.Fatalf("remote limits lost: %+v", remote)
+	}
+	if remote.ThinkingEffort != "high" || strings.Join(remote.ThinkingEfforts, ",") != "low,high,xhigh" {
+		t.Fatalf("thinking metadata lost: %+v", remote)
+	}
+	if remote.Vision == nil || !*remote.Vision || strings.Join(remote.SupportedParameters, ",") != "reasoning_effort,tools" {
+		t.Fatalf("remote capabilities lost: %+v", remote)
 	}
 }
 

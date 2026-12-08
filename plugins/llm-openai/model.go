@@ -13,14 +13,16 @@ import (
 
 // legacyModel 是 provider-centric 之前的扁平模型条目。
 type legacyModel struct {
-	ID            string             `json:"id"`
-	Label         string             `json:"label"`
-	ContextWindow int                `json:"context_window"`
-	BaseURL       string             `json:"base_url"`
-	APIKey        string             `json:"api_key"`
-	MaxTokens     int                `json:"max_tokens"`
-	Vision        bool               `json:"vision"`
-	Capabilities  *ModelCapabilities `json:"capabilities"`
+	ID              string             `json:"id"`
+	Label           string             `json:"label"`
+	ContextWindow   int                `json:"context_window"`
+	BaseURL         string             `json:"base_url"`
+	APIKey          string             `json:"api_key"`
+	MaxTokens       int                `json:"max_tokens"`
+	ThinkingEffort  string             `json:"thinking_effort"`
+	ThinkingEfforts []string           `json:"thinking_efforts"`
+	Vision          bool               `json:"vision"`
+	Capabilities    *ModelCapabilities `json:"capabilities"`
 }
 
 const codeLLMConfigInvalid = "llm_config_invalid"
@@ -41,12 +43,14 @@ type ProviderConfig struct {
 }
 
 type ModelConfig struct {
-	ID            string            `json:"id"`
-	ProviderID    string            `json:"provider_id"`
-	Label         string            `json:"label,omitempty"`
-	ContextWindow int               `json:"context_window,omitempty"`
-	MaxTokens     int               `json:"max_tokens,omitempty"`
-	Capabilities  ModelCapabilities `json:"capabilities"`
+	ID              string            `json:"id"`
+	ProviderID      string            `json:"provider_id"`
+	Label           string            `json:"label,omitempty"`
+	ContextWindow   int               `json:"context_window,omitempty"`
+	MaxTokens       int               `json:"max_tokens,omitempty"`
+	ThinkingEffort  string            `json:"thinking_effort,omitempty"`
+	ThinkingEfforts []string          `json:"thinking_efforts,omitempty"`
+	Capabilities    ModelCapabilities `json:"capabilities"`
 }
 
 type ModelCapabilities struct {
@@ -228,12 +232,14 @@ func migrateLegacyConfig(legacyModels []legacyModel, defaultModel string,
 			capabilities = *item.Capabilities
 		}
 		models = append(models, ModelConfig{
-			ID:            strings.TrimSpace(item.ID),
-			ProviderID:    providerID,
-			Label:         item.Label,
-			ContextWindow: item.ContextWindow,
-			MaxTokens:     item.MaxTokens,
-			Capabilities:  capabilities,
+			ID:              strings.TrimSpace(item.ID),
+			ProviderID:      providerID,
+			Label:           item.Label,
+			ContextWindow:   item.ContextWindow,
+			MaxTokens:       item.MaxTokens,
+			ThinkingEffort:  strings.TrimSpace(item.ThinkingEffort),
+			ThinkingEfforts: normalizeStringList(item.ThinkingEfforts),
+			Capabilities:    capabilities,
 		})
 	}
 	return config{

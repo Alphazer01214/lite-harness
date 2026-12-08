@@ -3,11 +3,33 @@
 import { PluginElement } from "/platform/ui/base.js";
 import { css, html, repeat } from "/platform/ui/lit.js";
 import { matchPreset, searchPresets } from "./presets.js";
-import { normalizeValues, providerIdFromURL, uniqueId } from "./state.js";
+import {
+	applyRemoteModel,
+	modelFromRemote,
+	normalizeValues,
+	providerIdFromURL,
+	uniqueId,
+} from "./state.js";
 import { DIALOG_STYLES } from "./styles.js";
 
 function describeError(error) {
 	return error instanceof Error ? error.message : String(error);
+}
+
+function formatTokenCount(value) {
+	const number = Math.floor(Number(value) || 0);
+	if (number >= 1_000_000) return `${Number.isInteger(number / 1_000_000) ? number / 1_000_000 : (number / 1_000_000).toFixed(1)}M`;
+	if (number >= 1000) return `${Number.isInteger(number / 1000) ? number / 1000 : (number / 1000).toFixed(1)}K`;
+	return String(number);
+}
+
+function remoteParameterText(model) {
+	const parts = [];
+	if (Number(model.context_window) > 0) parts.push(`上下文 ${formatTokenCount(model.context_window)}`);
+	if (Number(model.max_tokens) > 0) parts.push(`输出 ${formatTokenCount(model.max_tokens)}`);
+	if (model.thinking_effort) parts.push(`Thinking ${model.thinking_effort}`);
+	if (model.vision) parts.push("图像");
+	return parts.join(" · ");
 }
 
 // 模型行需要一个稳定 key：模型 ID 可以暂时为空或重复，不能直接当 key 用。
@@ -33,7 +55,11 @@ export class LlmProviderEditor extends PluginElement {
 		probe: { state: true },
 		probing: { state: true },
 		remote: { state: true },
+		fetchingModels: { state: true },
 		saving: { state: true },
+		apiKeyVisible: { state: true },
+		fieldErrors: { state: true },
+		modelErrors: { state: true },
 	};
 
 	static styles = [
@@ -63,7 +89,11 @@ export class LlmProviderEditor extends PluginElement {
 		this.probe = null;
 		this.probing = false;
 		this.remote = null;
+		this.fetchingModels = false;
 		this.saving = false;
+		this.apiKeyVisible = false;
+		this.fieldErrors = {};
+		this.modelErrors = {};
 	}
 
 	connectedCallback() {
@@ -98,6 +128,77 @@ export class LlmProviderEditor extends PluginElement {
 
 	#markDirty() {
 		this.dirty = true;
+	}
+
+	#updateProviderField(field, value) {
+		this.provider = { ...this.provider, [field]: value };
+		if (this.fieldErrors[field]) {
+			const fieldErrors = { ...this.fieldErrors };
+			delete fieldErrors[field];
+			this.fieldErrors = fieldErrors;
+		}
+		if (field === "base_url" || field === "api_key") {
+			this.probe = null;
+			this.remote = null;
+		}
+		this.#markDirty();
+	}
+
+	#updateModel(model, patch) {
+		this.models = this.models.map((item) => item === model ? { ...item, ...patch } : item);
+		if (this.modelErrors[model.key]) {
+			const modelErrors = { ...this.modelErrors };
+			delete modelErrors[model.key];
+			this.modelErrors = modelErrors;
+		}
+		this.#markDirty();
+	}
+
+	#baseURLError() {
+		const baseURL = this.provider.base_url.trim();
+		if (!baseURL) return "请填写 Base URL";
+		try {
+			const parsed = new URL(baseURL);
+			if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "请输入完整的 http(s) 地址";
+		} catch {
+			return "请输入完整的 http(s) 地址";
+		}
+		return "";
+	}
+
+	#validateDraft() {
+		const fieldErrors = {};
+		const modelErrors = {};
+		const baseURLError = this.#baseURLError();
+		if (baseURLError) fieldErrors.base_url = baseURLError;
+
+		const seen = new Map();
+		const otherModelIDs = new Set(
+			(this.#existing?.models || [])
+				.filter((model) => model.provider_id !== this.providerID)
+				.map((model) => model.id),
+		);
+		for (const model of this.models) {
+			const id = model.id.trim();
+			if (!id && (model.label || model.context_window || model.max_tokens || model.thinking_effort || (model.thinking_efforts || []).length > 0 || model.vision)) {
+				modelErrors[model.key] = "请填写模型 ID，或移除此行";
+				continue;
+			}
+			if (!id) continue;
+			if (seen.has(id)) {
+				modelErrors[model.key] = "模型 ID 重复";
+				modelErrors[seen.get(id)] = "模型 ID 重复";
+			} else {
+				seen.set(id, model.key);
+				if (otherModelIDs.has(id)) modelErrors[model.key] = "模型 ID 已被其他供应商使用";
+			}
+		}
+
+		return {
+			ok: Object.keys(fieldErrors).length === 0 && Object.keys(modelErrors).length === 0,
+			fieldErrors,
+			modelErrors,
+		};
 	}
 
 	#close({ force = false } = {}) {
@@ -142,6 +243,8 @@ export class LlmProviderEditor extends PluginElement {
 			label: "",
 			context_window: 0,
 			max_tokens: 0,
+			thinking_effort: "",
+			thinking_efforts: [],
 			vision: false,
 			key: nextRowKey(),
 		};
@@ -162,6 +265,8 @@ export class LlmProviderEditor extends PluginElement {
 				label: "",
 				context_window: 0,
 				max_tokens: 0,
+				thinking_effort: "",
+				thinking_efforts: [],
 				vision: false,
 				key: nextRowKey(),
 			}));
@@ -173,6 +278,8 @@ export class LlmProviderEditor extends PluginElement {
 		this.remote = null;
 		this.probe = null;
 		this.error = "";
+		this.fieldErrors = {};
+		this.modelErrors = {};
 		this.#markDirty();
 		this.step = 2;
 	}
@@ -193,12 +300,14 @@ export class LlmProviderEditor extends PluginElement {
 	}
 
 	async #runProbe() {
-		if (!this.provider.base_url) {
-			this.probe = { kind: "probing", message: "请先填写 Base URL" };
+		const baseURLError = this.#baseURLError();
+		this.fieldErrors = { ...this.fieldErrors, base_url: baseURLError };
+		if (baseURLError) {
+			this.probe = null;
 			return;
 		}
 		this.probing = true;
-		this.probe = { kind: "probing", message: "检查中…（不发真实模型请求）" };
+		this.probe = { kind: "probing", message: "正在检查连接…" };
 		try {
 			const result = await this.#call("probe", {
 				base_url: this.provider.base_url,
@@ -216,10 +325,13 @@ export class LlmProviderEditor extends PluginElement {
 	}
 
 	async #fetchModels() {
-		if (!this.provider.base_url) {
-			this.remote = { kind: "error", text: "请先填写 Base URL" };
+		const baseURLError = this.#baseURLError();
+		this.fieldErrors = { ...this.fieldErrors, base_url: baseURLError };
+		if (baseURLError) {
+			this.remote = null;
 			return;
 		}
+		this.fetchingModels = true;
 		this.remote = { kind: "note", text: "正在从端点拉取模型列表…" };
 		try {
 			const result = await this.#call("models.fetch", {
@@ -236,42 +348,47 @@ export class LlmProviderEditor extends PluginElement {
 			};
 		} catch (error) {
 			this.remote = { kind: "error", text: describeError(error) };
+		} finally {
+			this.fetchingModels = false;
 		}
 	}
 
 	#addSelectedRemote() {
-		const existing = new Set(this.models.map((model) => model.id));
+		const existing = new Map(this.models.map((model) => [model.id, model]));
 		const additions = [];
+		const updates = new Map();
 		for (const remote of this.remote?.models || []) {
-			if (!remote.checked || existing.has(remote.id)) continue;
-			existing.add(remote.id);
-			additions.push({
-				id: remote.id,
-				provider_id: "",
-				label: "",
-				context_window: 0,
-				max_tokens: 0,
-				vision: false,
-				key: nextRowKey(),
-			});
+			if (!remote.checked) continue;
+			const model = existing.get(remote.id);
+			if (model) {
+				updates.set(model.id, { ...applyRemoteModel(model, remote), key: model.key });
+				continue;
+			}
+			const addition = { ...modelFromRemote(remote, ""), key: nextRowKey() };
+			existing.set(addition.id, addition);
+			additions.push(addition);
 		}
-		if (additions.length > 0) this.models = [...this.models, ...additions];
-		this.#markDirty();
-		// 旧实现只重建表单，远端列表随之消失；这里保持一致。
-		this.remote = null;
+		if (updates.size > 0 || additions.length > 0) {
+			this.models = this.models.map((model) => updates.get(model.id) || model).concat(additions);
+			this.#markDirty();
+		}
+		// 保留远端列表并回显“已应用”，方便继续勾选剩余模型。
+		this.remote = {
+			...this.remote,
+			models: (this.remote?.models || []).map((model) => ({ ...model, checked: false })),
+		};
 	}
 
 	#save = async () => {
 		this.error = "";
+		const validation = this.#validateDraft();
+		this.fieldErrors = validation.fieldErrors;
+		this.modelErrors = validation.modelErrors;
+		if (!validation.ok) {
+			this.error = "请先修正标记的配置项";
+			return;
+		}
 		const provider = this.provider;
-		if (!provider.base_url) {
-			this.error = "Base URL 不能为空";
-			return;
-		}
-		if (this.models.some((model) => !model.id && (model.label || model.context_window || model.max_tokens || model.vision))) {
-			this.error = "有模型行缺少模型 ID，请填写或移除";
-			return;
-		}
 		const models = this.models
 			.filter((model) => model.id)
 			.map((model) => ({
@@ -280,15 +397,13 @@ export class LlmProviderEditor extends PluginElement {
 				label: model.label,
 				context_window: model.context_window,
 				max_tokens: model.max_tokens,
+				thinking_effort: model.thinking_effort,
+				thinking_efforts: model.thinking_efforts,
 				vision: model.vision,
 			}));
 		if (this.mode === "add") {
 			const taken = new Set((this.#existing?.providers || []).map((item) => item.id));
 			provider.id = uniqueId(providerIdFromURL(provider.base_url), taken);
-		}
-		if (this.models.length > 0 && new Set(models.map((model) => model.id)).size !== models.length) {
-			this.error = "模型 ID 重复";
-			return;
 		}
 		this.saving = true;
 		try {
@@ -312,133 +427,207 @@ export class LlmProviderEditor extends PluginElement {
 	#renderPresetStep() {
 		const presets = searchPresets(this.presetQuery);
 		return html`
-			<div class="dialog-header">
-				<h2 class="dialog-title">添加供应商</h2>
-				<span class="step-tag">第 1 步 · 选择预设</span>
-				<button class="link" type="button" @click=${() => this.#close({ force: true })}>关闭</button>
-			</div>
-			<p class="section-note">预设会自动填入 Base URL；也可以直接选择「自定义供应商」手填。</p>
-			<input
-				type="search"
-				placeholder="搜索预设（名称 / 端点）"
-				aria-label="搜索预设"
-				.value=${this.presetQuery}
-				@input=${(event) => { this.presetQuery = event.target.value; }}
-			>
-			<div class="preset-grid">
-				${repeat(presets, (preset) => preset.id, (preset) => html`
-					<button class="preset-card" type="button" @click=${() => this.#choosePreset(preset)}>
-						<span class="preset-name">${preset.name}</span>
-						<span class="preset-url">${preset.base_url}</span>
-						${preset.notes ? html`<span class="preset-notes">${preset.notes}</span>` : null}
+			<div class="provider-dialog-content preset-step">
+				<div class="dialog-header">
+					<h2 class="dialog-title">添加供应商</h2>
+					<span class="step-tag active">第 1 步 / 共 2 步 · 选择预设</span>
+					<button class="link" type="button" @click=${() => this.#close({ force: true })}>关闭</button>
+				</div>
+				<input
+					type="search"
+					placeholder="搜索预设（名称 / 端点）"
+					aria-label="搜索预设"
+					.value=${this.presetQuery}
+					@input=${(event) => { this.presetQuery = event.target.value; }}
+				>
+				<div class="preset-grid">
+					${repeat(presets, (preset) => preset.id, (preset) => html`
+						<button class="preset-card" type="button" @click=${() => this.#choosePreset(preset)}>
+							<span class="preset-name">${preset.name}</span>
+							<span class="preset-url">${preset.base_url}</span>
+							${preset.notes ? html`<span class="preset-notes">${preset.notes}</span>` : null}
+						</button>
+					`)}
+					<button class="preset-card custom" type="button" @click=${() => this.#choosePreset(null)}>
+						<span class="preset-name">自定义供应商</span>
+						<span class="preset-url">手动填写 OpenAI-compatible 端点</span>
 					</button>
-				`)}
-				<button class="preset-card custom" type="button" @click=${() => this.#choosePreset(null)}>
-					<span class="preset-name">自定义供应商</span>
-					<span class="preset-url">手动填写 OpenAI-compatible 端点</span>
-				</button>
+				</div>
 			</div>
 		`;
 	}
 
 	#renderModelRow(model, index) {
+		const error = this.modelErrors[model.key];
+		const providerEfforts = model.thinking_efforts || [];
+		const effortOptions = [...new Set(providerEfforts.length > 0
+			? [...providerEfforts, model.thinking_effort].filter(Boolean)
+			: ["none", "minimal", "low", "medium", "high", "xhigh", "max"])];
+		const effortListID = `thinking-effort-options-${model.key}`;
 		return html`
-			<div class="model-edit-row">
-				<input
-					type="text"
-					.value=${model.id}
-					placeholder="模型 ID（必填）"
-					aria-label=${`模型 ${index + 1} ID`}
-					@input=${(event) => { model.id = event.target.value.trim(); this.#markDirty(); }}
-				>
-				<input
-					type="text"
-					.value=${model.label}
-					placeholder="显示名"
-					aria-label=${`模型 ${index + 1} 显示名`}
-					@input=${(event) => { model.label = event.target.value; this.#markDirty(); }}
-				>
-				<input
-					type="number"
-					.value=${model.context_window || ""}
-					min="0"
-					placeholder="上下文"
-					aria-label=${`模型 ${index + 1} 上下文窗口`}
-					@input=${(event) => { model.context_window = Math.floor(Number(event.target.value)) || 0; this.#markDirty(); }}
-				>
-				<input
-					type="number"
-					.value=${model.max_tokens || ""}
-					min="0"
-					placeholder="0 = 不下发"
-					aria-label=${`模型 ${index + 1} 最大输出 tokens`}
-					@input=${(event) => { model.max_tokens = Math.floor(Number(event.target.value)) || 0; this.#markDirty(); }}
-				>
-				<input
-					type="checkbox"
-					.checked=${Boolean(model.vision)}
-					aria-label=${`模型 ${index + 1} 图像输入`}
-					title="图像输入"
-					@change=${(event) => { model.vision = event.target.checked; this.#markDirty(); }}
-				>
-				<button class="link danger" type="button" @click=${() => this.#removeModel(model)}>移除</button>
+			<div class="model-edit-card ${error ? "invalid" : ""}">
+				<div class="model-edit-main">
+					<span class="model-index">${index + 1}</span>
+					<label class="model-field model-id-field">
+						<span>模型 ID</span>
+						<input
+							type="text"
+							.value=${model.id}
+							placeholder="例如 deepseek-chat"
+							aria-label=${`模型 ${index + 1} ID`}
+							aria-invalid=${error ? "true" : "false"}
+							@input=${(event) => this.#updateModel(model, { id: event.target.value })}
+						>
+					</label>
+					<label class="model-field">
+						<span>显示名（可选）</span>
+						<input
+							type="text"
+							.value=${model.label}
+							placeholder="例如 DeepSeek Chat"
+							aria-label=${`模型 ${index + 1} 显示名`}
+							@input=${(event) => this.#updateModel(model, { label: event.target.value })}
+						>
+					</label>
+					<label class="model-field compact">
+						<span>上下文窗口</span>
+						<input
+							type="number"
+							.value=${model.context_window || ""}
+							min="0"
+							placeholder="0"
+							aria-label=${`模型 ${index + 1} 上下文窗口`}
+							@input=${(event) => this.#updateModel(model, { context_window: Math.max(0, Math.floor(Number(event.target.value)) || 0) })}
+						>
+					</label>
+					<label class="model-field compact">
+						<span>最大输出</span>
+						<input
+							type="number"
+							.value=${model.max_tokens || ""}
+							min="0"
+							placeholder="0 = 不下发"
+							aria-label=${`模型 ${index + 1} 最大输出 tokens`}
+							@input=${(event) => this.#updateModel(model, { max_tokens: Math.max(0, Math.floor(Number(event.target.value)) || 0) })}
+						>
+					</label>
+					<label class="model-field compact">
+						<span>Thinking effort</span>
+						<input
+							type="text"
+							.value=${model.thinking_effort || ""}
+							list=${effortListID}
+							placeholder="空 = 不下发"
+							aria-label=${`模型 ${index + 1} Thinking effort`}
+							@input=${(event) => this.#updateModel(model, { thinking_effort: event.target.value.trim() })}
+						>
+					</label>
+					<datalist id=${effortListID}>
+						${effortOptions.map((value) => html`<option value=${value}></option>`)}
+					</datalist>
+					<button
+						class="remove-model"
+						type="button"
+						title="移除此模型"
+						aria-label=${`移除模型 ${index + 1}`}
+						@click=${() => this.#removeModel(model)}
+					>×</button>
+				</div>
+				<div class="model-edit-options">
+					<label class="vision-option">
+						<input
+							type="checkbox"
+							.checked=${Boolean(model.vision)}
+							aria-label=${`模型 ${index + 1} 图像输入`}
+							@change=${(event) => this.#updateModel(model, { vision: event.target.checked })}
+						>
+						<span>支持图像输入</span>
+					</label>
+				</div>
+				${error ? html`<p class="field-error model-error" role="alert">${error}</p>` : null}
 			</div>
 		`;
 	}
 
 	#renderModels() {
 		return html`
-			<div class="models-editor-title">
-				<strong>模型</strong>
-				<span>${this.models.length} 个</span>
-				<span class="actions">
-					<button class="link" type="button" @click=${() => this.#addModel()}>添加模型</button>
-					<button class="link" type="button" @click=${() => this.#fetchModels()}>拉取模型</button>
-				</span>
+			<div class="models-editor">
+				<div class="models-editor-title">
+					<div class="models-heading">
+						<strong>模型列表</strong>
+						<span>${this.models.length} 个模型</span>
+					</div>
+					<div class="actions">
+						<button type="button" @click=${() => this.#addModel()}>+ 添加模型</button>
+						<button type="button" ?disabled=${this.fetchingModels} @click=${() => this.#fetchModels()}>
+							${this.fetchingModels ? "拉取中…" : "从端点拉取"}
+						</button>
+					</div>
+				</div>
+				<p class="section-note">模型 ID 必填；显示名和能力参数可以稍后补充。</p>
+				<div class="model-edit-list">
+					${this.models.length === 0
+						? html`
+							<div class="empty-models">
+								<strong>还没有模型</strong>
+								<span>手动添加一个，或从端点拉取可用模型。</span>
+							</div>
+						`
+						: repeat(this.models, (model) => model.key, (model, index) => this.#renderModelRow(model, index))}
+				</div>
+				${this.#renderRemote()}
 			</div>
-			<div>
-				${this.models.length === 0
-					? html`<p class="section-note">暂无模型。手动添加，或用「拉取模型」从端点获取。</p>`
-					: repeat(this.models, (model) => model.key, (model, index) => this.#renderModelRow(model, index))}
-			</div>
-			<div>${this.#renderRemote()}</div>
 		`;
 	}
 
 	#renderRemote() {
 		const remote = this.remote;
 		if (!remote) return null;
-		if (remote.kind === "note") return html`<p class="section-note">${remote.text}</p>`;
-		if (remote.kind === "error") return html`<p class="field-error">${remote.text}</p>`;
+		if (remote.kind === "note") return html`<p class="remote-status note" aria-live="polite">${remote.text}</p>`;
+		if (remote.kind === "error") return html`<p class="remote-status error" role="alert">${remote.text}</p>`;
 		const models = remote.models || [];
-		if (models.length === 0) return html`<p class="section-note">端点没有返回模型</p>`;
+		if (models.length === 0) return html`<p class="remote-status note">端点没有返回模型</p>`;
 		const existing = new Set(this.models.map((model) => model.id));
+		const selectedCount = models.filter((model) => model.checked).length;
 		return html`
-			<div class="remote-list">
-				${repeat(models, (model, index) => `${model.id}\u0000${index}`, (model) => {
-					const already = existing.has(model.id);
-					return html`
-						<label class="remote-model-row">
-							<input
-								type="checkbox"
-								aria-label=${`添加模型 ${model.id}`}
-								.checked=${model.checked}
-								?disabled=${already}
-								@change=${(event) => { model.checked = event.target.checked; }}
-							>
-							<span class="model-name">${model.id}</span>
-							${already ? html`<span class="model-chips">已添加</span>` : null}
-							${model.owned_by ? html`<span class="remote-model-owner">${model.owned_by}</span>` : null}
-						</label>
-					`;
-				})}
-			</div>
-			<div class="models-editor-title">
-				<span>${models.length} 个远端模型</span>
-				<span class="actions">
-					<button class="link" type="button" @click=${() => this.#addSelectedRemote()}>添加所选</button>
+			<div class="remote-picker">
+				<div class="remote-picker-header">
+					<div>
+						<strong>端点返回的模型</strong>
+						<span>已选 ${selectedCount} 项</span>
+					</div>
 					<button class="link" type="button" @click=${() => { this.remote = null; }}>收起</button>
-				</span>
+				</div>
+				<div class="remote-list">
+					${repeat(models, (model, index) => `${model.id}\u0000${index}`, (model) => {
+						const already = existing.has(model.id);
+						return html`
+							<label class="remote-model-row ${already ? "already" : ""}">
+								<input
+									type="checkbox"
+									aria-label=${`${already ? "更新" : "添加"}模型 ${model.id}`}
+									.checked=${model.checked}
+									@change=${(event) => {
+										this.remote = {
+											...this.remote,
+											models: this.remote.models.map((item) => item === model ? { ...item, checked: event.target.checked } : item),
+										};
+									}}
+								>
+								<span class="model-name">${model.id}</span>
+								${already ? html`<span class="model-chips">已配置 · 可更新</span>` : null}
+								${remoteParameterText(model) ? html`<span class="model-chips">${remoteParameterText(model)}</span>` : null}
+								${model.owned_by ? html`<span class="remote-model-owner">${model.owned_by}</span>` : null}
+							</label>
+						`;
+					})}
+				</div>
+				<div class="remote-picker-footer">
+					<span>${models.length} 个远端模型</span>
+					<button class="primary" type="button" ?disabled=${selectedCount === 0} @click=${() => this.#addSelectedRemote()}>
+						应用所选${selectedCount ? `（${selectedCount}）` : ""}
+					</button>
+				</div>
 			</div>
 		`;
 	}
@@ -446,63 +635,108 @@ export class LlmProviderEditor extends PluginElement {
 	#renderFormStep() {
 		const provider = this.provider;
 		return html`
-			<div class="dialog-header">
-				<h2 class="dialog-title">${this.mode === "add" ? "添加供应商" : "编辑供应商"}</h2>
-				<span class="step-tag">第 2 步 · 填写配置</span>
-				<button class="link" type="button" @click=${() => this.#close()}>关闭</button>
-			</div>
-			${this.preset ? html`
-				<div class="preset-bar">
-					<span>预设：<strong>${this.preset.name}</strong></span>
-					<span class="preset-url">${this.preset.base_url}</span>
-					${this.mode === "add"
-						? html`<button class="link" type="button" @click=${() => this.#backToPresets()}>更改</button>`
-						: null}
+			<div class="provider-dialog-content form-step">
+				<div class="dialog-header">
+					<h2 class="dialog-title">${this.mode === "add" ? "添加供应商" : "编辑供应商"}</h2>
+					<span class="step-tag active">第 2 步 / 共 2 步 · 填写配置</span>
+					<button class="link" type="button" @click=${() => this.#close()}>关闭</button>
 				</div>
-			` : null}
-			<div class="form-grid">
-				<div class="form-field">
-					<span>显示名</span>
-					<input
-						type="text"
-						.value=${provider.label}
-						placeholder="显示名，如 DeepSeek"
-						@input=${(event) => { provider.label = event.target.value; this.#markDirty(); }}
-					>
+				${this.preset ? html`
+					<div class="preset-bar">
+						<div>
+							<span>当前预设</span>
+							<strong>${this.preset.name}</strong>
+						</div>
+						<span class="preset-url">${this.preset.base_url}</span>
+						${this.mode === "add"
+							? html`<button class="link" type="button" @click=${() => this.#backToPresets()}>更改</button>`
+							: null}
+					</div>
+				` : null}
+
+				<section class="form-section">
+					<div class="section-heading">
+						<div>
+							<h3>连接信息</h3>
+							<p>填写 OpenAI-compatible 端点；本地端点可以不填 API Key。</p>
+						</div>
+						<button type="button" ?disabled=${this.probing} @click=${() => this.#runProbe()}>
+							${this.probing ? "检查中…" : "连通检查"}
+						</button>
+					</div>
+					<div class="form-grid">
+						<div class="form-field">
+							<label class="form-label" for="provider-label">显示名</label>
+							<input
+								id="provider-label"
+								type="text"
+								.value=${provider.label}
+								placeholder="例如 DeepSeek"
+								@input=${(event) => this.#updateProviderField("label", event.target.value)}
+							>
+						</div>
+						<div class="form-field">
+							<label class="form-label" for="provider-base-url">Base URL <em>必填</em></label>
+							<input
+								id="provider-base-url"
+								type="url"
+								.value=${provider.base_url}
+								placeholder="https://api.deepseek.com/v1"
+								aria-invalid=${this.fieldErrors.base_url ? "true" : "false"}
+								@input=${(event) => this.#updateProviderField("base_url", event.target.value)}
+							>
+							${this.fieldErrors.base_url
+								? html`<span class="field-error" role="alert">${this.fieldErrors.base_url}</span>`
+								: html`<span class="field-note">需包含 http:// 或 https://。</span>`}
+						</div>
+						<div class="form-field span-2">
+							<label class="form-label" for="provider-api-key">API Key</label>
+							<span class="input-with-action">
+								<input
+									id="provider-api-key"
+									type=${this.apiKeyVisible ? "text" : "password"}
+									.value=${provider.api_key}
+									placeholder="sk-…（本地端点可留空）"
+									autocomplete="off"
+									spellcheck="false"
+									@input=${(event) => this.#updateProviderField("api_key", event.target.value)}
+								>
+								<button
+									type="button"
+									class="input-action"
+									aria-label=${this.apiKeyVisible ? "隐藏 API Key" : "显示 API Key"}
+									aria-pressed=${this.apiKeyVisible ? "true" : "false"}
+									@click=${() => { this.apiKeyVisible = !this.apiKeyVisible; }}
+								>${this.apiKeyVisible ? "隐藏" : "显示"}</button>
+							</span>
+						</div>
+					</div>
+					<div class="connection-row">
+						<span>连接状态</span>
+						<span class="probe-status ${this.probe?.kind || "idle"}" aria-live="polite">
+							${this.probe?.message || "尚未检查"}
+						</span>
+					</div>
+				</section>
+
+				<section class="form-section models-section">
+					<div class="section-heading">
+						<div>
+							<h3>模型配置</h3>
+							<p>保存后可将其中一个模型设为默认模型。</p>
+						</div>
+					</div>
+					${this.#renderModels()}
+				</section>
+
+				<div class="dialog-footer form-footer">
+					<span class="form-error" ?hidden=${!this.error} role="alert">${this.error}</span>
+					<span class="spacer"></span>
+					<button type="button" ?disabled=${this.saving} @click=${() => this.#close()}>取消</button>
+					<button class="primary" type="button" ?disabled=${this.saving || this.probing || this.fetchingModels} @click=${() => this.#save()}>
+						${this.saving ? "保存中…" : this.mode === "add" ? "保存供应商" : "保存修改"}
+					</button>
 				</div>
-				<div class="form-field">
-					<span>Base URL</span>
-					<input
-						type="text"
-						.value=${provider.base_url}
-						placeholder="https://api.deepseek.com/v1"
-						@input=${(event) => { provider.base_url = event.target.value.trim(); this.#markDirty(); }}
-					>
-				</div>
-				<div class="form-field span-2">
-					<span>API Key</span>
-					<input
-						type="text"
-						.value=${provider.api_key}
-						placeholder="API Key（明文保存，仅本地 config.json）"
-						spellcheck="false"
-						@input=${(event) => { provider.api_key = event.target.value; this.#markDirty(); }}
-					>
-					<span class="section-note">明文保存在本机 config.json（0600 权限）；连通检查只探测端点可达与鉴权，不发真实模型请求。</span>
-				</div>
-			</div>
-			<div class="form-field span-2" style="flex-direction: row; align-items: center; gap: 8px;">
-				<button type="button" ?disabled=${this.probing} @click=${() => this.#runProbe()}>连通检查</button>
-				<span class="probe-status ${this.probe?.kind || ""}" ?hidden=${!this.probe}>${this.probe?.message || ""}</span>
-			</div>
-			<div class="models-editor">${this.#renderModels()}</div>
-			<div class="dialog-footer">
-				<span class="field-error">${this.error}</span>
-				<span class="spacer"></span>
-				<button type="button" @click=${() => this.#close()}>取消</button>
-				<button class="primary" type="button" ?disabled=${this.saving} @click=${() => this.#save()}>
-					${this.mode === "add" ? "保存供应商" : "保存修改"}
-				</button>
 			</div>
 		`;
 	}
@@ -515,7 +749,7 @@ export class LlmProviderEditor extends PluginElement {
 				@click=${(event) => this.#onDialogClick(event)}
 				@close=${() => this.#onClose()}
 			>
-				<div class="dialog-body">
+				<div class="dialog-body provider-dialog-body">
 					${this.step === 1 ? this.#renderPresetStep() : this.#renderFormStep()}
 				</div>
 			</dialog>

@@ -10,6 +10,10 @@ type streamReq struct {
 	Model    string                  `json:"model,omitempty"`
 	Messages []pluginsdk.ChatMessage `json:"messages,omitempty"`
 	Tools    []pluginsdk.Tool        `json:"tools,omitempty"`
+	// ThinkingEffort 可按请求覆盖模型默认值；下发为 OpenAI-compatible
+	// Chat Completions 的 reasoning_effort 字段。
+	ThinkingEffort  string `json:"thinking_effort,omitempty"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 	// Per-request 超时覆盖（毫秒）。prompter 的 compact 辅助调用用它携带独立于
 	// 主请求的预算；>0 时生效，否则回落到 config.json 的全局值。
 	RequestTimeoutMS    int `json:"request_timeout_ms,omitempty"`
@@ -28,12 +32,13 @@ type chunkEvent struct {
 }
 
 type chatRequest struct {
-	Model         string         `json:"model"`
-	Stream        bool           `json:"stream"`
-	StreamOptions *streamOptions `json:"stream_options,omitempty"`
-	MaxTokens     int            `json:"max_tokens,omitempty"`
-	Messages      []wireMessage  `json:"messages"`
-	Tools         []wireTool     `json:"tools,omitempty"`
+	Model           string         `json:"model"`
+	Stream          bool           `json:"stream"`
+	StreamOptions   *streamOptions `json:"stream_options,omitempty"`
+	MaxTokens       int            `json:"max_tokens,omitempty"`
+	ReasoningEffort string         `json:"reasoning_effort,omitempty"`
+	Messages        []wireMessage  `json:"messages"`
+	Tools           []wireTool     `json:"tools,omitempty"`
 }
 
 type streamOptions struct {

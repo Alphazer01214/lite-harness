@@ -15,8 +15,9 @@ LLM OpenAI 调用 OpenAI-compatible Chat Completions 接口。
 | `llm.settings.get` | 读取模型设置 |
 | `llm.settings.save` | 保存模型设置 |
 
-`llm.stream` 接收 `model`、`messages` 和 `tools`。
+`llm.stream` 接收 `model`、`messages`、`tools` 和 `thinking_effort`。
 `model` 省略时使用 `default_model`。
+`thinking_effort` 非空时覆盖模型默认值；同时兼容请求字段 `reasoning_effort`。
 OpenAI 请求在顶层携带 `model`，不写入 `messages`。
 
 `llm.probe` 接收 `provider_id`，或显式 `base_url` + `api_key`（编辑未保存时使用）。
@@ -26,6 +27,8 @@ OpenAI 请求在顶层携带 `model`，不写入 `messages`。
 
 `llm.models.fetch` 接收 `base_url` + `api_key`，返回 `{ ok, kind, message, models }`。
 `models[].id` 非空，`owned_by` 原样透传；空白 id 的条目被丢弃。
+模型条目还返回供应商给出的 `context_window`、`max_tokens`、`thinking_effort`、
+`thinking_efforts`、`vision` 与 `supported_parameters`。
 
 ## 流式事件
 
@@ -78,9 +81,16 @@ config.json 是 provider-centric 结构：供应商持有 `base_url` 与 `api_ke
     { "id": "api.deepseek.com", "label": "DeepSeek", "base_url": "https://api.deepseek.com/v1", "api_key": "sk-..." }
   ],
   "models": [
-    { "id": "deepseek-chat", "provider_id": "api.deepseek.com", "label": "DeepSeek Chat", "context_window": 65536 }
+    {
+      "id": "deepseek-reasoner",
+      "provider_id": "api.deepseek.com",
+      "label": "DeepSeek Reasoner",
+      "context_window": 65536,
+      "thinking_effort": "high",
+      "thinking_efforts": ["low", "medium", "high"]
+    }
   ],
-  "default_model": "deepseek-chat",
+  "default_model": "deepseek-reasoner",
   "request_timeout_ms": 900000,
   "stream_idle_timeout_ms": 120000,
   "max_response_bytes": 4194304
@@ -97,13 +107,15 @@ config.json 是 provider-centric 结构：供应商持有 `base_url` 与 `api_ke
 | 字段 | 说明 |
 |---|---|
 | `models[].max_tokens` | 可选；0 表示不下发 `max_tokens`，兼容不支持该字段的端点 |
+| `models[].thinking_effort` | 可选；非空时下发为 `reasoning_effort` |
+| `models[].thinking_efforts` | 可选；供应商给出的 Thinking effort 可选值 |
 | `request_timeout_ms` | 单次请求总时限，默认 900000（15 分钟） |
 | `stream_idle_timeout_ms` | 连续无 chunk 的中断时限，默认 120000（2 分钟） |
 | `max_response_bytes` | 单次响应最多读取的字节数，默认 4194304（4 MiB） |
 
-`llm.stream` 请求可携带 `request_timeout_ms` / `stream_idle_timeout_ms` 按请求覆盖
-上述两个超时（>0 时生效）；prompter 的压缩辅助调用用它携带独立预算（默认
-30 分钟总时限 / 5 分钟空闲），避免大输入压缩被主请求的超时误伤。
+`llm.stream` 请求可携带 `thinking_effort` 覆盖模型默认值。
+请求也可携带 `request_timeout_ms` / `stream_idle_timeout_ms` 按请求覆盖两个超时。
+`>0` 时生效；prompter 的压缩辅助调用用它携带独立预算。
 
 ## 供应商管理面板
 
@@ -111,9 +123,12 @@ config.json 是 provider-centric 结构：供应商持有 `base_url` 与 `api_ke
 见 `docs/platform/manifest.md` §4.1），替代通用 schema 表单。
 
 - 供应商卡片：显示名、Base URL、使用中徽标、旗下模型行；模型行可「设为默认」。
+- 模型参数：上下文窗口、最大输出、Thinking effort 与图像输入均可调整。
 - 添加供应商：两步流程——先选内置预设（OpenAI、DeepSeek、Kimi、智谱 GLM、通义
   DashScope、OpenRouter、SiliconFlow、Ollama、LM Studio）再填表单；支持自定义端点。
-- 拉取模型：`llm.models.fetch` 按已填端点与 Key 拉取远端模型，勾选后生成模型条目。
+  第二步分区填写连接与模型，提供字段校验、Key 显隐和模型行编辑。
+- 拉取模型：`llm.models.fetch` 按已填端点与 Key 拉取远端模型与参数。
+  勾选后新增模型，或把参数应用到同 ID 的现有模型。
 - 连通检查：`llm.probe` 显示可达性、鉴权失败（401/403）与延迟。
 - 管理增强：复制（id 加后缀）、删除确认（默认模型所在供应商与最后一个供应商不可删）、
   编辑对话框未保存守卫、供应商/模型拖拽排序、高级设置（三个保护参数）。
@@ -124,19 +139,23 @@ config.json 是 provider-centric 结构：供应商持有 `base_url` 与 `api_ke
 
 ### API Key 明文
 
-API Key 不使用 `secret` 类型：`settings.get` 返回明文，面板明文展示。Key 仅保存在本机
-`config.json`（原子写，0600 权限），导出文件默认脱敏。这是本地单用户工具的取舍，
-平台 secret 掩码契约不受影响。
+API Key 不使用 `secret` 类型：`settings.get` 返回明文，面板默认掩码展示，可手动切换为
+明文。Key 仅保存在本机 `config.json`（原子写，0600 权限），导出文件默认脱敏。
+这是本地单用户工具的取舍，平台 secret 掩码契约不受影响。
 
-## 模型能力
+## 模型参数与能力
 
-每个模型只声明图像输入能力：
+每个模型保存请求参数与图像输入能力：
 
 | 字段 | 说明 |
 |---|---|
+| `context_window` | 上下文窗口；供上下文预算使用 |
+| `max_tokens` | 最大输出；0 表示不下发 |
+| `thinking_effort` | 默认 Thinking effort；下发为 `reasoning_effort` |
+| `thinking_efforts` | 供应商提供的可选 Thinking effort |
 | `vision` | 图像输入 |
 
-`llm.models.list` 返回该能力，不返回 API Key 和 provider 字段。
+`llm.models.list` 返回这些参数与能力，不返回 API Key 和 provider 字段。
 
 消息带图片附件（`ChatMessage.Files`）时，请求按 OpenAI 多模态格式展开为
 `text` + `image_url` content parts：`File.Data` 以 base64 data URL 内联，已有

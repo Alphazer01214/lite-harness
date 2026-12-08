@@ -18,6 +18,7 @@ const (
 	codeWindowNotFound      = "window_not_found"
 	codeWindowMinimized     = "window_minimized"
 	codeDesktopActionFailed = "desktop_action_failed"
+	codePermissionDenied    = "permission_denied"
 
 	codeBrowserNotConnected  = "browser_not_connected"
 	codeBrowserLaunchFailed  = "browser_launch_failed"

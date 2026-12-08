@@ -28,8 +28,64 @@ type probeResp struct {
 }
 
 type remoteModel struct {
-	ID      string `json:"id"`
-	OwnedBy string `json:"owned_by,omitempty"`
+	ID                  string   `json:"id"`
+	Label               string   `json:"label,omitempty"`
+	OwnedBy             string   `json:"owned_by,omitempty"`
+	ContextWindow       int      `json:"context_window,omitempty"`
+	MaxTokens           int      `json:"max_tokens,omitempty"`
+	ThinkingEffort      string   `json:"thinking_effort,omitempty"`
+	ThinkingEfforts     []string `json:"thinking_efforts,omitempty"`
+	Vision              *bool    `json:"vision,omitempty"`
+	SupportedParameters []string `json:"supported_parameters,omitempty"`
+}
+
+// rawRemoteModel 兼容常见 OpenAI-compatible 与 OpenRouter 模型元数据字段。
+// 供应商没有提供某项时保持 0/空，调用方仍可手工调整。
+type rawRemoteModel struct {
+	ID                        string     `json:"id"`
+	Label                     string     `json:"label"`
+	Name                      string     `json:"name"`
+	OwnedBy                   string     `json:"owned_by"`
+	ContextWindow             int        `json:"context_window"`
+	ContextLength             int        `json:"context_length"`
+	MaxContextLength          int        `json:"max_context_length"`
+	MaxTokens                 int        `json:"max_tokens"`
+	MaxOutputTokens           int        `json:"max_output_tokens"`
+	MaxCompletionTokens       int        `json:"max_completion_tokens"`
+	ThinkingEffort            string     `json:"thinking_effort"`
+	ReasoningEffort           string     `json:"reasoning_effort"`
+	DefaultThinkingEffort     string     `json:"default_thinking_effort"`
+	DefaultReasoningEffort    string     `json:"default_reasoning_effort"`
+	ThinkingEfforts           stringList `json:"thinking_efforts"`
+	ReasoningEfforts          stringList `json:"reasoning_efforts"`
+	SupportedThinkingEfforts  stringList `json:"supported_thinking_efforts"`
+	SupportedReasoningEfforts stringList `json:"supported_reasoning_efforts"`
+	SupportedParameters       stringList `json:"supported_parameters"`
+	Vision                    *bool      `json:"vision"`
+	SupportsVision            *bool      `json:"supports_vision"`
+	SupportsImages            *bool      `json:"supports_images"`
+	Capabilities              *struct {
+		Vision      *bool `json:"vision"`
+		ImageInput  *bool `json:"image_input"`
+		ImageUpload *bool `json:"image_upload"`
+	} `json:"capabilities"`
+	Architecture *struct {
+		InputModalities stringList `json:"input_modalities"`
+	} `json:"architecture"`
+	TopProvider *struct {
+		ContextLength       int `json:"context_length"`
+		MaxCompletionTokens int `json:"max_completion_tokens"`
+	} `json:"top_provider"`
+	Reasoning *remoteReasoningMetadata `json:"reasoning"`
+	Thinking  *remoteReasoningMetadata `json:"thinking"`
+}
+
+type remoteReasoningMetadata struct {
+	DefaultEffort    string     `json:"default_effort"`
+	Default          string     `json:"default"`
+	SupportedEfforts stringList `json:"supported_efforts"`
+	Efforts          stringList `json:"efforts"`
+	EffortOptions    stringList `json:"effort_options"`
 }
 
 type fetchModelsReq struct {
@@ -128,7 +184,7 @@ func listRemoteModels(ctx context.Context, client *http.Client, baseURL, apiKey 
 	switch {
 	case resp.StatusCode == http.StatusOK:
 		var payload struct {
-			Data []remoteModel `json:"data"`
+			Data []rawRemoteModel `json:"data"`
 		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		if err := json.Unmarshal(body, &payload); err != nil {
@@ -140,7 +196,7 @@ func listRemoteModels(ctx context.Context, client *http.Client, baseURL, apiKey 
 			if strings.TrimSpace(item.ID) == "" {
 				continue
 			}
-			models = append(models, remoteModel{ID: strings.TrimSpace(item.ID), OwnedBy: item.OwnedBy})
+			models = append(models, normalizeRemoteModel(item))
 		}
 		return models, &probeResp{OK: true, LatencyMS: latency, Status: resp.StatusCode, Kind: probeKindOK}
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
@@ -150,4 +206,119 @@ func listRemoteModels(ctx context.Context, client *http.Client, baseURL, apiKey 
 		return nil, &probeResp{LatencyMS: latency, Status: resp.StatusCode, Kind: probeKindHTTP,
 			Message: fmt.Sprintf("端点返回 HTTP %d", resp.StatusCode)}
 	}
+}
+
+func normalizeRemoteModel(raw rawRemoteModel) remoteModel {
+	id := strings.TrimSpace(raw.ID)
+	label := strings.TrimSpace(raw.Label)
+	if label == "" {
+		label = strings.TrimSpace(raw.Name)
+	}
+
+	thinkingEfforts := normalizeStringList(append(
+		append([]string{}, raw.ReasoningEfforts...),
+		append(raw.ThinkingEfforts, append(raw.SupportedReasoningEfforts, raw.SupportedThinkingEfforts...)...)...,
+	))
+	if raw.Reasoning != nil {
+		thinkingEfforts = normalizeStringList(append(
+			thinkingEfforts,
+			append(raw.Reasoning.SupportedEfforts,
+				append(raw.Reasoning.Efforts, raw.Reasoning.EffortOptions...)...)...,
+		))
+	}
+	if raw.Thinking != nil {
+		thinkingEfforts = normalizeStringList(append(
+			thinkingEfforts,
+			append(raw.Thinking.SupportedEfforts,
+				append(raw.Thinking.Efforts, raw.Thinking.EffortOptions...)...)...,
+		))
+	}
+
+	thinkingEffort := strings.TrimSpace(raw.ThinkingEffort)
+	if thinkingEffort == "" {
+		thinkingEffort = strings.TrimSpace(raw.ReasoningEffort)
+	}
+	if thinkingEffort == "" {
+		thinkingEffort = strings.TrimSpace(raw.DefaultThinkingEffort)
+	}
+	if thinkingEffort == "" {
+		thinkingEffort = strings.TrimSpace(raw.DefaultReasoningEffort)
+	}
+	if raw.Reasoning != nil && thinkingEffort == "" {
+		thinkingEffort = strings.TrimSpace(raw.Reasoning.DefaultEffort)
+		if thinkingEffort == "" {
+			thinkingEffort = strings.TrimSpace(raw.Reasoning.Default)
+		}
+	}
+	if raw.Thinking != nil && thinkingEffort == "" {
+		thinkingEffort = strings.TrimSpace(raw.Thinking.DefaultEffort)
+		if thinkingEffort == "" {
+			thinkingEffort = strings.TrimSpace(raw.Thinking.Default)
+		}
+	}
+
+	vision := false
+	visionKnown := false
+	if raw.Vision != nil {
+		vision, visionKnown = *raw.Vision, true
+	} else if raw.SupportsVision != nil {
+		vision, visionKnown = *raw.SupportsVision, true
+	} else if raw.SupportsImages != nil {
+		vision, visionKnown = *raw.SupportsImages, true
+	} else if raw.Capabilities != nil {
+		if value := firstBool(raw.Capabilities.Vision, raw.Capabilities.ImageInput, raw.Capabilities.ImageUpload); value != nil {
+			vision, visionKnown = *value, true
+		}
+	}
+	if !visionKnown && raw.Architecture != nil && raw.Architecture.InputModalities != nil {
+		visionKnown = true
+		for _, modality := range raw.Architecture.InputModalities {
+			modality = strings.ToLower(modality)
+			if modality == "image" || modality == "images" || modality == "vision" {
+				vision = true
+				break
+			}
+		}
+	}
+	var visionValue *bool
+	if visionKnown {
+		visionValue = &vision
+	}
+
+	contextWindow := firstPositive(raw.ContextWindow, raw.ContextLength, raw.MaxContextLength)
+	maxTokens := firstPositive(raw.MaxOutputTokens, raw.MaxCompletionTokens, raw.MaxTokens)
+	if raw.TopProvider != nil {
+		contextWindow = firstPositive(contextWindow, raw.TopProvider.ContextLength)
+		maxTokens = firstPositive(maxTokens, raw.TopProvider.MaxCompletionTokens)
+	}
+
+	return remoteModel{
+		ID:                  id,
+		Label:               label,
+		OwnedBy:             strings.TrimSpace(raw.OwnedBy),
+		ContextWindow:       contextWindow,
+		MaxTokens:           maxTokens,
+		ThinkingEffort:      thinkingEffort,
+		ThinkingEfforts:     thinkingEfforts,
+		Vision:              visionValue,
+		SupportedParameters: normalizeStringList(raw.SupportedParameters),
+	}
+}
+
+func firstPositive(values ...int) int {
+	for _, value := range values {
+		if value > 0 {
+			return value
+		}
+	}
+	return 0
+}
+
+func firstBool(values ...*bool) *bool {
+	for _, value := range values {
+		if value != nil {
+			return value
+		}
+	}
+	return nil
 }

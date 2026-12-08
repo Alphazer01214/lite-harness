@@ -197,7 +197,7 @@ class LlmProvidersPanel extends PluginElement {
 							: null}
 						<button class="link" type="button" @click=${() => this.openEditor("edit", provider.id)}>编辑</button>
 						<button class="link" type="button" @click=${() => this.duplicate(provider.id)}>复制</button>
-						<button class="link" type="button" title="连通检查（不发真实模型请求）" @click=${() => this.probe(provider.id)}>检查</button>
+						<button class="link" type="button" title="连通检查" @click=${() => this.probe(provider.id)}>检查</button>
 						<button class="link danger" type="button" @click=${() => this.remove(provider)}>删除</button>
 					</div>
 				</div>
@@ -241,6 +241,7 @@ class LlmProvidersPanel extends PluginElement {
 		const isDefault = model.id === this.values.default_model;
 		const chips = [
 			model.context_window > 0 ? `上下文 ${this.formatNumber(model.context_window)}` : "",
+			model.thinking_effort ? `Thinking ${model.thinking_effort}` : "",
 			model.vision ? "图像输入" : "",
 		].filter(Boolean).join(" · ");
 		return html`

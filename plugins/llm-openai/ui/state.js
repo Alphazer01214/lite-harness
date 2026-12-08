@@ -1,5 +1,6 @@
 // settings.values 的纯函数变换。面板与编辑器共享同一内存模型：
 // { providers, models, default_model, request_timeout_ms, stream_idle_timeout_ms, max_response_bytes }。
+// 模型额外保存 thinking_effort 与供应商返回的 thinking_efforts 选项。
 
 export function normalizeValues(payload) {
 	const values = payload?.values && typeof payload.values === "object" ? payload.values : payload || {};
@@ -20,6 +21,8 @@ export function normalizeValues(payload) {
 			label: String(item.label ?? ""),
 			context_window: Number(item.context_window) > 0 ? Math.floor(Number(item.context_window)) : 0,
 			max_tokens: Number(item.max_tokens) > 0 ? Math.floor(Number(item.max_tokens)) : 0,
+			thinking_effort: String(item.thinking_effort ?? "").trim(),
+			thinking_efforts: normalizeStringList(item.thinking_efforts),
 			vision: Boolean(item.vision),
 		}))
 		.filter((item) => item.id);
@@ -36,6 +39,52 @@ export function normalizeValues(payload) {
 function positive(value, fallback) {
 	const number = Math.floor(Number(value));
 	return Number.isFinite(number) && number > 0 ? number : fallback;
+}
+
+function normalizeStringList(value) {
+	const values = Array.isArray(value)
+		? value
+		: String(value ?? "").split(/[\s,]+/);
+	const seen = new Set();
+	const out = [];
+	for (const raw of values) {
+		const item = String(raw ?? "").trim();
+		if (!item || seen.has(item)) continue;
+		seen.add(item);
+		out.push(item);
+	}
+	return out;
+}
+
+// modelFromRemote 把供应商返回的模型参数预填为本地模型；字段缺失时保持默认值。
+export function modelFromRemote(remote, providerID = "") {
+	return applyRemoteModel({
+		id: "",
+		provider_id: providerID,
+		label: "",
+		context_window: 0,
+		max_tokens: 0,
+		thinking_effort: "",
+		thinking_efforts: [],
+		vision: false,
+	}, remote);
+}
+
+// applyRemoteModel 显式应用一次拉取结果。已配置模型只更新供应商返回的字段，
+// 未返回的上下文/输出上限与手工设置保留，避免覆盖用户调整。
+export function applyRemoteModel(model, remote) {
+	const source = remote && typeof remote === "object" ? remote : {};
+	const next = {
+		...model,
+		id: String(source.id ?? model.id ?? "").trim(),
+		thinking_efforts: normalizeStringList(source.thinking_efforts ?? model.thinking_efforts),
+	};
+	if (source.label && !next.label) next.label = String(source.label).trim();
+	if (Number(source.context_window) > 0) next.context_window = Math.floor(Number(source.context_window));
+	if (Number(source.max_tokens) > 0) next.max_tokens = Math.floor(Number(source.max_tokens));
+	if (Object.hasOwn(source, "vision")) next.vision = Boolean(source.vision);
+	if (String(source.thinking_effort ?? "").trim()) next.thinking_effort = String(source.thinking_effort).trim();
+	return next;
 }
 
 // 与 Go 端 providerIDFromURL 同规则：取 URL host 作为 provider id。
@@ -196,6 +245,8 @@ function migrateSingleValues(payload) {
 			label: "",
 			context_window: 0,
 			max_tokens: 0,
+			thinking_effort: "",
+			thinking_efforts: [],
 			vision: false,
 		}],
 		default_model: modelID,
@@ -227,6 +278,8 @@ function migrateLegacyValues(payload) {
 			label: String(item.label ?? ""),
 			context_window: Number(item.context_window) || 0,
 			max_tokens: Number(item.max_tokens) || 0,
+			thinking_effort: String(item.thinking_effort ?? "").trim(),
+			thinking_efforts: normalizeStringList(item.thinking_efforts),
 			vision: Boolean(item.vision ?? item.capabilities?.vision),
 		};
 	}).filter((model) => model.id);

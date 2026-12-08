@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+	applyRemoteModel,
 	deleteProvider,
 	duplicateProvider,
 	exportPayload,
+	modelFromRemote,
 	normalizeValues,
 	parseImported,
 	providerIdFromURL,
@@ -44,10 +46,54 @@ test("normalizeValues trims, drops junk rows and applies defaults", () => {
 		},
 	});
 	assert.deepEqual(values.providers, [{ id: "p1", label: "", base_url: "https://a.test/v1", api_key: " k " }]);
-	assert.deepEqual(values.models, [{ id: "m1", provider_id: "p1", label: "", context_window: 0, max_tokens: 0, vision: true }]);
+	assert.deepEqual(values.models, [{
+		id: "m1",
+		provider_id: "p1",
+		label: "",
+		context_window: 0,
+		max_tokens: 0,
+		thinking_effort: "",
+		thinking_efforts: [],
+		vision: true,
+	}]);
 	assert.equal(values.request_timeout_ms, 900000);
 	assert.equal(values.stream_idle_timeout_ms, 120000);
 	assert.equal(values.max_response_bytes, 4194304);
+});
+
+test("applyRemoteModel imports provider parameters and preserves manual omissions", () => {
+	const remote = modelFromRemote({
+		id: "qwen/reasoner",
+		label: "Qwen Reasoner",
+		context_window: 1048576,
+		max_tokens: 65536,
+		thinking_effort: "high",
+		thinking_efforts: ["low", "high", "xhigh"],
+		vision: true,
+	}, "p1");
+	assert.deepEqual(remote, {
+		id: "qwen/reasoner",
+		provider_id: "p1",
+		label: "Qwen Reasoner",
+		context_window: 1048576,
+		max_tokens: 65536,
+		thinking_effort: "high",
+		thinking_efforts: ["low", "high", "xhigh"],
+		vision: true,
+	});
+
+	const updated = applyRemoteModel({
+		...remote,
+		context_window: 128000,
+		max_tokens: 8192,
+		thinking_effort: "low",
+		vision: false,
+	}, { id: "qwen/reasoner", thinking_efforts: ["high", "xhigh"] });
+	assert.equal(updated.context_window, 128000);
+	assert.equal(updated.max_tokens, 8192);
+	assert.equal(updated.thinking_effort, "low");
+	assert.equal(updated.vision, false);
+	assert.deepEqual(updated.thinking_efforts, ["high", "xhigh"]);
 });
 
 test("providerIdFromURL mirrors the Go rule", () => {

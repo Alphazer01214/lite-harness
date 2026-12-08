@@ -80,7 +80,14 @@ func (p *plugin) stream(ctx context.Context, req *pluginsdk.Request, in *streamR
 		}
 	}
 
-	body, err := json.Marshal(buildChatRequest(model.ID, messages, in.Tools, model.MaxTokens))
+	thinkingEffort := strings.TrimSpace(in.ThinkingEffort)
+	if thinkingEffort == "" {
+		thinkingEffort = strings.TrimSpace(in.ReasoningEffort)
+	}
+	if thinkingEffort == "" {
+		thinkingEffort = strings.TrimSpace(model.ThinkingEffort)
+	}
+	body, err := json.Marshal(buildChatRequest(model.ID, messages, in.Tools, model.MaxTokens, thinkingEffort))
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +229,13 @@ func (p *plugin) streamFailure(
 	return pluginsdk.ErrCode(codeLLMUpstreamError, "model endpoint request failed")
 }
 
-func buildChatRequest(model string, messages []pluginsdk.ChatMessage, tools []pluginsdk.Tool, maxTokens int) chatRequest {
+// buildChatRequest 的最后一个参数兼容旧四参数调用；非空时下发
+// OpenAI-compatible 的 reasoning_effort，空值不携带该字段。
+func buildChatRequest(model string, messages []pluginsdk.ChatMessage, tools []pluginsdk.Tool, maxTokens int, thinkingEfforts ...string) chatRequest {
+	thinkingEffort := ""
+	if len(thinkingEfforts) > 0 {
+		thinkingEffort = strings.TrimSpace(thinkingEfforts[0])
+	}
 	outTools := make([]wireTool, 0, len(tools))
 	for _, tool := range tools {
 		outTools = append(outTools, wireTool{
@@ -231,12 +244,13 @@ func buildChatRequest(model string, messages []pluginsdk.ChatMessage, tools []pl
 		})
 	}
 	return chatRequest{
-		Model:         model,
-		Stream:        true,
-		StreamOptions: &streamOptions{IncludeUsage: true},
-		MaxTokens:     maxTokens,
-		Messages:      wireMessages(messages),
-		Tools:         outTools,
+		Model:           model,
+		Stream:          true,
+		StreamOptions:   &streamOptions{IncludeUsage: true},
+		MaxTokens:       maxTokens,
+		ReasoningEffort: thinkingEffort,
+		Messages:        wireMessages(messages),
+		Tools:           outTools,
 	}
 }
 
