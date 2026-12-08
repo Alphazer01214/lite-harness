@@ -36,7 +36,7 @@
 
   const themeToggle = document.getElementById("themeToggle");
   if (themeToggle) {
-    const themeKey = "liteagent.theme";
+    const themeKey = "liteharness.theme";
     const themeColor = document.getElementById("themeColor");
     const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
 

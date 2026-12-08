@@ -1,20 +1,20 @@
 <div align="center">
 
-<img src="site/assets/logo-l-core.svg" width="88" alt="LiteAgent" />
+<img src="site/assets/logo-l-core.svg" width="88" alt="Lite Harness" />
 
-# LiteAgent
+# Lite Harness
 
-**轻量化、可扩展的 Agent 工作台。**
+**轻量化、可扩展的 Harness 框架。**
 
-在浏览器里对话、调用工具、派子代理、看 Git diff。工作区留在本机，能力来自插件。
+在浏览器里对话、调用工具、派子代理、看 Git diff。工作区留在本机，能力来自 12 个原生插件。
 
 [开发](#开发) · [核心特性](#核心特性) · [插件 SDK](#插件-sdk) · [界面](#界面) · [文档](#文档)
 
 </div>
 
-![LiteAgent 工作台](site/assets/screenshots/app-session.png)
+![Lite Harness 界面](site/assets/screenshots/app-session.png)
 
-LiteAgent 是一个用 Go 写的本地 Agent 平台。Host 只负责启动插件、路由消息和提供 UI 壳；对话、模型、文件、命令、Python、Git、子代理都在进程外插件里。
+Lite Harness 是一个用 Go 写的 Harness 框架。Host 只负责启动插件、路由消息和提供 UI 壳；对话、模型、文件、命令、Python、Git、子代理都在进程外原生插件里。
 
 ## 核心特性
 
@@ -28,7 +28,7 @@ LiteAgent 是一个用 Go 写的本地 Agent 平台。Host 只负责启动插件
 
 ## 插件 SDK
 
-LiteAgent 的扩展单位是进程外 Plugin。Host 只负责发现、启动、路由 Frame 和提供 WebUI 壳；插件自己决定提供哪些 Capability、怎么保存业务状态、用哪个 Component 展示。Go 插件用 `pluginsdk` 写，核心只有三步：
+Lite Harness 的扩展单位是进程外 Plugin。Host 只负责发现、启动、路由 Frame 和提供 WebUI 壳；插件自己决定提供哪些 Capability、怎么保存业务状态、用哪个 Component 展示。Go 插件用 `pluginsdk` 写，核心只有三步：
 
 ```go
 package main
@@ -37,7 +37,7 @@ import (
     "context"
     "encoding/json"
 
-    "github.com/tomori/my-go-lite-agent/pluginsdk"
+    "github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 func main() {
@@ -103,19 +103,19 @@ Manifest、插件实例、执行上下文、Frame 路由和插件 UI 都已具�
 需要 Go 1.25.6+。使用 Git 面板时另需本机安装 Git。
 
 ```bash
-git clone https://github.com/Alphazer01214/my-go-lite-agent.git
-cd my-go-lite-agent
+git clone https://github.com/Alphazer01214/lite-harness.git
+cd lite-harness
 bash scripts/build.sh
-./dist/liteagent-server
+./dist/lite-harness-server
 ```
 
 Windows：
 
 ```powershell
-git clone https://github.com/Alphazer01214/my-go-lite-agent.git
-cd my-go-lite-agent
+git clone https://github.com/Alphazer01214/lite-harness.git
+cd lite-harness
 powershell -File scripts\build.ps1
-.\dist\liteagent-server.exe
+.\dist\lite-harness-server.exe
 ```
 
 打开 <http://127.0.0.1:2333>。
@@ -141,4 +141,4 @@ powershell -File scripts\build.ps1
 
 ---
 
-如果 LiteAgent 对你有用，欢迎点一个 Star。
+如果 Lite Harness 对你有用，欢迎点一个 Star。

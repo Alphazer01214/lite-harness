@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/protocol"
+	"github.com/Alphazer01214/lite-harness/protocol"
 )
 
 // Client 是 Host Web Bridge 的压测客户端。

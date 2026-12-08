@@ -50,13 +50,13 @@
 ```powershell
 # Windows
 powershell -File scripts\build.ps1 -Clean -Verify
-.\dist\liteagent-server.exe
+.\dist\lite-harness-server.exe
 ```
 
 ```bash
 # macOS / Linux
 bash scripts/build.sh --clean --verify
-./dist/liteagent-server
+./dist/lite-harness-server
 ```
 
 启动后访问 `http://127.0.0.1:2333/`。

@@ -143,11 +143,11 @@ export class PrompterResources extends PluginElement {
 
 	connectedCallback() {
 		super.connectedCallback();
-		globalThis.addEventListener?.("liteagent:settings-saved", this.#onSettingsSaved);
+		globalThis.addEventListener?.("liteharness:settings-saved", this.#onSettingsSaved);
 	}
 
 	disconnectedCallback() {
-		globalThis.removeEventListener?.("liteagent:settings-saved", this.#onSettingsSaved);
+		globalThis.removeEventListener?.("liteharness:settings-saved", this.#onSettingsSaved);
 		clearTimeout(this.refreshTimer);
 		// Removing the host also drops the modal; keep the dock state truthful.
 		this.dialogOpen = false;
@@ -266,11 +266,11 @@ export class PrompterResources extends PluginElement {
 	}
 
 	// The platform bridge dispatches through Lit context and falls back to
-	// globalThis.LiteAgent, so capability/method names stay identical to the
+	// globalThis.LiteHarness, so capability/method names stay identical to the
 	// pre-Lit component.
 	async call(method, payload = {}) {
 		if (!this.bridge || typeof this.bridge.call !== "function") {
-			throw new Error("LiteAgent bridge is unavailable");
+			throw new Error("Lite Harness bridge is unavailable");
 		}
 		return this.bridge.call("prompter", method, payload ?? {});
 	}

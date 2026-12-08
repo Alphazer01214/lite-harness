@@ -11,7 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/tomori/my-go-lite-agent/protocol"
+	"github.com/Alphazer01214/lite-harness/protocol"
 )
 
 // Request is one inbound Host req delivered to a handler.

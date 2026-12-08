@@ -3,7 +3,7 @@
 # 2026-12-04 Aider Polyglot 全量评测报告
 
 > 依据：[BENCHMARK.md](../../BENCHMARK.md) 第 5 节
-> 被测版本：`0d75be0-dirty`（`dist/liteagent-server.exe`，工作区有未提交改动）
+> 被测版本：`0d75be0-dirty`（`dist/lite-harness-server.exe`，工作区有未提交改动）
 > 测试时间：2026-12-04 18:00 至 18:17
 > 结论：Aider Polyglot 全量 73 题一次通过，pass@2 为 73/73，pass@1 为 72/73。8 路并行 16 分钟跑完，全程零作弊、零上游限流。Host 资源随会话数线性增长后走平，峰值 RSS 67 MB。
 
@@ -18,7 +18,7 @@
 |---|---|
 | 系统 | Windows 11 Pro 10.0.26200 x64 |
 | CPU / 内存 | Ryzen 9 8940HX（32 逻辑核）/ 31.2 GB |
-| Host | `dist/liteagent-server.exe`，`127.0.0.1:2333` |
+| Host | `dist/lite-harness-server.exe`，`127.0.0.1:2333` |
 | 模型 | `mimo-v2.6-pro`（远端 OpenAI-compatible） |
 | 题集 | [Aider-AI/polyglot-benchmark](https://github.com/Aider-AI/polyglot-benchmark)，主分支浅克隆 |
 | 判分 | Go 走 `go test ./...`，Python 走 `python -m unittest` |
@@ -123,7 +123,7 @@ Python 侧的新增条目是 `__pycache__` 编译产物，属测试副产物。
 
 ```powershell
 # 起 Host 与采样
-Push-Location dist; .\liteagent-server.exe; Pop-Location
+Push-Location dist; .\lite-harness-server.exe; Pop-Location
 powershell -ExecutionPolicy Bypass -File eval\pressure\sample.ps1 -OutFile monitor.csv
 
 # 构建 runner，双语言并行

@@ -13,7 +13,7 @@
 
 本次完成 WebUI 切片 2。实现边界如下。
 
-1. `cmd/liteagent-server` 拥有 HTTP 生命周期。
+1. `cmd/lite-harness-server` 拥有 HTTP 生命周期。
 2. `internal/webui` 返回 `http.Handler`。
 3. Shell 提供五个 Slot。
 4. Loader 按 entry 去重加载 Component。
@@ -30,7 +30,7 @@ Git 尚未提交。工作区同时存在已暂存、未暂存和未跟踪改动�
 
 本次切片主要新增：
 
-- `cmd/liteagent-server/server_test.go`；
+- `cmd/lite-harness-server/server_test.go`；
 - `internal/webui/` 全部实现和测试文件。
 
 工作区还包含此前切片 1 和文档整理改动：
@@ -48,7 +48,7 @@ Git 尚未提交。工作区同时存在已暂存、未暂存和未跟踪改动�
 
 ### 3.1 HTTP 启动 seam
 
-`cmd/liteagent-server` 负责：
+`cmd/lite-harness-server` 负责：
 
 - 读取监听地址；
 - 创建 `net.Listener`；
@@ -96,17 +96,17 @@ Loader 执行这些规则：
 
 ### 4.1 HTTP Server
 
-`cmd/liteagent-server/server.go` 新增：
+`cmd/lite-harness-server/server.go` 新增：
 
 - 默认地址 `127.0.0.1:2333`；
-- 环境变量 `LITEAGENT_HTTP_ADDR`；
+- 环境变量 `LITEHARNESS_HTTP_ADDR`；
 - `net.Listener` 和 `http.Server` 生命周期；
 - `ReadHeaderTimeout` 和 `IdleTimeout`；
 - 实际 URL 日志；
 - 5 秒 HTTP Shutdown；
 - Host 和 WebUI 的组合启动。
 
-`cmd/liteagent-server/server_test.go` 覆盖默认地址、环境变量覆盖和 URL 格式。
+`cmd/lite-harness-server/server_test.go` 覆盖默认地址、环境变量覆盖和 URL 格式。
 
 ### 4.2 WebUI Handler
 
@@ -173,7 +173,7 @@ Loader 隐藏以下复杂度：
 - `data-mount-key` 写入；
 - 单 Mount 错误隔离。
 
-`internal/webui/static/lite-agent.js` 当前只提供 `mountKey`。Browser Call 相关方法留到切片 3。
+`internal/webui/static/lite-harness.js` 当前只提供 `mountKey`。Browser Call 相关方法留到切片 3。
 
 ### 4.5 Registry 修正
 
@@ -198,7 +198,7 @@ Loader 隐藏以下复杂度：
 - 本地路径不泄漏；
 - Manifest、Registry 和诊断快照。
 
-`cmd/liteagent-server` 覆盖：
+`cmd/lite-harness-server` 覆盖：
 
 - 默认监听地址；
 - 环境变量覆盖；
@@ -225,7 +225,7 @@ node --test internal/webui/loader.test.mjs
 
 ### 5.3 HTTP 冒烟
 
-已实际启动 `dist/liteagent-server.exe`。
+已实际启动 `dist/lite-harness-server.exe`。
 
 验证结果：
 
@@ -311,7 +311,7 @@ Loader 测试依赖 Node。没有 Node 的环境会跳过 JavaScript 测试。�
 1. 定义 Browser Call 的 NDJSON Envelope；
 2. 新增 `POST /bridge/call`；
 3. 新增 Host `CallWithEvents` 外部入口；
-4. 在 `static/lite-agent.js` 提供 `LiteAgent.call`；
+4. 在 `static/lite-harness.js` 提供 `Lite Harness.call`；
 5. 验证 Event、Response、断开和不可伪造 `from`。
 
 切片 3 不同时实现 UI Push 和 Session 前端。
@@ -380,20 +380,20 @@ Loader 测试依赖 Node。没有 Node 的环境会跳过 JavaScript 测试。�
 
 - `go test ./...` 通过；
 - `go test -race ./internal/webui ./internal/host` 通过；
-- `go build ./cmd/liteagent-server` 通过；
+- `go build ./cmd/lite-harness-server` 通过；
 - 实际调用 `session.list` 返回一条 NDJSON Response；
 - `host.plugins` 和未知路由返回稳定错误 Response；
 - 带 `from` 的请求返回 `400`。
 
-本步骤没有实现 `LiteAgent.call`、UI Push 和断开重连。
+本步骤没有实现 `Lite Harness.call`、UI Push 和断开重连。
 ### 10.4 Browser Call 与 UI Push 收口
 
 状态：已完成。
 
 交付：
 
-- `LiteAgent.call` 实现 Request、NDJSON Event 和 Response 闭环；
-- `LiteAgent.onUI`、`LiteAgent.onDiagnostic`；
+- `Lite Harness.call` 实现 Request、NDJSON Event 和 Response 闭环；
+- `Lite Harness.onUI`、`Lite Harness.onDiagnostic`；
 - `Plugin.WebUI().SetState`；
 - `Plugin.WebUI().SendCommand`；
 - `host.ui.state`、`host.ui.command`；

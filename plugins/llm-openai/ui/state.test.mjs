@@ -130,7 +130,7 @@ test("exportPayload masks keys by default and can include them", () => {
 	const masked = exportPayload(values, {});
 	assert.equal(masked.providers[0].api_key, "");
 	assert.equal(masked.models.length, 3);
-	assert.equal(masked.format, "liteagent-llm-providers");
+	assert.equal(masked.format, "liteharness-llm-providers");
 	const plain = exportPayload(values, { includeKeys: true });
 	assert.equal(plain.providers[0].api_key, "sk-1");
 });

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 func TestHelperProcess(t *testing.T) {
@@ -276,10 +276,10 @@ func TestExecuteResolvesCwdAndEnv(t *testing.T) {
 
 	result, err = p.execute(context.Background(), &providerRequest{Workspace: workspace}, &executeArgs{
 		Command: helperCommand(),
-		Args:    helperArgs("env", "LITEAGENT_TEST_ENV"),
+		Args:    helperArgs("env", "LITEHARNESS_TEST_ENV"),
 		Env: map[string]string{
 			"GO_WANT_SHELL_HELPER": "1",
-			"LITEAGENT_TEST_ENV":   "works",
+			"LITEHARNESS_TEST_ENV":   "works",
 		},
 	})
 	if err != nil {
@@ -320,13 +320,13 @@ func TestExecuteValidation(t *testing.T) {
 }
 
 func TestMergedEnv(t *testing.T) {
-	t.Setenv("LITEAGENT_INHERITED", "yes")
-	env, err := mergedEnv(map[string]string{"LITEAGENT_OVERRIDE": "value"})
+	t.Setenv("LITEHARNESS_INHERITED", "yes")
+	env, err := mergedEnv(map[string]string{"LITEHARNESS_OVERRIDE": "value"})
 	if err != nil {
 		t.Fatalf("mergedEnv: %v", err)
 	}
 	joined := strings.Join(env, "\n")
-	if !strings.Contains(joined, "LITEAGENT_INHERITED=yes") || !strings.Contains(joined, "LITEAGENT_OVERRIDE=value") {
+	if !strings.Contains(joined, "LITEHARNESS_INHERITED=yes") || !strings.Contains(joined, "LITEHARNESS_OVERRIDE=value") {
 		t.Fatalf("env = %v", env)
 	}
 	if _, err := mergedEnv(map[string]string{"BAD-NAME": "x"}); pluginsdk.Code(err) != codeEnvInvalid {

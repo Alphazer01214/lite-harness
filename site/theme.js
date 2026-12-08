@@ -1,6 +1,6 @@
 // Runs before the stylesheet so the first paint already matches the chosen theme.
 (function () {
-  var key = "liteagent.theme";
+  var key = "liteharness.theme";
   var stored = null;
   try {
     stored = localStorage.getItem(key);

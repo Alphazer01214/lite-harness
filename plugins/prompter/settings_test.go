@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 func settingsTestPlugin(t *testing.T) (*plugin, string) {
@@ -40,7 +40,7 @@ func TestSettingsSavePersistsAndPreservesConfig(t *testing.T) {
 	globalDir := filepath.Join(t.TempDir(), "skills")
 	raw, err := p.handleSettingsSave(ctx, settingsRequest(t, settingsValues{
 		SkillsGlobalDir:    globalDir,
-		SkillsWorkspaceDir: ".liteagent/skills",
+		SkillsWorkspaceDir: ".liteharness/skills",
 		MCPEnabled:         true,
 		MCPTimeoutMS:       45000,
 		MaxContextImages:   6,
@@ -66,7 +66,7 @@ func TestSettingsSavePersistsAndPreservesConfig(t *testing.T) {
 	if entry, ok := loaded.MCPServers["manual-mcp"]; !ok || entry.Name != "manual-mcp" {
 		t.Fatalf("static mcp lost: %+v", loaded.MCPServers)
 	}
-	if loaded.SkillsGlobalDir != globalDir || loaded.SkillsWorkspaceDir != ".liteagent/skills" {
+	if loaded.SkillsGlobalDir != globalDir || loaded.SkillsWorkspaceDir != ".liteharness/skills" {
 		t.Fatalf("skill dirs = %+v", loaded)
 	}
 	if !mcpGloballyEnabled(loaded) || loaded.MCPTimeoutMS != 45000 {

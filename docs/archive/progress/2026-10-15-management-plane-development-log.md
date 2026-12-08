@@ -181,8 +181,8 @@ Manifest 的 `required` 只提供提示。插件仍负责解释空值和字段�
 ```text
 go test ./...
 go test -race ./internal/host ./internal/webui ./pluginsdk ./plugins/agent ./plugins/llm-openai
-node --test internal/webui/loader.test.mjs internal/webui/lite-agent.test.mjs internal/webui/plugins.test.mjs internal/webui/settings.test.mjs
-go build ./cmd/liteagent-server
+node --test internal/webui/loader.test.mjs internal/webui/lite-harness.test.mjs internal/webui/plugins.test.mjs internal/webui/settings.test.mjs
+go build ./cmd/lite-harness-server
 git diff --check
 ```
 

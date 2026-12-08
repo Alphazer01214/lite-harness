@@ -34,7 +34,7 @@ Git 工作区尚未提交，且同时存在：
 交接时不要假设工作树干净。主要未跟踪实现：
 
 ```text
-cmd/liteagent-server/server_test.go
+cmd/lite-harness-server/server_test.go
 internal/host/call.go
 internal/host/call_test.go
 internal/host/ui.go
@@ -91,7 +91,7 @@ Host 只负责解析 Host 方法并传递可信 `from`。WebUI 负责：
 
 ### 4.1 Host
 
-`E:\Projects\my-go-lite-agent\internal\host\call.go`：
+`E:\Projects\lite-harness\internal\host\call.go`：
 
 ```go
 func (h *Host) CallWithEvents(
@@ -103,7 +103,7 @@ func (h *Host) CallWithEvents(
 ) (*Frame, error)
 ```
 
-`E:\Projects\my-go-lite-agent\internal\host\ui.go`：
+`E:\Projects\lite-harness\internal\host\ui.go`：
 
 ```go
 type UIPublisher interface {
@@ -128,7 +128,7 @@ ui_owner_mismatch
 
 ### 4.2 pluginsdk
 
-`E:\Projects\my-go-lite-agent\pluginsdk\webui.go`：
+`E:\Projects\lite-harness\pluginsdk\webui.go`：
 
 ```go
 func (p *Plugin) WebUI() *WebUI
@@ -140,13 +140,13 @@ func (u *WebUI) SendCommand(mountID string, command string, payload json.RawMess
 
 ### 4.3 Browser SDK
 
-`E:\Projects\my-go-lite-agent\internal\webui\static\lite-agent.js`：
+`E:\Projects\lite-harness\internal\webui\static\lite-harness.js`：
 
 ```js
-LiteAgent.call(capability, method, payload, onEvent)
-LiteAgent.onUI(handler)
-LiteAgent.onDiagnostic(handler)
-LiteAgent.mountKey(element)
+Lite Harness.call(capability, method, payload, onEvent)
+Lite Harness.onUI(handler)
+Lite Harness.onDiagnostic(handler)
+Lite Harness.mountKey(element)
 ```
 
 `call` 成功时 resolve 最终 Response 的 `payload`。失败时 reject 带 `code` 的 Error。
@@ -206,7 +206,7 @@ UI 流只有一个活动连接。新连接替换旧连接。
 - `internal/webui/static/shell.css`
 - `internal/webui/static/app.js`
 - `internal/webui/static/loader.mjs`
-- `internal/webui/static/lite-agent.js`
+- `internal/webui/static/lite-harness.js`
 - `internal/webui/*_test.go`
 - `internal/webui/*.test.mjs`
 
@@ -215,7 +215,7 @@ UI 流只有一个活动连接。新连接替换旧连接。
 - `pluginsdk/webui.go`
 - `pluginsdk/webui_test.go`
 - `protocol/errors.go`
-- `cmd/liteagent-server/server.go`
+- `cmd/lite-harness-server/server.go`
 
 ## 7. 关键行为
 
@@ -259,8 +259,8 @@ UI 流只有一个活动连接。新连接替换旧连接。
 ```text
 go test ./...
 go test -race ./internal/host ./internal/webui ./pluginsdk
-node --test internal/webui/loader.test.mjs internal/webui/lite-agent.test.mjs
-go build ./cmd/liteagent-server
+node --test internal/webui/loader.test.mjs internal/webui/lite-harness.test.mjs
+go build ./cmd/lite-harness-server
 ```
 
 结果：

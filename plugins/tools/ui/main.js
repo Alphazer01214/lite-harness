@@ -132,7 +132,7 @@ class ToolsProvidersPanel extends PluginElement {
 
 	#call(method, payload) {
 		const api = this.bridge;
-		if (!api) throw new Error("LiteAgent bridge is unavailable");
+		if (!api) throw new Error("Lite Harness bridge is unavailable");
 		return api.call("tool", method, payload);
 	}
 
@@ -191,7 +191,7 @@ class ToolsProvidersPanel extends PluginElement {
 				},
 			});
 			this.status = { kind: "success", text: "已保存" };
-			window.dispatchEvent(new CustomEvent("liteagent:settings-saved", {
+			window.dispatchEvent(new CustomEvent("liteharness:settings-saved", {
 				detail: { plugin: "tools" },
 			}));
 		} catch (error) {

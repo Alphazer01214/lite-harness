@@ -11,7 +11,7 @@ func TestResourcesViewListsSkillsAndMCP(t *testing.T) {
 	cfg := config{
 		PromptSections:     []promptSection{{Name: "identity", Order: -1000, Track: trackStatic, Text: "identity"}},
 		SkillsGlobalDir:    globalDir,
-		SkillsWorkspaceDir: ".liteagent/skills",
+		SkillsWorkspaceDir: ".liteharness/skills",
 		MCPEnabled:         boolPtr(true),
 		MCPTimeoutMS:       30000,
 		MCPServers:         map[string]mcpEntry{"filesystem": {Description: "Files", Tools: []string{"read_file", "write_file"}}},
@@ -25,7 +25,7 @@ func TestResourcesViewListsSkillsAndMCP(t *testing.T) {
 	if view.Workspace != "/workspace" {
 		t.Fatalf("workspace = %q", view.Workspace)
 	}
-	if view.SkillsGlobalDir != globalDir || view.SkillsWorkspaceDir != ".liteagent/skills" {
+	if view.SkillsGlobalDir != globalDir || view.SkillsWorkspaceDir != ".liteharness/skills" {
 		t.Fatalf("skill dirs = %+v", view)
 	}
 	if len(view.Skills) != 1 || view.Skills[0].Name != "repo-search" || view.Skills[0].Source != skillSourceGlobal {

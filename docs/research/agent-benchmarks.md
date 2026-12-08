@@ -1,6 +1,6 @@
 状态：参考材料
 
-# 主流 Agent 基准与 LiteAgent 的适配性
+# 主流 Agent 基准与 Lite Harness 的适配性
 
 范围：公开 Agent 任务基准的规模、判分方式与接入路径，访问日期 2026-11-11。
 不含性能与稳定性压测，那部分见 [BENCHMARK.md](../../BENCHMARK.md)。
@@ -8,14 +8,14 @@
 ## 1. 结论摘要
 
 1. 先跑 Aider Polyglot 与 Multi-SWE-bench 的 Go 子集。两者都是“改仓库、跑测试”，与现有工具面重合。
-2. 再跑 Terminal-Bench 2.1 或 4.0。它只要求终端，最接近 LiteAgent 的真实用法。
+2. 再跑 Terminal-Bench 2.1 或 4.0。它只要求终端，最接近 Lite Harness 的真实用法。
 3. MCP-Universe 挑两个非浏览器域接入，作为 MCP 能力线。其余 MCP 基准多靠 LLM judge 判分。
 4. 不跑 GAIA、WebArena、OSWorld、TheAgentCompany、Agents' Last Exam、GDPval。缺浏览器与 GUI 工具，判分也不可再生。
 5. SWE-bench Verified 只作参考，不作主指标。BFCL 只做模型准入，不作框架分。
 
 ## 2. 评测对象与边界
 
-LiteAgent 是本地优先的 Go Agent 平台。
+Lite Harness 是一个用 Go 写的 Harness 框架。
 Host 负责插件进程、Frame 路由与 WebUI 壳。
 Agent 循环在 `plugins/agent`，入口是 `loop.turn`。
 
@@ -74,7 +74,7 @@ Agent 不估算 token，供应商不返回 `usage` 时该步缺失。
 响应是 NDJSON，末尾必须有一条 Response。
 同一个 `session_id` 连续调用，等价于多轮对话。
 调用结束后可用 `/bridge/calls/{id}` 重放事件。
-平台不提供 OpenAI 兼容的服务端。
+Lite Harness 不提供 OpenAI 兼容的服务端。
 因此只能接“能驱动任意外部进程”的 harness。
 
 ### 2.4 不在范围
@@ -246,7 +246,7 @@ ALE 公开子集约一成，具体数量以官方发布为准。
 接入步骤：
 
 1. 只取 Go 子集 267 题，先抽 30 题跑通。
-2. 镜像内启动 `liteagent-server`，仓库挂到 `/workspace`。
+2. 镜像内启动 `lite-harness-server`，仓库挂到 `/workspace`。
 3. 经 `/bridge/call` 驱动 `loop.turn`，`user_input` 用 issue 正文。
 4. 结束后用只读副本应用测试补丁，再跑目标测试。
 5. 用 `git diff` 校验改动只落在源码。
@@ -324,12 +324,12 @@ V4 的 agentic 与多轮部分才是 Agent 相关。
 接入步骤：
 
 1. 在 BFCL harness 中配置同一个模型端点。
-2. 不接入 LiteAgent，直接测模型。
+2. 不接入 Lite Harness，直接测模型。
 3. 结果只用于模型准入与回归。
 
 主要风险：
 
-- 分数与框架无关，不能当 LiteAgent 的框架分。
+- 分数与框架无关，不能当 Lite Harness 的框架分。
 - BFCL 假设原生 tool calling；`mcp_call` 的包装会改变模型可见 schema。
 - 不同 provider 的提示模式与 FC 模式分数有差异，需固定模式。
 
@@ -493,7 +493,7 @@ SWE-bench 家族：
 - [MLE-bench 论文](https://arxiv.org/abs/2410.07095)
 - [PaperBench 论文](https://arxiv.org/abs/2504.01848)
 
-平台侧：
+框架侧：
 
 - [Agent 插件](../../plugins/agent/README.md)
 - [Tools 插件](../../plugins/tools/README.md)

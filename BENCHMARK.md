@@ -97,7 +97,7 @@ SWE-bench Verified 只作参考；BFCL 只做模型准入。
 | 项 | 要求 |
 |---|---|
 | 系统 | 支持的桌面平台，优先 Windows |
-| Host | `dist/liteagent-server.exe`，默认 `127.0.0.1:2333` |
+| Host | `dist/lite-harness-server.exe`，默认 `127.0.0.1:2333` |
 | 插件 | 发布清单内的真实插件；`dist/plugins/` 不含其他目录 |
 | 模型 | 至少一个可用远端 OpenAI-compatible 端点 |
 | 浏览器 | 可开多页的 Chrome 或 Edge，可接 CDP |

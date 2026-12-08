@@ -427,17 +427,17 @@ export class PrompterContext extends PluginElement {
 
 	connectedCallback() {
 		super.connectedCallback();
-		this.addEventListener("liteagent:tab-show", this.#onTabShow);
-		globalThis.addEventListener?.("liteagent:session-changed", this.#onSessionChanged);
-		globalThis.addEventListener?.("liteagent:turn-settled", this.#onTurnSettled);
+		this.addEventListener("liteharness:tab-show", this.#onTabShow);
+		globalThis.addEventListener?.("liteharness:session-changed", this.#onSessionChanged);
+		globalThis.addEventListener?.("liteharness:turn-settled", this.#onTurnSettled);
 		this.requestActiveSession();
 		if (!this.loading) this.resync();
 	}
 
 	disconnectedCallback() {
-		this.removeEventListener("liteagent:tab-show", this.#onTabShow);
-		globalThis.removeEventListener?.("liteagent:session-changed", this.#onSessionChanged);
-		globalThis.removeEventListener?.("liteagent:turn-settled", this.#onTurnSettled);
+		this.removeEventListener("liteharness:tab-show", this.#onTabShow);
+		globalThis.removeEventListener?.("liteharness:session-changed", this.#onSessionChanged);
+		globalThis.removeEventListener?.("liteharness:turn-settled", this.#onTurnSettled);
 		clearTimeout(this.refreshTimer);
 		super.disconnectedCallback();
 	}
@@ -446,7 +446,7 @@ export class PrompterContext extends PluginElement {
 	// session-request 主动查询一次，避免依赖挂载顺序。
 	requestActiveSession() {
 		try {
-			globalThis.dispatchEvent?.(new CustomEvent("liteagent:session-request"));
+			globalThis.dispatchEvent?.(new CustomEvent("liteharness:session-request"));
 		} catch {
 			// Session UI may not be mounted yet; its next change notification wins.
 		}
@@ -500,11 +500,11 @@ export class PrompterContext extends PluginElement {
 	}
 
 	// The platform bridge dispatches through Lit context and falls back to
-	// globalThis.LiteAgent, so capability/method names stay identical to the
+	// globalThis.LiteHarness, so capability/method names stay identical to the
 	// pre-Lit component.
 	async call(method, payload = {}) {
 		if (!this.bridge || typeof this.bridge.call !== "function") {
-			throw new Error("LiteAgent bridge is unavailable");
+			throw new Error("Lite Harness bridge is unavailable");
 		}
 		return this.bridge.call("prompter", method, payload ?? {});
 	}

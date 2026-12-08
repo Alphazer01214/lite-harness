@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/tomori/my-go-lite-agent/internal/plugin"
+	"github.com/Alphazer01214/lite-harness/internal/plugin"
 )
 
 // launchInstance starts one process activation. The default activation uses the

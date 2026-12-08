@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 type statusHeader struct {
@@ -56,7 +56,7 @@ func (b *cappedBuffer) String() string {
 }
 
 func gitExecutable() (string, error) {
-	if configured := strings.TrimSpace(os.Getenv("LITEAGENT_GIT_PATH")); configured != "" {
+	if configured := strings.TrimSpace(os.Getenv("LITEHARNESS_GIT_PATH")); configured != "" {
 		if info, err := os.Stat(configured); err == nil && !info.IsDir() {
 			return configured, nil
 		}

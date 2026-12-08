@@ -15,7 +15,7 @@ import (
 
 const (
 	mcpProtocolVersion = "2024-11-05"
-	mcpClientName      = "liteagent-prompter"
+	mcpClientName      = "liteharness-prompter"
 	mcpClientVersion   = "0.1.0"
 	maxMCPTools        = 256
 )

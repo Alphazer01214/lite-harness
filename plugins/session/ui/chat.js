@@ -36,7 +36,7 @@ import {
 	loadEarlierMessages,
 } from "./store.js";
 
-const DRAFT_STORAGE_KEY = "liteagent.session.drafts.v1";
+const DRAFT_STORAGE_KEY = "liteharness.session.drafts.v1";
 
 function readDraftStore() {
 	try {
@@ -411,18 +411,18 @@ export class SessionChat extends PluginElement {
 		this.off.push(on("chunk", (detail) => this.#onChunk(detail)));
 		this.off.push(on("progress", () => this.#schedule()));
 		this.settingsSaved = () => storeResync();
-		window.addEventListener("liteagent:settings-saved", this.settingsSaved);
+		window.addEventListener("liteharness:settings-saved", this.settingsSaved);
 		this.#observer = new MutationObserver(() => this.#onVisibility());
 		this.#observer.observe(this, { attributes: true, attributeFilter: ["hidden"] });
-		this.addEventListener("liteagent:tab-show", this.#onVisibility);
+		this.addEventListener("liteharness:tab-show", this.#onVisibility);
 		this.#sync();
 		init();
 	}
 
 	disconnectedCallback() {
-		if (this.settingsSaved) window.removeEventListener("liteagent:settings-saved", this.settingsSaved);
+		if (this.settingsSaved) window.removeEventListener("liteharness:settings-saved", this.settingsSaved);
 		this.settingsSaved = null;
-		this.removeEventListener("liteagent:tab-show", this.#onVisibility);
+		this.removeEventListener("liteharness:tab-show", this.#onVisibility);
 		this.#observer?.disconnect();
 		this.#observer = null;
 		this.#stopTick();

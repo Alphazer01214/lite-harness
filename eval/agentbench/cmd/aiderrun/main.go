@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/eval/agentbench"
+	"github.com/Alphazer01214/lite-harness/eval/agentbench"
 )
 
 type taskResult struct {

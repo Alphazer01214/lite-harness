@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>架构：薄内核，进程外插件 — LiteAgent</title>
-  <meta name="description" content="LiteAgent 架构：Host 薄内核、进程外 Plugin、Frame 路由、Capability、Manifest 与 WebUI 挂载。">
+  <title>架构：薄内核，进程外插件 — Lite Harness</title>
+  <meta name="description" content="Lite Harness 架构：Host 薄内核、进程外 Plugin、Frame 路由、Capability、Manifest 与 WebUI 挂载。">
   <meta name="theme-color" content="#ffffff" id="themeColor">
   <meta name="color-scheme" content="light dark">
   <meta property="og:type" content="article">
-  <meta property="og:title" content="架构：薄内核，进程外插件 — LiteAgent">
+  <meta property="og:title" content="架构：薄内核，进程外插件 — Lite Harness">
   <meta property="og:description" content="Host 只负责发现、启动、路由和 UI 壳；插件是独立进程，通过 capability.method 接入。">
-  <meta property="og:image" content="https://raw.githubusercontent.com/Alphazer01214/my-go-lite-agent/main/site/assets/screenshots/app-plugins.png">
+  <meta property="og:image" content="https://raw.githubusercontent.com/Alphazer01214/lite-harness/main/site/assets/screenshots/app-plugins.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/logo-l-core.svg" type="image/svg+xml">
   <script src="theme.js"></script>
@@ -20,7 +20,7 @@
 <body id="top" class="architecture-page">
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand" href="index.html" aria-label="LiteAgent 首页">
+      <a class="brand" href="index.html" aria-label="Lite Harness 首页">
         <svg class="brand-mark" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
           <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"></path>
           <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"></path>
@@ -28,7 +28,7 @@
           <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"></rect>
           <circle class="logo-accent" cx="92" cy="80" r="10"></circle>
         </svg>
-        <span>LiteAgent</span>
+        <span>Lite Harness</span>
       </a>
       <div class="header-actions">
         <nav class="nav" id="nav" aria-label="主导航">
@@ -39,7 +39,7 @@
           <a href="index.html#stack">技术栈</a>
           <a href="architecture.html" aria-current="page">架构</a>
           <a href="index.html#start">开发</a>
-          <a class="nav-github" href="https://github.com/Alphazer01214/my-go-lite-agent" target="_blank" rel="noreferrer">GitHub ↗</a>
+          <a class="nav-github" href="https://github.com/Alphazer01214/lite-harness" target="_blank" rel="noreferrer">GitHub ↗</a>
         </nav>
         <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换深浅色" title="切换深浅色">
           <span class="theme-icon theme-icon-sun" aria-hidden="true">
@@ -79,7 +79,7 @@
         </div>
 
         <figure class="arch-diagram reveal">
-          <svg viewBox="0 0 960 360" role="img" aria-label="LiteAgent 架构：Browser 经 Host Web Bridge 进入 Host，pluginsdk 装载 Plugin A、B、C；插件通过 Host 返回 res 与 evt。">
+          <svg viewBox="0 0 960 360" role="img" aria-label="Lite Harness 架构：Browser 经 Host Web Bridge 进入 Host，pluginsdk 装载 Plugin A、B、C；插件通过 Host 返回 res 与 evt。">
             <defs>
               <marker id="arch-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
                 <path d="M1 1 L7 4 L1 7 Z" class="arch-svg-arrow"></path>
@@ -139,7 +139,7 @@
               <tr><td>internal/host</td><td>Plugin Instance、执行上下文、Frame 路由、pending</td><td>业务策略</td></tr>
               <tr><td>internal/plugin</td><td>Manifest 发现和 autostart 排序</td><td>运行业务</td></tr>
               <tr><td>internal/webui</td><td>Shell、Mount Bootstrap、静态资源、Browser Bridge</td><td>插件业务状态</td></tr>
-              <tr><td>cmd/liteagent-server</td><td>组装 Host 与 WebUI，管理 HTTP 生命周期</td><td>业务实现</td></tr>
+              <tr><td>cmd/lite-harness-server</td><td>组装 Host 与 WebUI，管理 HTTP 生命周期</td><td>业务实现</td></tr>
             </tbody>
           </table>
         </div>
@@ -381,7 +381,7 @@
         <p>看 pluginsdk 的最小示例，或者直接读 file-tools 的插件契约。</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="index.html#plugin-sdk">查看插件 SDK</a>
-          <a class="btn btn-ghost" href="https://github.com/Alphazer01214/my-go-lite-agent/tree/main/pluginsdk" target="_blank" rel="noreferrer">pluginsdk ↗</a>
+          <a class="btn btn-ghost" href="https://github.com/Alphazer01214/lite-harness/tree/main/pluginsdk" target="_blank" rel="noreferrer">pluginsdk ↗</a>
         </div>
       </div>
     </section>
@@ -391,11 +391,11 @@
     <div class="container footer-grid">
       <div class="footer-brand">
         <img src="assets/logo-l-core.svg" width="34" height="34" alt="">
-        <p>轻量化组件式 Go Agent 工作台</p>
+        <p>轻量化组件式 Go Harness 框架</p>
       </div>
       <div class="footer-links">
         <h4>项目</h4>
-        <a href="https://github.com/Alphazer01214/my-go-lite-agent" target="_blank" rel="noreferrer">GitHub</a>
+        <a href="https://github.com/Alphazer01214/lite-harness" target="_blank" rel="noreferrer">GitHub</a>
         <a href="examples.html">案例</a>
         <a href="index.html#start">开发</a>
         <a href="index.html#features">特性</a>
@@ -404,12 +404,12 @@
         <h4>文档</h4>
         <a href="architecture.html">架构</a>
         <a href="index.html#plugin-sdk">插件 SDK</a>
-        <a href="https://github.com/Alphazer01214/my-go-lite-agent/blob/main/CONTEXT.md" target="_blank" rel="noreferrer">术语</a>
-        <a href="https://github.com/Alphazer01214/my-go-lite-agent/tree/main/plugins" target="_blank" rel="noreferrer">插件契约</a>
+        <a href="https://github.com/Alphazer01214/lite-harness/blob/main/CONTEXT.md" target="_blank" rel="noreferrer">术语</a>
+        <a href="https://github.com/Alphazer01214/lite-harness/tree/main/plugins" target="_blank" rel="noreferrer">插件契约</a>
       </div>
     </div>
     <div class="container footer-bottom">
-      <span>© 2026 LiteAgent</span>
+      <span>© 2026 Lite Harness</span>
     </div>
   </footer>
 </body>

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/internal/plugin"
+	"github.com/Alphazer01214/lite-harness/internal/plugin"
 )
 
 func TestSSEEventForMapsEnvelopes(t *testing.T) {

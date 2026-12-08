@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/internal/plugin"
+	"github.com/Alphazer01214/lite-harness/internal/plugin"
 )
 
 //go:embed web/*
@@ -41,7 +41,7 @@ type Server struct {
 }
 
 // NewServer creates the WebUI transport around one Host call backend.
-// cmd/liteagent-server owns the HTTP server lifecycle.
+// cmd/lite-harness-server owns the HTTP server lifecycle.
 func NewServer(registry *Registry, backend CallBackend) *Server {
 	if registry == nil {
 		registry, _ = NewRegistry(plugin.Discoveries{})

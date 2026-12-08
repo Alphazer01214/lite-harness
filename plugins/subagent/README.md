@@ -90,8 +90,8 @@ Subagent 把一段自足任务交给子会话执行，并把子代理的最终�
 组件声明 `static overlay`，以底部 dock 按钮出现，不参与 slot tab 分组。
 按钮显示派出总数；有运行中的子代理时显示脉冲圆点。
 点击按钮打开弹出面板，查看当前会话的完整派出记录。
-面板消费 Session UI 的 `liteagent:session-changed` 信号。
-面板挂载时广播 `liteagent:session-request`，获取当前活动会话。
+面板消费 Session UI 的 `liteharness:session-changed` 信号。
+面板挂载时广播 `liteharness:session-request`，获取当前活动会话。
 运行中的记录每秒更新已用时间。
 有运行中的记录时每 3 秒重新读取一次，dock 计数在弹层关闭时也保持更新。
 `subagent_spawned` 与 `subagent_finished` 写入后，插件向该 Mount 推送一次轻量 State。

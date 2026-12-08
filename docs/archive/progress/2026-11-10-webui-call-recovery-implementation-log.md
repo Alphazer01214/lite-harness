@@ -56,7 +56,7 @@ internal/webui
 | 新端点 | `internal/webui/calls_http.go` | `/bridge/calls` 与 attach 流的编解码 |
 | UI 总线 | `internal/webui/publisher.go` | `seq` / `rseq`、`call` / `ping` / `resync`、重放环、心跳 |
 | 路由与字段 | `internal/webui/server.go` | 新路由与 Call Registry 初始化 |
-| 浏览器 SDK | `internal/webui/static/lite-agent.js` | `listCalls`、`watchCall`、`onCall`、游标去重 |
+| 浏览器 SDK | `internal/webui/static/lite-harness.js` | `listCalls`、`watchCall`、`onCall`、游标去重 |
 | 会话恢复 | `plugins/session/ui/store.js` | 恢复 turn、绑定新会话、停止、结束刷新、消息轮询 |
 | 展示细节 | `plugins/session/ui/chat.js` | 缓冲截断提示 |
 
@@ -133,7 +133,7 @@ NDJSON 总线加 attach 流已经覆盖聊天场景，也避免新增依赖。
 - `internal/webui/bridge.go`
 - `internal/webui/publisher.go`
 - `internal/webui/server.go`
-- `internal/webui/static/lite-agent.js`
+- `internal/webui/static/lite-harness.js`
 - `plugins/session/ui/store.js`
 - `plugins/session/ui/chat.js`
 - `docs/platform/internal_webui.md`

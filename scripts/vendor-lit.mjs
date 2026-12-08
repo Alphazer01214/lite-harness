@@ -34,7 +34,7 @@ export { Task, TaskStatus } from "@lit/task";
 `;
 
 async function main() {
-  const tmp = await mkdtemp(path.join(os.tmpdir(), "liteagent-lit-"));
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "liteharness-lit-"));
   try {
     await writeFile(path.join(tmp, "package.json"), JSON.stringify({
       private: true,

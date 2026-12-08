@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 // awaitConfirmation blocks the seam until the user approves, rejects or the

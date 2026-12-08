@@ -7,7 +7,7 @@
 <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>LiteAgent 运行全过程数据流</title>
+<title>Lite Harness 运行全过程数据流</title>
 <style>
 :root {
   --bg: #eef1f4;
@@ -228,7 +228,7 @@ body.lightbox-open { overflow: hidden; }
 <body>
 <header>
   <div class="header-inner">
-    <h1>LiteAgent 运行全过程数据流</h1>
+    <h1>Lite Harness 运行全过程数据流</h1>
     <p>17 张流转图 · 从启动、Turn、消费链到刷新恢复与插件生命周期</p>
   </div>
 </header>
@@ -244,10 +244,10 @@ body.lightbox-open { overflow: hidden; }
     <pre class="mermaid">flowchart TB
     subgraph Browser [&quot;Browser&quot;]
         Shell[&quot;Shell 与插件 Web Component&quot;]
-        SDK[&quot;LiteAgent SDK&quot;]
+        SDK[&quot;Lite Harness SDK&quot;]
     end
 
-    subgraph HostProc [&quot;liteagent-server 进程&quot;]
+    subgraph HostProc [&quot;lite-harness-server 进程&quot;]
         WebUI[&quot;WebUI Server&lt;br/&gt;HTTP / Registry / CallHub / UI Bus&quot;]
         Host[&quot;Host&lt;br/&gt;routes / pending / contexts&quot;]
         Manager[&quot;Plugin Manager&lt;br/&gt;scan / start / stop&quot;]
@@ -723,7 +723,7 @@ body.lightbox-open { overflow: hidden; }
     <pre class="mermaid">sequenceDiagram
     autonumber
     participant B as Browser
-    participant SDK as LiteAgent SDK
+    participant SDK as Lite Harness SDK
     participant W as WebUI
 
     B-&gt;&gt;SDK: 页面加载
@@ -919,8 +919,8 @@ body.lightbox-open { overflow: hidden; }
     end
 
     subgraph BrowserStorage [&quot;浏览器存储&quot;]
-        Tabs[&quot;localStorage: liteagent.tab.*&quot;]
-        Layout[&quot;localStorage: liteagent.layout.*&quot;]
+        Tabs[&quot;localStorage: liteharness.tab.*&quot;]
+        Layout[&quot;localStorage: liteharness.layout.*&quot;]
         SessionTabs[&quot;sessionStorage: 会话标签&quot;]
     end
 
@@ -947,7 +947,7 @@ body.lightbox-open { overflow: hidden; }
     <pre class="mermaid">flowchart TB
     subgraph L1 [&quot;L1 浏览器&quot;]
         UI[&quot;Shell / Component&quot;]
-        SDK[&quot;LiteAgent SDK&quot;]
+        SDK[&quot;Lite Harness SDK&quot;]
     end
 
     subgraph L2 [&quot;L2 WebUI 传输&quot;]

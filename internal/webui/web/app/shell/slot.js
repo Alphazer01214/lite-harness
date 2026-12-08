@@ -2,7 +2,7 @@ import { LitElement, css, html } from "/platform/ui/lit.js";
 import { mountKey } from "../stores/app.js";
 
 const WHEN_DEFINED_TIMEOUT_MS = 10_000;
-const TAB_STORAGE_PREFIX = "liteagent.tab.";
+const TAB_STORAGE_PREFIX = "liteharness.tab.";
 const RESYNC_RETRY_DELAYS = [0, 250, 500, 1000, 2000];
 const HOST_OVERLAY_TAGS = ["sandbox-confirm"];
 
@@ -219,10 +219,10 @@ export class LaSlot extends LitElement {
 			entry.element.style.display = visible ? "" : "none";
 		}
 		if (changed && next) {
-			this.#entries.get(next)?.element.dispatchEvent?.(new Event("liteagent:tab-show"));
+			this.#entries.get(next)?.element.dispatchEvent?.(new Event("liteharness:tab-show"));
 			for (const [key, entry] of this.#entries) {
 				if (key === next || entry.overlay) continue;
-				entry.element.dispatchEvent?.(new Event("liteagent:tab-hide"));
+				entry.element.dispatchEvent?.(new Event("liteharness:tab-hide"));
 			}
 		}
 	}

@@ -125,7 +125,7 @@ export class SandboxConfirm extends PluginElement {
 	}
 
 	async call(method, payload = {}) {
-		if (!this.bridge) throw new Error("LiteAgent bridge is unavailable");
+		if (!this.bridge) throw new Error("Lite Harness bridge is unavailable");
 		return this.bridge.call("sandbox", method, payload);
 	}
 

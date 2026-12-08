@@ -188,7 +188,7 @@ extra_input_paths() {
   echo "$ROOT/go.sum"
   # The server go:embeds internal/webui/web; without these files in the hash a
   # shell/asset-only edit would leave a stale dist binary behind.
-  if [[ "$target" == "liteagent-server" && -d "$WEB_APP" ]]; then
+  if [[ "$target" == "lite-harness-server" && -d "$WEB_APP" ]]; then
     find "$WEB_APP" -type f 2>/dev/null
   fi
   if [[ "$pkg" == ./plugins/* ]]; then
@@ -280,7 +280,7 @@ build_pkg() {
   fi
   echo "build $pkg -> $out"
   local ldflags="-s -w"
-  [[ "$target" == "liteagent-server" ]] && ldflags="-s -w -X main.version=$VERSION"
+  [[ "$target" == "lite-harness-server" ]] && ldflags="-s -w -X main.version=$VERSION"
   go build -trimpath -ldflags "$ldflags" -o "$out" "$pkg"
   write_stamp "$target" "$hash"
   REBUILT=$((REBUILT + 1))
@@ -337,7 +337,7 @@ install_plugin_dir() {
 
 if [[ $LIST -eq 1 ]]; then
   echo "Shipped targets:"
-  echo "  liteagent-server"
+  echo "  lite-harness-server"
   for name in ${SHIPPED_PLUGINS[@]+"${SHIPPED_PLUGINS[@]}"}; do
     tag="assets-only"
     if [[ -f "$ROOT/plugins/$name/plugin.json" ]] && grep -q '"entry"' "$ROOT/plugins/$name/plugin.json"; then
@@ -353,7 +353,7 @@ fi
 # ── main binaries ────────────────────────────────────────────────────────────
 pushd "$ROOT" >/dev/null
 
-build_pkg "liteagent-server" "./cmd/liteagent-server" "$DIST/liteagent-server"
+build_pkg "lite-harness-server" "./cmd/lite-harness-server" "$DIST/lite-harness-server"
 
 # ── plugins ──────────────────────────────────────────────────────────────────
 for name in ${SHIPPED_PLUGINS[@]+"${SHIPPED_PLUGINS[@]}"}; do

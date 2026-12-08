@@ -21,7 +21,7 @@ S7 的 CDP 网络限速对已建立的 `/bridge/ui` 流不生效，改用页面�
 | Python | 3.14.7 |
 | Chrome | 155.0.8059.85，headless，视口 1440×900，CDP 9223 |
 | 模型 | `mimo-v2.6-flash`（`https://token-plan-cn.xiaomimimo.com/v1`） |
-| Host | `dist/liteagent-server.exe`，`127.0.0.1:2333` |
+| Host | `dist/lite-harness-server.exe`，`127.0.0.1:2333` |
 | 插件 | 9 个，全部 `active`；4 个 session mount |
 | 数据 | D1 现有会话；新建 D2/D3 各 501 Facts；D4 50 会话、10 工作区、25,050 Facts、12.9 MB |
 
@@ -58,7 +58,7 @@ sandbox 失败项：
 构建陈旧问题：
 
 - 首次增量构建判定 10 个目标全部 `unchanged`。
-- 但 `dist/liteagent-server.exe` 启动日志版本是 `0d24ffb-dirty`，当前 HEAD 是 `e8611ce-dirty`。
+- 但 `dist/lite-harness-server.exe` 启动日志版本是 `0d24ffb-dirty`，当前 HEAD 是 `e8611ce-dirty`。
 - `-Clean` 重建后版本才变为 `e8611ce-dirty`。
 - 增量缓存只校验源码哈希，不校验产物版本；产物被替换或缓存印记迁移时会静默复用旧二进制。
 
@@ -147,7 +147,7 @@ D3 首开与刷新：
 - 冻结标签恢复后 60 秒仍是 0 条，Host 徽标仍是“已连接”。
 - 服务端没有 `queue full`，连接未被关闭，因此 SDK 不会触发重连与 `onResync`。
 
-原因：SDK 只在重新收到 hello 时 resync（`internal/webui/static/lite-agent.js:154`）。连接没断时，被挂起期间丢失的推送没有任何补偿；帧尾部之后也没有新帧触发游标断点检测。
+原因：SDK 只在重新收到 hello 时 resync（`internal/webui/static/lite-harness.js:154`）。连接没断时，被挂起期间丢失的推送没有任何补偿；帧尾部之后也没有新帧触发游标断点检测。
 
 建议：
 
@@ -343,7 +343,7 @@ S8 补充：停止 agent 时，Session 在读取状态时补写 `turn_end(error)
 
 | 进程 | 空闲 | W1 峰值 | S9 5 分钟 |
 |---|---|---|---|
-| liteagent-server | 14.8 MB | 19.5 MB | 40.3 MB |
+| lite-harness-server | 14.8 MB | 19.5 MB | 40.3 MB |
 | session | 10.6 MB | 14.1 MB | 58.1 MB |
 | llm-openai | 7.8 MB | 21.6 MB | 21.4 MB |
 | agent | 6.5 MB | 13.1 MB | 6.8 MB |
@@ -447,7 +447,7 @@ powershell -File scripts/build.ps1 -Clean
 
 # 启动
 cd dist
-.\liteagent-server.exe
+.\lite-harness-server.exe
 
 # 浏览器测试
 node .tmp-e2e\pressure-2026-10-21\u1.mjs

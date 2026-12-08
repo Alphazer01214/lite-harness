@@ -88,13 +88,13 @@ export class SessionTrace extends PluginElement {
 		this.off.push(on("progress", () => this.renderLiveCount()));
 		this.#observer = new MutationObserver(() => this.#onVisibility());
 		this.#observer.observe(this, { attributes: true, attributeFilter: ["hidden"] });
-		this.addEventListener("liteagent:tab-show", this.#onVisibility);
+		this.addEventListener("liteharness:tab-show", this.#onVisibility);
 		this.#remember();
 		init();
 	}
 
 	disconnectedCallback() {
-		this.removeEventListener("liteagent:tab-show", this.#onVisibility);
+		this.removeEventListener("liteharness:tab-show", this.#onVisibility);
 		this.#observer?.disconnect();
 		this.#observer = null;
 		for (const off of this.off) off();

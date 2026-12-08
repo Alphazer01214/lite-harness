@@ -3,7 +3,7 @@ package webui
 import (
 	"testing"
 
-	"github.com/tomori/my-go-lite-agent/internal/plugin"
+	"github.com/Alphazer01214/lite-harness/internal/plugin"
 )
 
 func diagnostic(pluginName, code string) plugin.Diagnostic {

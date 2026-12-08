@@ -23,7 +23,7 @@
 
 本机 2333 实例当时未运行。为不干扰真实数据，另建隔离实例复现。
 
-- 服务端：`tmp-repro/liteagent-server.exe`，监听 `127.0.0.1:2399`。
+- 服务端：`tmp-repro/lite-harness-server.exe`，监听 `127.0.0.1:2399`。
 - 插件：只挂载 session 插件，数据目录 `tmp-repro/session-data`。
 - 驱动：系统 Chrome 无头模式，经 puppeteer-core 操作真实页面。
 - 数据：`session.stream.update` 合成流式帧，`session.append` 落地消息，不接 LLM。
@@ -130,10 +130,10 @@ Agent 侧对推送频率做了节流。`plugins/agent/stream.go` 第 31～58 行
 
 ```text
 # 启动隔离实例（另开终端保持运行）
-pwsh -Command "$env:LITEAGENT_HTTP_ADDR='127.0.0.1:2399'; $env:SESSION_DATA_DIR='E:\Projects\my-go-lite-agent\tmp-repro\session-data'; E:\Projects\my-go-lite-agent\tmp-repro\liteagent-server.exe"
+pwsh -Command "$env:LITEHARNESS_HTTP_ADDR='127.0.0.1:2399'; $env:SESSION_DATA_DIR='E:\Projects\lite-harness\tmp-repro\session-data'; E:\Projects\lite-harness\tmp-repro\lite-harness-server.exe"
 
 # 运行复现脚本
-cd E:\Projects\my-go-lite-agent\tmp-repro
+cd E:\Projects\lite-harness\tmp-repro
 node repro.js
 node repro2.js
 node repro3.js

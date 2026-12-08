@@ -1,7 +1,7 @@
 export async function callCapability(capability, method, payload = {}) {
-	const api = globalThis.LiteAgent;
+	const api = globalThis.LiteHarness;
 	if (!api || typeof api.call !== "function") {
-		throw new Error("LiteAgent bridge is unavailable");
+		throw new Error("Lite Harness bridge is unavailable");
 	}
 	return api.call(capability, method, payload ?? {});
 }

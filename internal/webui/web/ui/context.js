@@ -1,4 +1,4 @@
 import { createContext } from "./lit.js";
 
-export const bridgeContext = createContext("liteagent.bridge");
-export const diagnosticsContext = createContext("liteagent.diagnostics");
+export const bridgeContext = createContext("liteharness.bridge");
+export const diagnosticsContext = createContext("liteharness.diagnostics");

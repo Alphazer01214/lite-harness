@@ -121,7 +121,7 @@ assistant message 到达后，按 `request_id` / `turn_id` 找到当前 turn 的
 
 ## 6. 刷新与切换
 
-- 草稿按会话写入 `sessionStorage`（`liteagent.session.drafts.v1`），刷新或切换会话后恢复；
+- 草稿按会话写入 `sessionStorage`（`liteharness.session.drafts.v1`），刷新或切换会话后恢复；
 - 刷新后先装 snapshot，再恢复 running turn 的 live overlay；
 - call replay 只作为 overlay 来源，不再作为 messages/facts 的来源；
 - 快速切换会话时，旧请求因为 `epoch` / `token` 不匹配被丢弃，不会覆盖新会话；
@@ -216,7 +216,7 @@ type messagesReq struct {
 
 - 假 bridge 模拟 recovered turn：追加 assistant/tool 消息后，轮询在 4.5 秒内应用 `seq 2/3`；
 - 假 bridge 模拟新会话：发送后 `state.sessionId` 从空绑定到 `s-new`，4.5 秒内 messages 变为 `[1,2,3]`、facts 3 条；
-- 浏览器实测（全新标签页，`__LITEAGENT_SESSION_STORE__=2026-12-03-live-fix-2`）：发送真实任务后 8 秒已显示 2 个工具卡片、11 条 facts；20 秒时 3 个工具卡片、15 条 facts，全程未刷新，控制台无错误。
+- 浏览器实测（全新标签页，`__LITEHARNESS_SESSION_STORE__=2026-12-03-live-fix-2`）：发送真实任务后 8 秒已显示 2 个工具卡片、11 条 facts；20 秒时 3 个工具卡片、15 条 facts，全程未刷新，控制台无错误。
 
 ## 11. 请求频率优化
 
@@ -226,7 +226,7 @@ type messagesReq struct {
 
 - 去掉 plan 面板的 2 秒 `setInterval`；
 - 在 `session-changed`、`turn-settled`、`plan-changed` 时各拉取一次；
-- Session UI 在增量 facts 中发现 `type=plan` 时派发 `liteagent:plan-changed`。
+- Session UI 在增量 facts 中发现 `type=plan` 时派发 `liteharness:plan-changed`。
 
 同时 Session UI 的空闲轮询也被限制：
 

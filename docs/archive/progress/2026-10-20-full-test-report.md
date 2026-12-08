@@ -21,7 +21,7 @@ S9、S10 未执行，原因见第 6 节。
 | 系统 | Windows 10.0.26200 x64 |
 | Go | go1.25.6 windows/amd64 |
 | 版本 | `93f0e45-dirty` |
-| Host | `dist/liteagent-server.exe` |
+| Host | `dist/lite-harness-server.exe` |
 | 浏览器 | 内置浏览器；无头 Chrome 155.0.8059.85 |
 | 模型 | `mimo-v2.6-flash` |
 | 数据 | 现有会话；新建 D2 与临时测试会话 |
@@ -233,7 +233,7 @@ JSONL 记录：
 
 复现：
 
-1. 在 `my-go-lite-agent` 工作区选中会话。
+1. 在 `lite-harness` 工作区选中会话。
 2. 将“当前工作区”切换到 `network`。
 3. 历史列表只显示 `network` 会话。
 4. 中间聊天区仍显示旧工作区会话。
@@ -540,7 +540,7 @@ powershell -File scripts/build.ps1 -Verify
 
 ```bash
 cd dist
-./liteagent-server.exe
+./lite-harness-server.exe
 ```
 
 快速刷新：

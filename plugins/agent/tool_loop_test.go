@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
-	"github.com/tomori/my-go-lite-agent/protocol"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/protocol"
 )
 
 type toolLoopHost struct {

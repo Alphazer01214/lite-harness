@@ -62,7 +62,7 @@ class LlmProvidersPanel extends PluginElement {
 
 	#call(method, payload) {
 		const api = this.bridge;
-		if (!api) throw new Error("LiteAgent bridge is unavailable");
+		if (!api) throw new Error("Lite Harness bridge is unavailable");
 		return api.call("llm", method, payload);
 	}
 
@@ -85,7 +85,7 @@ class LlmProvidersPanel extends PluginElement {
 			await this.#call("settings.save", { values: next });
 			this.values = next;
 			this.status = { kind: "success", text: successText };
-			window.dispatchEvent(new CustomEvent("liteagent:settings-saved", {
+			window.dispatchEvent(new CustomEvent("liteharness:settings-saved", {
 				detail: { plugin: "llm-openai" },
 			}));
 		} catch (error) {

@@ -3,7 +3,7 @@
 # 真实使用压力测试与 P0/P1 修复技术日志（2026-11-03 至 2026-11-05）
 
 > 关联：[PRESSURE.md](../../PRESSURE.md)、[测试报告](../../testing/2026-11-03-real-usage-stress-report.md)
-> 被测产物：初始 `dist/liteagent-server.exe` 为 `08c5552-dirty`，P1 修复后为 `31b5996-dirty`
+> 被测产物：初始 `dist/lite-harness-server.exe` 为 `08c5552-dirty`，P1 修复后为 `31b5996-dirty`
 > 本文记录本会话的测试、问题、根因、修改和验收。实现契约以平台文档与插件 README 为准。
 
 ## 1. 会话范围
@@ -23,12 +23,12 @@
 | 项 | 值 |
 |---|---|
 | 系统 | Windows 10.0.26200 x64 |
-| Host | `dist/liteagent-server.exe`，`127.0.0.1:2333` |
+| Host | `dist/lite-harness-server.exe`，`127.0.0.1:2333` |
 | 初始版本 | `08c5552-dirty` |
 | P1 后版本 | `31b5996-dirty` |
 | 模型 | `mimo-v2.6-flash`，真实远端端点 |
 | 浏览器 | Qoder 应用内浏览器，单页 |
-| 工作区 | `E:\Projects\my-go-lite-agent` |
+| 工作区 | `E:\Projects\lite-harness` |
 | 初始会话 | 9 个可见会话；dist 中共 23 个 JSONL |
 
 数据档位：
@@ -171,11 +171,11 @@ active: string   // 当前标签，等同 state.sessionId
 - 删除会话时同步删除标签。
 - 标签按工作区保存到 `sessionStorage`。
 
-存储键：`liteagent.session.tabs.v1`。
+存储键：`liteharness.session.tabs.v1`。
 
 ```json
 {
-  "E:\\Projects\\my-go-lite-agent": {
+  "E:\\Projects\\lite-harness": {
     "tabs": ["s-1793...", ""],
     "active": "s-1793..."
   }
@@ -373,7 +373,7 @@ Trace：
 | 阶段 | 命令 | 结果 |
 |---|---|---|
 | P0 | `powershell -File scripts/build.ps1 -Only session` | 更新 session UI |
-| P1 | `powershell -File scripts/build.ps1 -Only liteagent-server,session` | 重建 Host 和 session 资源，版本 `31b5996-dirty` |
+| P1 | `powershell -File scripts/build.ps1 -Only lite-harness-server,session` | 重建 Host 和 session 资源，版本 `31b5996-dirty` |
 
 `dist` 中其他插件二进制仍来自旧构建。正式发布前需要完整重建。
 

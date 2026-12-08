@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 // truncate 边界校验失败哨兵；handler 层映射为 bad_arguments。

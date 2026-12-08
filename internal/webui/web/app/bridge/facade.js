@@ -1,8 +1,8 @@
 // The facade keeps the pre-Lit plugin contract working: self-built plugin UIs
-// keep using window.LiteAgent while platform components consume the same
+// keep using window.LiteHarness while platform components consume the same
 // client through Lit context.
 export function installFacade(client) {
-	globalThis.LiteAgent = {
+	globalThis.LiteHarness = {
 		call: (...args) => client.call(...args),
 		pickDirectory: (...args) => client.pickDirectory(...args),
 		listCalls: (...args) => client.listCalls(...args),

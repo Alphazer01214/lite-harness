@@ -3,7 +3,7 @@ package pluginsdk
 import (
 	"errors"
 
-	"github.com/tomori/my-go-lite-agent/protocol"
+	"github.com/Alphazer01214/lite-harness/protocol"
 )
 
 // Re-export wire error codes so plugins only need this package for constants.

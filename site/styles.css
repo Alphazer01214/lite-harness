@@ -2161,6 +2161,45 @@ body.reveal-ready .reveal.is-visible {
   margin-top: 34px;
 }
 
+.architecture-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: fit-content;
+  margin: 32px auto 0;
+  padding: 11px 18px;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  border-radius: 999px;
+  background: var(--la-accent-soft);
+  color: var(--accent-2);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.architecture-link:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  background: color-mix(in srgb, var(--la-accent-soft) 72%, var(--accent) 12%);
+  box-shadow: var(--la-shadow-soft);
+}
+
+.architecture-link:focus-visible {
+  border-radius: 999px;
+}
+
+.architecture-link-arrow {
+  display: inline-block;
+  font-size: 16px;
+  transition: transform 0.2s ease;
+}
+
+.architecture-link:hover .architecture-link-arrow {
+  transform: translate(2px, -2px);
+}
+
 .sdk-point {
   padding: 18px;
   border: 1px solid var(--border);
@@ -2197,6 +2236,13 @@ body.reveal-ready .reveal.is-visible {
 @media (max-width: 560px) {
   .sdk-points {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .architecture-link,
+  .architecture-link-arrow {
+    transition: none;
   }
 }
 

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/internal/plugin"
+	"github.com/Alphazer01214/lite-harness/internal/plugin"
 )
 
 const pipelineTestTimeout = 2 * time.Second

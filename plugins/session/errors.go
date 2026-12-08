@@ -1,6 +1,6 @@
 package main
 
-import "github.com/tomori/my-go-lite-agent/pluginsdk"
+import "github.com/Alphazer01214/lite-harness/pluginsdk"
 
 // 本插件使用的稳定错误码；平台码（bad_arguments、handler_error）不在此重复。
 const (

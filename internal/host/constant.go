@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/protocol"
+	"github.com/Alphazer01214/lite-harness/protocol"
 )
 
 // 错误一律以 error 表达：

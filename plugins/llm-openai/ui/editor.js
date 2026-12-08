@@ -131,7 +131,7 @@ export class LlmProviderEditor extends PluginElement {
 
 	async #call(method, payload) {
 		const api = this.bridge;
-		if (!api) throw new Error("LiteAgent bridge is unavailable");
+		if (!api) throw new Error("Lite Harness bridge is unavailable");
 		return api.call("llm", method, payload);
 	}
 

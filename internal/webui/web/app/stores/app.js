@@ -25,7 +25,7 @@ function clampWidth(side, width) {
 
 function readStoredWidth(side) {
 	try {
-		const raw = globalThis.localStorage?.getItem(`liteagent.layout.${side}`);
+		const raw = globalThis.localStorage?.getItem(`liteharness.layout.${side}`);
 		if (raw === null || raw === undefined || raw === "") return DEFAULT_WIDTHS[side];
 		return clampWidth(side, raw);
 	} catch {
@@ -157,7 +157,7 @@ export class AppStore {
 		else this.rightWidth = next;
 		if (persist) {
 			try {
-				globalThis.localStorage?.setItem(`liteagent.layout.${side}`, String(next));
+				globalThis.localStorage?.setItem(`liteharness.layout.${side}`, String(next));
 			} catch {
 				// Width persistence is best effort.
 			}

@@ -189,7 +189,7 @@ staged 2 · unstaged 1 · untracked 2
 | 原文设计 | 冲突 | 重议方向（未定） |
 |---|---|---|
 | 新增 `session.current` 方法 | 改 session 插件 | 用 `session.workspace.current` + UI 状态自行解析 |
-| session UI 派发 `liteagent:session-changed` 事件 | 改 session 插件 UI | 改为轮询（git 面板同款时机表） |
+| session UI 派发 `liteharness:session-changed` 事件 | 改 session 插件 UI | 改为轮询（git 面板同款时机表） |
 | session trace 的 `factTypeLabels` 加 `plan_update` | 改 session 插件 UI | Fact `type` 原样透出，plan 自己的悬浮窗渲染 |
 | model-context `prepare` 读 `plan.current` 注入 | 改 model-context 插件 | 待议：可能改为 plan 提供工具/上下文的其他注入面 |
 

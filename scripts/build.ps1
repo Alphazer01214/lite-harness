@@ -116,7 +116,7 @@ if ($missingPlugins.Count -gt 0) {
 $sessDistDir = Join-Path $dist "plugins\session\sessions"
 $sessionWorkspaceFile = Join-Path $sessDistDir "workspaces.json"
 $legacyWorkspaceFile = Join-Path $dist "plugins\workspace\workspaces.json"
-$stash = Join-Path ([IO.Path]::GetTempPath()) ("liteagent-stash-" + [guid]::NewGuid().ToString("N"))
+$stash = Join-Path ([IO.Path]::GetTempPath()) ("liteharness-stash-" + [guid]::NewGuid().ToString("N"))
 $pluginDataStash = Join-Path $stash "plugins"
 $legacyWorkspaceStash = $null
 $distPlugins = Join-Path $dist "plugins"
@@ -152,7 +152,7 @@ if ($Clean -and (Test-Path $dist)) {
     try {
         Remove-Item -Recurse -Force $dist -ErrorAction Stop
     } catch {
-        Write-Warning "dist is locked (cwd or running process); overwriting in place. Close terminals using dist\ and stop liteagent-server.exe for a clean wipe."
+        Write-Warning "dist is locked (cwd or running process); overwriting in place. Close terminals using dist\ and stop lite-harness-server.exe for a clean wipe."
     }
 }
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
@@ -189,7 +189,7 @@ function Get-ExtraInputPaths([string]$target, [string]$pkg) {
     $paths = New-Object System.Collections.Generic.List[string]
     $paths.Add((Join-Path $root "go.mod"))
     $paths.Add((Join-Path $root "go.sum"))
-    if ($target -eq "liteagent-server") {
+    if ($target -eq "lite-harness-server") {
         # The server go:embeds internal/webui/web; without these files in the
         # hash a shell/asset-only edit would leave a stale dist binary behind.
         if (Test-Path $webApp) { $paths.Add($webApp) }
@@ -291,7 +291,7 @@ function Build-Pkg([string]$target, [string]$pkg, [string]$out) {
     }
     Write-Host "build $pkg -> $out"
     $ldflags = "-s -w"
-    if ($target -eq "liteagent-server") { $ldflags = "-s -w -X main.version=$version" }
+    if ($target -eq "lite-harness-server") { $ldflags = "-s -w -X main.version=$version" }
     & $go build -trimpath -ldflags $ldflags -o $out $pkg
     if ($LASTEXITCODE -ne 0) { throw "go build $pkg failed" }
     Write-Stamp $target $hash
@@ -355,7 +355,7 @@ function Install-PluginDir([string]$name) {
 
 if ($List) {
     Write-Host "Shipped targets:"
-    Write-Host "  liteagent-server"
+    Write-Host "  lite-harness-server"
     foreach ($name in $shippedPlugins) {
         $hasEntry = $false
         $manifest = Join-Path $root "plugins\$name\plugin.json"
@@ -374,7 +374,7 @@ if ($List) {
 
 Push-Location $root
 try {
-    Build-Pkg "liteagent-server" "./cmd/liteagent-server" (Join-Path $dist "liteagent-server.exe")
+    Build-Pkg "lite-harness-server" "./cmd/lite-harness-server" (Join-Path $dist "lite-harness-server.exe")
 
     # ── plugins ─────────────────────────────────────────────────────────────
     foreach ($name in $shippedPlugins) {
@@ -383,10 +383,10 @@ try {
 
     # Windows dist is .exe-only. Remove extensionless binaries left behind by
     # build.sh or older manual builds so the layout has a single executable.
-    $bareServer = Join-Path $dist "liteagent-server"
+    $bareServer = Join-Path $dist "lite-harness-server"
     if ((Test-Path $bareServer -PathType Leaf) -and (Test-Path "$bareServer.exe" -PathType Leaf)) {
         Remove-Item $bareServer -Force -ErrorAction SilentlyContinue
-        Write-Host "remove extensionless dist/liteagent-server"
+        Write-Host "remove extensionless dist/lite-harness-server"
     }
     Get-ChildItem (Join-Path $dist "plugins") -Directory -ErrorAction SilentlyContinue | ForEach-Object {
         $bare = Join-Path $_.FullName $_.Name

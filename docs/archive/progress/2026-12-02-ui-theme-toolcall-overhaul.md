@@ -151,7 +151,7 @@
 
 - 读取 `localStorage` 中的显式选择。
 - 无显式选择时跟随 `prefers-color-scheme`。
-- 切换后写入存储并广播 `liteagent:theme-changed`。
+- 切换后写入存储并广播 `liteharness:theme-changed`。
 - 监听系统变化，仅在无显式选择时生效。
 
 [index.html](../../../internal/webui/web/index.html) 注入内联脚本。
@@ -334,7 +334,7 @@ lightbox 最大 90 vw，点击或 Esc 关闭。
 构建与产物：
 
 - 使用 [scripts/build.sh](../../../scripts/build.sh) 与 [scripts/build.ps1](../../../scripts/build.ps1)。
-- 重新生成 `dist/liteagent-server` 与 `dist/liteagent-server.exe`。
+- 重新生成 `dist/lite-harness-server` 与 `dist/lite-harness-server.exe`。
 - 插件 UI 资产随构建复制到 `dist/plugins`。
 
 ## 6. 验证记录
@@ -390,7 +390,7 @@ lightbox 最大 90 vw，点击或 Esc 关闭。
    是否修复构建脚本，待单独确认。
 
 4. 测试浏览器保留了显式主题选择。
-   手动切换会写入 `liteagent.theme`。
+   手动切换会写入 `liteharness.theme`。
    清除站点数据后恢复「跟随系统」。
 
 5. 流式中的工具卡片未做在线复测。
@@ -403,19 +403,19 @@ Windows（推荐）：
 
 ```powershell
 powershell -File scripts\build.ps1
-.\dist\liteagent-server.exe
+.\dist\lite-harness-server.exe
 ```
 
 Git Bash：
 
 ```bash
 bash scripts/build.sh
-./dist/liteagent-server
+./dist/lite-harness-server
 ```
 
 浏览器打开 `http://127.0.0.1:2333`。
 主题切换在顶栏右侧。
-显式选择保存在 `localStorage` 的 `liteagent.theme`。
+显式选择保存在 `localStorage` 的 `liteharness.theme`。
 
 ## 9. 参考
 

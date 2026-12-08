@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 // defaultDir 相对插件进程的 CWD（Host 保证是插件目录）。

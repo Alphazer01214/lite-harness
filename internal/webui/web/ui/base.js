@@ -14,7 +14,7 @@ export class PluginElement extends LitElement {
 	});
 
 	get bridge() {
-		return this.#bridgeConsumer.value ?? globalThis.LiteAgent ?? null;
+		return this.#bridgeConsumer.value ?? globalThis.LiteHarness ?? null;
 	}
 
 	setData(_state) {}

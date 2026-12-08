@@ -408,7 +408,7 @@ export class LaPluginDetail extends LitElement {
 			const values = event.detail?.values || collectSettingsValues(plugin.settings?.schema, {});
 			await this.bridge.call(request.capability, request.method, { values });
 			try {
-				globalThis.dispatchEvent?.(new CustomEvent("liteagent:settings-saved", {
+				globalThis.dispatchEvent?.(new CustomEvent("liteharness:settings-saved", {
 					detail: { plugin: plugin.name },
 				}));
 			} catch {

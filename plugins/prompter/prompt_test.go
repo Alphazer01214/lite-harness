@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 func testVars() map[string]string {
@@ -26,7 +26,7 @@ func TestDefaultConfigRendersTwoTracks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render static: %v", err)
 	}
-	if !strings.Contains(staticText, "You are LiteAgent") {
+	if !strings.Contains(staticText, "You are Lite Harness") {
 		t.Fatalf("static text missing identity: %q", staticText)
 	}
 	if strings.Contains(staticText, "{{") {
