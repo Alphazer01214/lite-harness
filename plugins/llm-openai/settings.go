@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -20,13 +21,50 @@ type providerSettings struct {
 	APIKey  string `json:"api_key,omitempty"`
 }
 
+// stringList 在 settings 协议里始终序列化为数组，但兼容通用设置表单传入
+// 逗号/空格分隔字符串，避免供应商返回的 thinking effort 选项被表单回退丢失。
+type stringList []string
+
+func (s *stringList) UnmarshalJSON(data []byte) error {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || string(data) == "null" {
+		*s = nil
+		return nil
+	}
+	var values []string
+	if data[0] == '[' {
+		if err := json.Unmarshal(data, &values); err != nil {
+			return err
+		}
+		*s = normalizeStringList(values)
+		return nil
+	}
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return err
+	}
+	*s = normalizeStringList(strings.FieldsFunc(text, func(r rune) bool {
+		return r == ',' || r == '\n' || r == '\r' || r == '\t' || r == ' '
+	}))
+	return nil
+}
+
+func (s stringList) MarshalJSON() ([]byte, error) {
+	if s == nil {
+		return []byte("[]"), nil
+	}
+	return json.Marshal([]string(s))
+}
+
 type modelSettings struct {
-	ID            string `json:"id"`
-	ProviderID    string `json:"provider_id"`
-	Label         string `json:"label,omitempty"`
-	ContextWindow int    `json:"context_window,omitempty"`
-	MaxTokens     int    `json:"max_tokens,omitempty"`
-	Vision        bool   `json:"vision"`
+	ID              string     `json:"id"`
+	ProviderID      string     `json:"provider_id"`
+	Label           string     `json:"label,omitempty"`
+	ContextWindow   int        `json:"context_window,omitempty"`
+	MaxTokens       int        `json:"max_tokens,omitempty"`
+	ThinkingEffort  string     `json:"thinking_effort,omitempty"`
+	ThinkingEfforts stringList `json:"thinking_efforts,omitempty"`
+	Vision          bool       `json:"vision"`
 }
 
 type llmSettingsValues struct {
@@ -47,10 +85,12 @@ type settingsSaveResp struct {
 }
 
 type modelCatalogEntry struct {
-	ID            string            `json:"id"`
-	Label         string            `json:"label,omitempty"`
-	ContextWindow int               `json:"context_window,omitempty"`
-	Capabilities  ModelCapabilities `json:"capabilities"`
+	ID              string            `json:"id"`
+	Label           string            `json:"label,omitempty"`
+	ContextWindow   int               `json:"context_window,omitempty"`
+	ThinkingEffort  string            `json:"thinking_effort,omitempty"`
+	ThinkingEfforts []string          `json:"thinking_efforts,omitempty"`
+	Capabilities    ModelCapabilities `json:"capabilities"`
 }
 
 type modelListResp struct {
@@ -107,6 +147,23 @@ func positiveOrDefault(value, fallback int) int {
 	return value
 }
 
+func normalizeStringList(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func settingsValuesFromConfig(cfg config) llmSettingsValues {
 	providers := make([]providerSettings, 0, len(cfg.Providers))
 	for _, provider := range cfg.Providers {
@@ -120,12 +177,14 @@ func settingsValuesFromConfig(cfg config) llmSettingsValues {
 	models := make([]modelSettings, 0, len(cfg.Models))
 	for _, model := range cfg.Models {
 		models = append(models, modelSettings{
-			ID:            model.ID,
-			ProviderID:    model.ProviderID,
-			Label:         model.Label,
-			ContextWindow: model.ContextWindow,
-			MaxTokens:     model.MaxTokens,
-			Vision:        model.Capabilities.Vision,
+			ID:              model.ID,
+			ProviderID:      model.ProviderID,
+			Label:           model.Label,
+			ContextWindow:   model.ContextWindow,
+			MaxTokens:       model.MaxTokens,
+			ThinkingEffort:  strings.TrimSpace(model.ThinkingEffort),
+			ThinkingEfforts: stringList(normalizeStringList(model.ThinkingEfforts)),
+			Vision:          model.Capabilities.Vision,
 		})
 	}
 	return llmSettingsValues{
@@ -151,12 +210,14 @@ func configFromSettingsValues(values llmSettingsValues) config {
 	models := make([]ModelConfig, 0, len(values.Models))
 	for _, item := range values.Models {
 		models = append(models, ModelConfig{
-			ID:            strings.TrimSpace(item.ID),
-			ProviderID:    strings.TrimSpace(item.ProviderID),
-			Label:         strings.TrimSpace(item.Label),
-			ContextWindow: item.ContextWindow,
-			MaxTokens:     item.MaxTokens,
-			Capabilities:  ModelCapabilities{Vision: item.Vision},
+			ID:              strings.TrimSpace(item.ID),
+			ProviderID:      strings.TrimSpace(item.ProviderID),
+			Label:           strings.TrimSpace(item.Label),
+			ContextWindow:   item.ContextWindow,
+			MaxTokens:       item.MaxTokens,
+			ThinkingEffort:  strings.TrimSpace(item.ThinkingEffort),
+			ThinkingEfforts: normalizeStringList(item.ThinkingEfforts),
+			Capabilities:    ModelCapabilities{Vision: item.Vision},
 		})
 	}
 	return config{
@@ -198,10 +259,12 @@ func (p *plugin) handleModelsList(_ context.Context, _ *pluginsdk.Request) (json
 	models := make([]modelCatalogEntry, 0, len(cfg.Models))
 	for _, model := range cfg.Models {
 		models = append(models, modelCatalogEntry{
-			ID:            model.ID,
-			Label:         model.Label,
-			ContextWindow: model.ContextWindow,
-			Capabilities:  model.Capabilities,
+			ID:              model.ID,
+			Label:           model.Label,
+			ContextWindow:   model.ContextWindow,
+			ThinkingEffort:  model.ThinkingEffort,
+			ThinkingEfforts: normalizeStringList(model.ThinkingEfforts),
+			Capabilities:    model.Capabilities,
 		})
 	}
 	return json.Marshal(modelListResp{DefaultModel: cfg.DefaultModel, Models: models})

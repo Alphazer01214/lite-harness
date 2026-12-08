@@ -36,10 +36,12 @@ func TestSettingsRoundTripPlaintextKey(t *testing.T) {
 			APIKey:  "plain-key",
 		}},
 		Models: []ModelConfig{{
-			ID:           "model-a",
-			ProviderID:   "example.test",
-			Label:        "Model A",
-			Capabilities: ModelCapabilities{Vision: true},
+			ID:              "model-a",
+			ProviderID:      "example.test",
+			Label:           "Model A",
+			ThinkingEffort:  "high",
+			ThinkingEfforts: []string{"low", "medium", "high"},
+			Capabilities:    ModelCapabilities{Vision: true},
 		}},
 		DefaultModel: "model-a",
 	})
@@ -55,7 +57,7 @@ func TestSettingsRoundTripPlaintextKey(t *testing.T) {
 
 	payload := `{"values":{
 		"providers":[{"id":"example.test","base_url":"https://example.test/v1","api_key":"plain-key"}],
-		"models":[{"id":"model-a","provider_id":"example.test","label":"Model A","vision":true}],
+		"models":[{"id":"model-a","provider_id":"example.test","label":"Model A","thinking_effort":"high","thinking_efforts":["low","medium","high"],"vision":true}],
 		"default_model":"model-a"}}`
 	raw, err = p.handleSettingsSave(context.Background(), &pluginsdk.Request{Payload: json.RawMessage(payload)})
 	if err != nil {
@@ -70,6 +72,10 @@ func TestSettingsRoundTripPlaintextKey(t *testing.T) {
 	}
 	if !p.cfg.Models[0].Capabilities.Vision {
 		t.Fatal("vision capability was not saved")
+	}
+	if p.cfg.Models[0].ThinkingEffort != "high" ||
+		strings.Join(p.cfg.Models[0].ThinkingEfforts, ",") != "low,medium,high" {
+		t.Fatalf("thinking settings were not saved: %+v", p.cfg.Models[0])
 	}
 
 	reloaded, err := loadConfig(llmConfigPath)
@@ -89,8 +95,25 @@ func TestSettingsRoundTripPlaintextKey(t *testing.T) {
 		strings.Contains(string(raw), "base_url") {
 		t.Fatalf("models.list leaked provider fields: %s", raw)
 	}
-	if !strings.Contains(string(raw), `"vision":true`) {
-		t.Fatalf("models.list missing vision capability: %s", raw)
+	if !strings.Contains(string(raw), `"vision":true`) ||
+		!strings.Contains(string(raw), `"thinking_effort":"high"`) ||
+		!strings.Contains(string(raw), `"thinking_efforts":["low","medium","high"]`) {
+		t.Fatalf("models.list missing model parameters: %s", raw)
+	}
+}
+
+func TestSettingsAcceptsCommaSeparatedThinkingEfforts(t *testing.T) {
+	payload := `{"values":{
+		"providers":[{"id":"p1","base_url":"https://example.test/v1"}],
+		"models":[{"id":"model-a","provider_id":"p1","thinking_effort":"low","thinking_efforts":"low, medium, high"}],
+		"default_model":"model-a"}}`
+	var input llmSettingsSaveReq
+	if err := json.Unmarshal([]byte(payload), &input); err != nil {
+		t.Fatalf("decode settings: %v", err)
+	}
+	cfg := configFromSettingsValues(input.Values)
+	if got := strings.Join(cfg.Models[0].ThinkingEfforts, ","); got != "low,medium,high" {
+		t.Fatalf("thinking_efforts = %q, want low,medium,high", got)
 	}
 }
 
@@ -132,7 +155,7 @@ func TestBuildChatRequestUsesSelectedModelAtTopLevel(t *testing.T) {
 
 func TestConfigRejectsDuplicateModelIDs(t *testing.T) {
 	cfg := config{
-		Providers:    []ProviderConfig{{ID: "p1", BaseURL: "https://example.test/v1"}},
+		Providers: []ProviderConfig{{ID: "p1", BaseURL: "https://example.test/v1"}},
 		Models: []ModelConfig{
 			{ID: "model-a", ProviderID: "p1"},
 			{ID: "model-a", ProviderID: "p1"},

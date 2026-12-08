@@ -51,9 +51,13 @@ Tools 通过动态发现把 `computer` 纳入工具目录，Agent 可直接看�
 
 ## 平台
 
-桌面控制使用 Windows 原生 API：GDI 截屏、`SendInput` 键鼠、`EnumWindows` 窗口枚举。
+桌面控制支持 Windows 和 macOS。
 
-非 Windows 构建仍可加载插件，但桌面方法返回 `platform_unsupported`。
+Windows 使用 GDI 截屏、`SendInput` 键鼠、`EnumWindows` 窗口枚举。
+macOS 使用 CoreGraphics、ApplicationServices 和 CGEvent；截图通过系统 `screencapture` 完成。
+macOS 实现面向 macOS 13 及以上版本，当前在 macOS 26 完成桌面冒烟验证。
+
+其他平台仍可加载插件，但桌面方法返回 `platform_unsupported`。
 浏览器控制基于 Chrome DevTools Protocol，不依赖桌面 API，可在非 Windows 构建使用。
 
 窗口截图取窗口当前的屏幕区域。窗口被其他窗口遮挡时，截到的是可见内容。
@@ -86,6 +90,9 @@ Tools 通过动态发现把 `computer` 纳入工具目录，Agent 可直接看�
 ## 安全
 
 `computer` 能力可以读取屏幕并向系统注入输入。只应在可信会话中启用。
+
+macOS 需要屏幕录制权限和辅助功能权限。权限不足时返回 `permission_denied`。
+权限归属于启动插件的宿主进程，请在系统设置中为该宿主授权。
 
 `sandbox` 插件可以按 `capability=computer`、`method` 或 `tool` 规则拦截调用。
 

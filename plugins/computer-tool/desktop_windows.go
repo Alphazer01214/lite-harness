@@ -303,14 +303,6 @@ func captureScreenImage(region *screenRect) (image.Image, screenRect, error) {
 	return img, target, nil
 }
 
-func intersectRect(value, bounds screenRect) screenRect {
-	left := maxInt(value.X, bounds.X)
-	top := maxInt(value.Y, bounds.Y)
-	right := minInt(value.X+value.Width, bounds.X+bounds.Width)
-	bottom := minInt(value.Y+value.Height, bounds.Y+bounds.Height)
-	return screenRect{X: left, Y: top, Width: right - left, Height: bottom - top}
-}
-
 func moveCursor(x, y int) error {
 	if result, _, _ := procSetCursorPos.Call(uintptr(int64(x)), uintptr(int64(y))); result == 0 {
 		return fmt.Errorf("SetCursorPos(%d,%d) failed", x, y)
@@ -577,18 +569,4 @@ func focusWindow(id uint64) error {
 		return fmt.Errorf("Windows refused to bring window %d to the foreground", id)
 	}
 	return nil
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

@@ -20,6 +20,8 @@
       "label": "DeepSeek Chat",
       "context_window": 65536,
       "max_tokens": 0,
+      "thinking_effort": "",
+      "thinking_efforts": [],
       "capabilities": {
         "vision": false
       }
@@ -30,8 +32,22 @@
       "label": "GPT-4o",
       "context_window": 128000,
       "max_tokens": 0,
+      "thinking_effort": "",
+      "thinking_efforts": [],
       "capabilities": {
         "vision": true
+      }
+    },
+    {
+      "id": "deepseek-reasoner",
+      "provider_id": "api.deepseek.com",
+      "label": "DeepSeek Reasoner",
+      "context_window": 65536,
+      "max_tokens": 0,
+      "thinking_effort": "high",
+      "thinking_efforts": ["low", "medium", "high"],
+      "capabilities": {
+        "vision": false
       }
     }
   ],

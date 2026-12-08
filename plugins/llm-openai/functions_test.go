@@ -128,6 +128,25 @@ func TestWireMessagesPreservesToolCallsAndResults(t *testing.T) {
 	}
 }
 
+func TestBuildChatRequestIncludesThinkingEffort(t *testing.T) {
+	messages := []pluginsdk.ChatMessage{{Role: pluginsdk.RoleUser, Text: "hi"}}
+	raw, err := json.Marshal(buildChatRequest("model-a", messages, nil, 0, "high"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"reasoning_effort":"high"`) {
+		t.Fatalf("reasoning_effort missing: %s", raw)
+	}
+
+	raw, err = json.Marshal(buildChatRequest("model-a", messages, nil, 0, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "reasoning_effort") {
+		t.Fatalf("empty thinking effort must be omitted: %s", raw)
+	}
+}
+
 func TestBuildChatRequestIncludesMaxTokens(t *testing.T) {
 	messages := []pluginsdk.ChatMessage{{Role: pluginsdk.RoleUser, Text: "hi"}}
 	raw, err := json.Marshal(buildChatRequest("model-a", messages, nil, 123))
@@ -391,8 +410,8 @@ func TestStreamRejectsImagesOnNonVisionModel(t *testing.T) {
 	_, err := p.stream(context.Background(), &pluginsdk.Request{ID: "test"}, &streamReq{
 		Model: "model-a",
 		Messages: []pluginsdk.ChatMessage{{
-			Role: pluginsdk.RoleUser,
-			Text: "hi",
+			Role:  pluginsdk.RoleUser,
+			Text:  "hi",
 			Files: []pluginsdk.File{{Name: "a.png", Mime: "image/png", Data: []byte("x")}},
 		}},
 	})
@@ -407,8 +426,8 @@ func TestStreamRejectsImagesOnNonVisionModel(t *testing.T) {
 	_, err = p.stream(idleCtx, &pluginsdk.Request{ID: "test"}, &streamReq{
 		Model: "model-a",
 		Messages: []pluginsdk.ChatMessage{{
-			Role: pluginsdk.RoleUser,
-			Text: "hi",
+			Role:  pluginsdk.RoleUser,
+			Text:  "hi",
 			Files: []pluginsdk.File{{Name: "a.png", Mime: "image/png", Data: []byte("x")}},
 		}},
 	})
@@ -445,6 +464,38 @@ func TestStripToolImagesKeepsUserAttachments(t *testing.T) {
 	}
 }
 
+func TestStreamPerRequestThinkingEffortOverride(t *testing.T) {
+	var requestBody []byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestBody, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+
+	p := newTestPlugin(t, config{
+		DefaultModel: "model-a",
+		Providers:    []ProviderConfig{{ID: "p1", BaseURL: server.URL}},
+		Models: []ModelConfig{{
+			ID:             "model-a",
+			ProviderID:     "p1",
+			ThinkingEffort: "high",
+		}},
+	})
+	p.client = server.Client()
+	if _, err := p.stream(context.Background(), &pluginsdk.Request{ID: "test"}, &streamReq{
+		Model:          "model-a",
+		ThinkingEffort: "low",
+		Messages:       []pluginsdk.ChatMessage{{Role: pluginsdk.RoleUser, Text: "hi"}},
+	}); err != nil {
+		t.Fatalf("stream: %v", err)
+	}
+	if !strings.Contains(string(requestBody), `"reasoning_effort":"low"`) ||
+		strings.Contains(string(requestBody), `"reasoning_effort":"high"`) {
+		t.Fatalf("request body = %s, want low override", requestBody)
+	}
+}
+
 func TestStreamPerRequestTimeoutOverride(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -469,9 +520,9 @@ func TestStreamPerRequestTimeoutOverride(t *testing.T) {
 	}
 	start := time.Now()
 	_, err := p.stream(context.Background(), &pluginsdk.Request{ID: "test"}, &streamReq{
-		Model:             "model-a",
-		Messages:          []pluginsdk.ChatMessage{{Role: pluginsdk.RoleUser, Text: "hi"}},
-		RequestTimeoutMS:  50,
+		Model:            "model-a",
+		Messages:         []pluginsdk.ChatMessage{{Role: pluginsdk.RoleUser, Text: "hi"}},
+		RequestTimeoutMS: 50,
 	})
 	if pluginsdk.Code(err) != codeLLMTimeout {
 		t.Fatalf("code = %q err = %v, want %s", pluginsdk.Code(err), err, codeLLMTimeout)

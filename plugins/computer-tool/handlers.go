@@ -57,6 +57,9 @@ func (p *plugin) screenshot(args screenshotArgs) (toolResult, error) {
 	case args.WindowID != nil:
 		windowRect, title, minimized, err := windowScreenRect(*args.WindowID)
 		if err != nil {
+			if errors.Is(err, errPermissionDenied) {
+				return failure(codePermissionDenied, err.Error()), nil
+			}
 			return failure(codeWindowNotFound, err.Error()), nil
 		}
 		if minimized {
@@ -70,6 +73,9 @@ func (p *plugin) screenshot(args screenshotArgs) (toolResult, error) {
 	if err != nil {
 		if errors.Is(err, errPlatformUnsupported) {
 			return failure(codePlatformUnsupported, err.Error()), nil
+		}
+		if errors.Is(err, errPermissionDenied) {
+			return failure(codePermissionDenied, err.Error()), nil
 		}
 		return failure(codeScreenshotFailed, err.Error()), nil
 	}
@@ -227,6 +233,9 @@ func (p *plugin) handleMouse(ctx context.Context, req *pluginsdk.Request) (json.
 		if errors.Is(err, errPlatformUnsupported) {
 			return json.Marshal(failure(codePlatformUnsupported, err.Error()))
 		}
+		if errors.Is(err, errPermissionDenied) {
+			return json.Marshal(failure(codePermissionDenied, err.Error()))
+		}
 		return json.Marshal(failure(codeDesktopActionFailed, err.Error()))
 	}
 	meta := map[string]any{"action": action}
@@ -265,6 +274,9 @@ func (p *plugin) handleKeyboard(ctx context.Context, req *pluginsdk.Request) (js
 			if errors.Is(err, errPlatformUnsupported) {
 				return json.Marshal(failure(codePlatformUnsupported, err.Error()))
 			}
+			if errors.Is(err, errPermissionDenied) {
+				return json.Marshal(failure(codePermissionDenied, err.Error()))
+			}
 			return json.Marshal(failure(codeDesktopActionFailed, err.Error()))
 		}
 		return json.Marshal(success(fmt.Sprintf("Typed %d character(s).", utf8.RuneCountInString(args.Text)),
@@ -277,6 +289,9 @@ func (p *plugin) handleKeyboard(ctx context.Context, req *pluginsdk.Request) (js
 		if err := sendKeyChord(chord); err != nil {
 			if errors.Is(err, errPlatformUnsupported) {
 				return json.Marshal(failure(codePlatformUnsupported, err.Error()))
+			}
+			if errors.Is(err, errPermissionDenied) {
+				return json.Marshal(failure(codePermissionDenied, err.Error()))
 			}
 			return json.Marshal(failure(codeDesktopActionFailed, err.Error()))
 		}
@@ -341,6 +356,9 @@ func (p *plugin) handleWindowFocus(ctx context.Context, req *pluginsdk.Request) 
 	if err := focusWindow(args.WindowID); err != nil {
 		if errors.Is(err, errPlatformUnsupported) {
 			return json.Marshal(failure(codePlatformUnsupported, err.Error()))
+		}
+		if errors.Is(err, errPermissionDenied) {
+			return json.Marshal(failure(codePermissionDenied, err.Error()))
 		}
 		return json.Marshal(failure(codeWindowNotFound, err.Error()))
 	}

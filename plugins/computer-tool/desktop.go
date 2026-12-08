@@ -4,7 +4,10 @@ import "errors"
 
 // errPlatformUnsupported marks desktop operations that this build platform
 // cannot perform. Handlers map it to the platform_unsupported tool error.
-var errPlatformUnsupported = errors.New("desktop control is only implemented on Windows")
+var (
+	errPlatformUnsupported = errors.New("desktop control is not implemented on this platform")
+	errPermissionDenied    = errors.New("desktop permission denied")
+)
 
 type screenRect struct {
 	X      int
@@ -45,4 +48,26 @@ type screenInfoResult struct {
 	CursorY       int `json:"cursor_y"`
 	Monitors      int `json:"monitors"`
 	DPI           int `json:"dpi"`
+}
+
+func intersectRect(value, bounds screenRect) screenRect {
+	left := maxInt(value.X, bounds.X)
+	top := maxInt(value.Y, bounds.Y)
+	right := minInt(value.X+value.Width, bounds.X+bounds.Width)
+	bottom := minInt(value.Y+value.Height, bounds.Y+bounds.Height)
+	return screenRect{X: left, Y: top, Width: right - left, Height: bottom - top}
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }

@@ -52,6 +52,8 @@
             "min": 0,
             "description": "0 表示不下发 max_tokens；仅在端点支持该字段时设置。"
           },
+          { "key": "thinking_effort", "label": "Thinking effort", "type": "string", "description": "空表示不下发；写入 OpenAI-compatible 请求的 reasoning_effort。" },
+          { "key": "thinking_efforts", "label": "可选 Thinking effort", "type": "string", "description": "供应商返回的可选值，使用逗号分隔；自定义面板会自动拉取并可调整。" },
           { "key": "vision", "label": "图像输入", "type": "boolean" }
         ]
       },
