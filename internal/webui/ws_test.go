@@ -10,7 +10,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/tomori/my-go-lite-agent/protocol"
+	"github.com/Alphazer01214/lite-harness/protocol"
 )
 
 func dialWS(t *testing.T, serverURL string) *websocket.Conn {

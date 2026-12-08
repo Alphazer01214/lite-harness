@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 type seamProceed func(ctx context.Context, payload json.RawMessage) (json.RawMessage, error)

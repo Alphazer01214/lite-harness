@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/protocol"
+	"github.com/Alphazer01214/lite-harness/protocol"
 )
 
 func eventFrame(seq int, payload string) *protocol.Frame {

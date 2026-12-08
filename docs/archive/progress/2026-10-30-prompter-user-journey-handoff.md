@@ -5,7 +5,7 @@
 
 ## 0. 本轮范围
 
-本轮在 Windows 上用 `scripts/build.ps1` 构建 `dist/`，启动 `liteagent-server.exe`，以用户路径走完以下场景：
+本轮在 Windows 上用 `scripts/build.ps1` 构建 `dist/`，启动 `lite-harness-server.exe`，以用户路径走完以下场景：
 
 - 新建会话；
 - 连续两轮追问；
@@ -47,7 +47,7 @@
 **现象。** assistant 返回原始文本：
 
 ```text
-<tool_call><function=Read><parameter=file_path>E:\Projects\my-go-lite-agent\README.md</parameter></function></tool_call>
+<tool_call><function=Read><parameter=file_path>E:\Projects\lite-harness\README.md</parameter></function></tool_call>
 ```
 
 没有工具执行，没有工具结果，没有错误提示；`turn_end` 仍是 `status=ok`。上一轮问“你能做什么”时，模型还声称可以“读写代码、运行命令”。

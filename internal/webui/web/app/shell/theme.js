@@ -1,7 +1,7 @@
 // 主题选择：默认跟随系统，手动切换后持久化到 localStorage。
 // 样式令牌见 /platform/ui/tokens.js；data-theme 写在 <html> 上。
-const STORAGE_KEY = "liteagent.theme";
-const THEME_EVENT = "liteagent:theme-changed";
+const STORAGE_KEY = "liteharness.theme";
+const THEME_EVENT = "liteharness:theme-changed";
 
 const media = globalThis.matchMedia?.("(prefers-color-scheme: dark)") || null;
 

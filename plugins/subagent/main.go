@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 func main() {

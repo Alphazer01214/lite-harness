@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/tomori/my-go-lite-agent/protocol"
+	"github.com/Alphazer01214/lite-harness/protocol"
 )
 
 // Frame 线类型与编解码的唯一定义在 protocol；Host 经别名使用（payloads.go）。

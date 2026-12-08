@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/protocol"
+	"github.com/Alphazer01214/lite-harness/protocol"
 )
 
 // Bridge 是 Web Bridge 的任务式调用客户端。

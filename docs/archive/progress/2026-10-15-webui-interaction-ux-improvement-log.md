@@ -26,8 +26,8 @@
 ## 2. 运行环境
 
 ```text
-运行目录：E:\Projects\my-go-lite-agent\dist\minimal
-启动程序：liteagent-server.exe
+运行目录：E:\Projects\lite-harness\dist\minimal
+启动程序：lite-harness-server.exe
 监听地址：127.0.0.1:2333
 插件：agent、llm-openai、session
 Mount：session:history -> left，session:chat -> center，session:trace -> right
@@ -107,7 +107,7 @@ Trace 的预览字段要从 `fact.meta` 里取。该字段在浏览器侧是对�
 Host 静态资源用 `go:embed`，改 Host 必须重建可执行文件。`session` 插件由文件系统提供，改插件代码要重建插件可执行文件，改插件 UI 只需复制。
 
 ```text
-go build -o dist\minimal\liteagent-server.exe ./cmd/liteagent-server
+go build -o dist\minimal\lite-harness-server.exe ./cmd/lite-harness-server
 go build -o dist\minimal\plugins\session\session.exe ./plugins/session
 Copy-Item plugins\session\ui\main.js dist\minimal\plugins\session\ui\main.js -Force
 ```
@@ -179,7 +179,7 @@ node --check plugins\session\ui\main.js
 | B6 | 流式增量渲染 | durable 列表只在 `State(ChatState)` 到达时重建；`Command("stream")` 只追加或就地更新草稿节点，内容与 reasoning 分别比对后再写 | `main.js` |
 | B7 | Trace 展开态保持 | Trace 按 `seq` 缓存已渲染节点，内容未变的记录复用同一 DOM 节点。重挂载不会重置 `<details>.open`，所以推送不再折叠已展开项。换会话时清空缓存 | `main.js` |
 | B8 | 去掉对 Host 令牌的依赖 | 主题变量改为插件自有的 `--session-*` 命名并全部带内置回退值，组件不引用任何 Host 令牌 | `main.js` |
-| B9 | 驱逐通知 | 新连接接管时，Host 先向旧连接发送 `type: "evicted"` 的 Frame 再关闭它。SDK 收到后停止重连，并暴露 `onEvicted`。Shell 据此把状态徽标切到「已由其他标签页接管」并写入一条诊断 | `internal/webui/publisher.go`、`static/lite-agent.js`、`static/app.js`、`static/shell.css` |
+| B9 | 驱逐通知 | 新连接接管时，Host 先向旧连接发送 `type: "evicted"` 的 Frame 再关闭它。SDK 收到后停止重连，并暴露 `onEvicted`。Shell 据此把状态徽标切到「已由其他标签页接管」并写入一条诊断 | `internal/webui/publisher.go`、`static/lite-harness.js`、`static/app.js`、`static/shell.css` |
 
 B9 是平台行为补充，只新增 Frame 类型，不改既有字段，同步更新 `docs/platform/webui.md` §7 与 §8。
 
@@ -204,7 +204,7 @@ B9 是平台行为补充，只新增 Frame 类型，不改既有字段，同步�
 
 ```text
 node --check internal\webui\static\app.js
-node --check internal\webui\static\lite-agent.js
+node --check internal\webui\static\lite-harness.js
 node --check plugins\session\ui\main.js
 go build ./...
 go vet ./plugins/session
@@ -219,7 +219,7 @@ go test -count=1 ./...
 2. Trace 只做分页，未做虚拟列表。记录上万条时仍需优化。
 3. 第二个标签页被驱逐后只提示不再接收更新，不提供「接管回来」按钮，需要刷新页面。
 4. 未支持暗色模式。`shell.css` 目前固定 `color-scheme: light`。
-5. `LiteAgent` 仍没有「断线中」状态回调，顶栏徽标只反映初始化、失败与驱逐三种结果。
+5. `Lite Harness` 仍没有「断线中」状态回调，顶栏徽标只反映初始化、失败与驱逐三种结果。
 6. 会话列表没有重命名、删除入口。
 
 ## 9. 文件清单
@@ -228,7 +228,7 @@ go test -count=1 ./...
 internal/webui/static/index.html   顶栏状态、诊断关闭按钮、按钮提示、中文 aria-label
 internal/webui/static/app.js       面板关闭语义、激活态、焦点、状态徽标、驱逐提示、空状态
 internal/webui/static/shell.css    空槽折叠、激活态、状态徽标、驱逐与空状态样式
-internal/webui/static/lite-agent.js  Evicted Frame 处理与 onEvicted 回调
+internal/webui/static/lite-harness.js  Evicted Frame 处理与 onEvicted 回调
 internal/webui/publisher.go        驱逐通知
 plugins/session/ui_state.go        Runtime 选中态、session.select、state 解析、推送时机
 plugins/session/store.go           列表排序、计数缓存、created 后的发布
@@ -236,7 +236,7 @@ plugins/session/main.go            session.select 注册
 plugins/session/ui/main.js         全部 session 前端交互改进
 plugins/session/communication.md   插件方法、State 与前端规则
 docs/platform/webui.md                      Evicted Frame 与 SDK 行为
-dist/minimal/liteagent-server.exe  重建产物
+dist/minimal/lite-harness-server.exe  重建产物
 dist/minimal/plugins/session/session.exe            重建产物
 dist/minimal/plugins/session/ui/main.js             同步产物
 ```

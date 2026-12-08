@@ -11,7 +11,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 const maxArgumentsBytes = 1 << 20

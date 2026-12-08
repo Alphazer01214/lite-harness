@@ -1,4 +1,4 @@
-module github.com/tomori/my-go-lite-agent
+module github.com/Alphazer01214/lite-harness
 
 go 1.25.6
 

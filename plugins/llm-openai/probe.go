@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 // 连通检查只探测端点可达性与鉴权，不发真实模型请求、不校验余额。

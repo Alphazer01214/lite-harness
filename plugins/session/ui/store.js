@@ -1,11 +1,11 @@
 import { sessionState } from "./session-state.js";
 
 // 用于确认页面实际加载的是哪一版 store.js（热更新/缓存排查）。
-globalThis.__LITEAGENT_SESSION_STORE__ = "2026-12-04-echo-dedupe-2";
+globalThis.__LITEHARNESS_SESSION_STORE__ = "2026-12-04-echo-dedupe-2";
 
 const bridge = () => {
-	const api = globalThis.LiteAgent;
-	if (!api) throw new Error("LiteAgent bridge is unavailable");
+	const api = globalThis.LiteHarness;
+	if (!api) throw new Error("Lite Harness bridge is unavailable");
 	return api;
 };
 
@@ -116,8 +116,8 @@ export function on(type, handler) {
 
 // 跨插件面板共享的“当前活动会话”信号：Session UI 在状态变化时广播，
 // 其他插件组件通过 session-request 主动查询一次，避免挂载顺序问题。
-const ACTIVE_SESSION_EVENT = "liteagent:session-changed";
-const ACTIVE_SESSION_REQUEST = "liteagent:session-request";
+const ACTIVE_SESSION_EVENT = "liteharness:session-changed";
+const ACTIVE_SESSION_REQUEST = "liteharness:session-request";
 
 let publishedSession = { session_id: "", workspace: "" };
 
@@ -150,7 +150,7 @@ function emit(type, detail) {
 
 function notifyPlanChanged(sessionId) {
 	try {
-		globalThis.dispatchEvent?.(new CustomEvent("liteagent:plan-changed", {
+		globalThis.dispatchEvent?.(new CustomEvent("liteharness:plan-changed", {
 			detail: { session_id: String(sessionId || "") },
 		}));
 	} catch {
@@ -160,7 +160,7 @@ function notifyPlanChanged(sessionId) {
 
 function notifyTurnSettled(sessionId, status) {
 	try {
-		globalThis.dispatchEvent?.(new CustomEvent("liteagent:turn-settled", {
+		globalThis.dispatchEvent?.(new CustomEvent("liteharness:turn-settled", {
 			detail: { session_id: String(sessionId || ""), status },
 		}));
 	} catch {
@@ -226,7 +226,7 @@ export function notify(text) {
 	emit("state");
 }
 
-const TAB_STORAGE_KEY = "liteagent.session.tabs.v1";
+const TAB_STORAGE_KEY = "liteharness.session.tabs.v1";
 
 function tabStorage() {
 	try {

@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/internal/plugin"
+	"github.com/Alphazer01214/lite-harness/internal/plugin"
 )
 
 // Host handles the lifecycle/registry/transport of plugins

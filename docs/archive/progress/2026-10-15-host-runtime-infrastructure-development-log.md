@@ -150,7 +150,7 @@ Host 现在记录实例创建、退出、重启、上下文创建、绑定和关
 go test ./...
 go test -race ./internal/host ./internal/webui ./pluginsdk
 go vet ./internal/host ./protocol
-go build ./cmd/liteagent-server
+go build ./cmd/lite-harness-server
 git diff --check
 ```
 

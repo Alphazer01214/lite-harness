@@ -1,6 +1,6 @@
 package main
 
-import "github.com/tomori/my-go-lite-agent/pluginsdk"
+import "github.com/Alphazer01214/lite-harness/pluginsdk"
 
 const (
 	codeSkillNotFound    = "skill_not_found"

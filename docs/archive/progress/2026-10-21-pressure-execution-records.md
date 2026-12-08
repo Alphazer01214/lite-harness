@@ -25,7 +25,7 @@
 ## 2. U9 运行错误进入诊断面板
 
 版本: `93f0e45-dirty`；`bash scripts/build.sh` 重建，`session` 重编译，其余按印记跳过。
-环境: Windows 10.0.26200 x64；`dist/liteagent-server.exe`；真实模型 `mimo-v2.6-flash`；基线诊断 1 条（`shell-tools` 的 `manifest_missing`），mounts 4。
+环境: Windows 10.0.26200 x64；`dist/lite-harness-server.exe`；真实模型 `mimo-v2.6-flash`；基线诊断 1 条（`shell-tools` 的 `manifest_missing`），mounts 4。
 数据: D1，已有会话 `slow-close`，102 Facts。
 
 步骤: 备份 `dist/plugins/llm-openai/config.json` → 设置页把 `base_url` 改为 `http://127.0.0.1:9/v1` 并保存 → 发送一条消息 → 观察面板、bootstrap、stderr、聊天气泡 → 逐字节还原配置。
@@ -121,8 +121,8 @@ U9 复测: 通过
 
 备注:
 
-- 构建脚本在 Windows 上存在印记缺陷。`local_dep_dirs` 用 `$ROOT/` 前缀过滤 `go list` 输出，而 `go list` 返回 `E:\...` 形式，过滤后为空，导致 Go 源码改动不参与哈希，`liteagent-server` 会被误判为 unchanged。本轮通过删除 `dist/.build-cache/liteagent-server.sha256` 强制重建。
-- `dist/liteagent-server.exe` 不由当前构建脚本产出，是更早构建留下的陈旧文件，修改时间停在 18:40。直接运行它会得到旧代码。当前脚本产物是无扩展名的 `dist/liteagent-server`。
+- 构建脚本在 Windows 上存在印记缺陷。`local_dep_dirs` 用 `$ROOT/` 前缀过滤 `go list` 输出，而 `go list` 返回 `E:\...` 形式，过滤后为空，导致 Go 源码改动不参与哈希，`lite-harness-server` 会被误判为 unchanged。本轮通过删除 `dist/.build-cache/lite-harness-server.sha256` 强制重建。
+- `dist/lite-harness-server.exe` 不由当前构建脚本产出，是更早构建留下的陈旧文件，修改时间停在 18:40。直接运行它会得到旧代码。当前脚本产物是无扩展名的 `dist/lite-harness-server`。
 - U10 的面板陈旧问题未修，仍待处理。
 
 ## 7. S12 停止依赖后重启依赖方

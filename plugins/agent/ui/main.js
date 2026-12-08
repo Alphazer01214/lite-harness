@@ -1,13 +1,13 @@
 // Agent 计划入口：与子代理 / MCP 面板一致，dock 上只放一个按钮，
 // 点击后用原生 dialog 展开完整计划。顶部和底部都可以挂载同一个组件。
-// 与 Session UI 只通过 liteagent:session-changed 信号协作，不共享 store。
+// 与 Session UI 只通过 liteharness:session-changed 信号协作，不共享 store。
 import { PluginElement } from "/platform/ui/base.js";
 import { css, html, repeat } from "/platform/ui/lit.js";
 
-const ACTIVE_SESSION_EVENT = "liteagent:session-changed";
-const ACTIVE_SESSION_REQUEST = "liteagent:session-request";
-const TURN_SETTLED_EVENT = "liteagent:turn-settled";
-const PLAN_CHANGED_EVENT = "liteagent:plan-changed";
+const ACTIVE_SESSION_EVENT = "liteharness:session-changed";
+const ACTIVE_SESSION_REQUEST = "liteharness:session-request";
+const TURN_SETTLED_EVENT = "liteharness:turn-settled";
+const PLAN_CHANGED_EVENT = "liteharness:plan-changed";
 
 const STYLES = css`
 	:host {
@@ -181,7 +181,7 @@ class AgentPlanPanel extends PluginElement {
 	connectedCallback() {
 		super.connectedCallback();
 		globalThis.addEventListener?.(ACTIVE_SESSION_EVENT, this.#onSessionChanged);
-		globalThis.addEventListener?.("liteagent:plan-open", this.#onPlanOpen);
+		globalThis.addEventListener?.("liteharness:plan-open", this.#onPlanOpen);
 		globalThis.addEventListener?.(TURN_SETTLED_EVENT, this.#onTurnSettled);
 		globalThis.addEventListener?.(PLAN_CHANGED_EVENT, this.#onPlanChanged);
 		this.#requestActiveSession();
@@ -189,7 +189,7 @@ class AgentPlanPanel extends PluginElement {
 
 	disconnectedCallback() {
 		globalThis.removeEventListener?.(ACTIVE_SESSION_EVENT, this.#onSessionChanged);
-		globalThis.removeEventListener?.("liteagent:plan-open", this.#onPlanOpen);
+		globalThis.removeEventListener?.("liteharness:plan-open", this.#onPlanOpen);
 		globalThis.removeEventListener?.(TURN_SETTLED_EVENT, this.#onTurnSettled);
 		globalThis.removeEventListener?.(PLAN_CHANGED_EVENT, this.#onPlanChanged);
 		this.plan = null;
@@ -255,7 +255,7 @@ class AgentPlanPanel extends PluginElement {
 		const plan = this.plan;
 		const completed = plan ? plan.items.filter((item) => item.status === "completed").length : 0;
 		try {
-			globalThis.dispatchEvent?.(new CustomEvent("liteagent:plan-state", {
+			globalThis.dispatchEvent?.(new CustomEvent("liteharness:plan-state", {
 				detail: {
 					has_plan: Boolean(plan),
 					completed,

@@ -52,7 +52,7 @@
 | `internal/plugin/manifest.go` | UI/Settings 类型已更新 |
 | `internal/webui/` | Shell、Browser Call、UI Push、Diagnostic Push 和静态资源服务已实现 |
 | `pluginsdk/webui.go` | `SetState`、`SendCommand` 已实现 |
-| `cmd/liteagent-server/server.go` | HTTP 启停已接入，默认端口 2333 |
+| `cmd/lite-harness-server/server.go` | HTTP 启停已接入，默认端口 2333 |
 | `internal/host/transport.go` | 无 id 的 Event 仍被丢弃 |
 | `plugins/session/plugin.json` | 只声明旧 `ui.entry` |
 | `plugins/*/ui/` | 尚无前端资产 |
@@ -190,7 +190,7 @@ UI、Settings 和静态资源错误不影响插件进程及业务 Capability。�
 ### 6.1 实现目录
 
 ```text
-cmd/liteagent-server/
+cmd/lite-harness-server/
   server.go        组合入口和 http.Server 生命周期
 
 internal/webui/
@@ -204,7 +204,7 @@ internal/webui/
     index.html
     shell.css
     app.js
-    lite-agent.js
+    lite-harness.js
 ```
 
 使用 `go:embed static/*`。不引入 npm 和浏览器框架。
@@ -220,7 +220,7 @@ internal/webui/
 | `POST /bridge/call` | 浏览器 Capability Call |
 | `GET /bridge/ui` | State、Command 和 Diagnostic Push |
 
-服务默认监听 `127.0.0.1:2333`。`LITEAGENT_HTTP_ADDR` 可以覆盖监听地址。启动后输出实际 URL，不自动打开浏览器。监听失败时启动退出。
+服务默认监听 `127.0.0.1:2333`。`LITEHARNESS_HTTP_ADDR` 可以覆盖监听地址。启动后输出实际 URL，不自动打开浏览器。监听失败时启动退出。
 
 ### 6.3 Bootstrap
 
@@ -521,13 +521,13 @@ Command：
 
 ### 9.6 浏览器 SDK
 
-`static/lite-agent.js` 提供：
+`static/lite-harness.js` 提供：
 
 ```js
-LiteAgent.call(capability, method, payload, onEvent)
-LiteAgent.onUI(handler)
-LiteAgent.onDiagnostic(handler)
-LiteAgent.mountKey(element)
+Lite Harness.call(capability, method, payload, onEvent)
+Lite Harness.onUI(handler)
+Lite Harness.onDiagnostic(handler)
+Lite Harness.mountKey(element)
 ```
 
 `call` 返回 Promise。`onUI` 根据 MountKey 分发到 Component。`onDiagnostic` 将诊断交给 Host 悬浮窗。
@@ -760,7 +760,7 @@ func (h *Host) CallWithEvents(
 
 - `POST /bridge/call`；
 - NDJSON Event/Response；
-- 浏览器 `LiteAgent.call`；
+- 浏览器 `Lite Harness.call`；
 - Host 外部 Call 入口。
 
 验收：

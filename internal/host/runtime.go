@@ -8,7 +8,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/internal/plugin"
+	"github.com/Alphazer01214/lite-harness/internal/plugin"
 )
 
 // ExecutionContext is a Host-managed scheduling scope. Plugin business terms such

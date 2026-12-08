@@ -29,7 +29,7 @@ npx wrangler login
 npx wrangler pages deploy
 ```
 
-第一次部署会创建名为 `liteagent` 的 Pages 项目。
+第一次部署会创建名为 `lite-harness` 的 Pages 项目。
 如果项目名已被占用，修改 `wrangler.toml` 里的 `name` 再执行。
 
 想先看预览环境，加 `--branch preview`。
@@ -40,7 +40,7 @@ npx wrangler pages deploy
 在 Cloudflare Dashboard 里：
 
 1. 进入 Workers & Pages，选择 Create，再选 Pages。
-2. 连接 GitHub 仓库 `Alphazer01214/my-go-lite-agent`。
+2. 连接 GitHub 仓库 `Alphazer01214/lite-harness`。
 3. 构建命令留空。
 4. 构建输出目录填 `site`。
 5. 根目录保持 `/`。

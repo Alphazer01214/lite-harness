@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 const (
@@ -134,7 +134,7 @@ func fileSHA256(path string) (string, error) {
 
 func writeFileAtomic(path string, data []byte, perm fs.FileMode) error {
 	dir := filepath.Dir(path)
-	temp, err := os.CreateTemp(dir, ".liteagent-*.tmp")
+	temp, err := os.CreateTemp(dir, ".liteharness-*.tmp")
 	if err != nil {
 		return err
 	}

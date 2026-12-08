@@ -1,6 +1,6 @@
 # ARCHITECTURE
 
-LiteAgent 采用 Host 薄内核加进程外 Plugin 的结构。Host 只负责平台能力。Plugin 提供业务能力，并通过统一 Frame 与 Host 通信。
+Lite Harness 采用 Host 薄内核加进程外 Plugin 的结构。Host 只负责平台能力。Plugin 提供业务能力，并通过统一 Frame 与 Host 通信。
 
 ## 1. 总体结构
 
@@ -28,7 +28,7 @@ Plugin A、Plugin B 和 Plugin C 只是结构示例。项目不指定插件种�
 | `internal/host` | Plugin Instance、执行上下文、Frame 路由、pending 和外部 Call 入口 | 业务策略 |
 | `internal/plugin` | Manifest 发现和 autostart 排序 | 运行业务 |
 | `internal/webui` | Shell、Mount Bootstrap、静态资源和 Browser Bridge | 插件业务状态 |
-| `cmd/liteagent-server` | 组装 Host 与 WebUI，管理 HTTP 生命周期 | 业务实现 |
+| `cmd/lite-harness-server` | 组装 Host 与 WebUI，管理 HTTP 生命周期 | 业务实现 |
 
 `plugins/` 是扩展层。插件能力、数据模型和 UI 由各自目录定义。
 

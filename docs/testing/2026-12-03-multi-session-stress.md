@@ -15,9 +15,9 @@
 
 | 项 | 值 |
 |---|---|
-| 服务 | `dist/liteagent-server.exe`，`http://127.0.0.1:2333` |
+| 服务 | `dist/lite-harness-server.exe`，`http://127.0.0.1:2333` |
 | 模型 | `mimo-v2.6-flash` |
-| 工作区 | `E:\Projects\my-go-lite-agent` |
+| 工作区 | `E:\Projects\lite-harness` |
 | 会话数 | 8 个 stress 会话 |
 | 轮次 | 4 轮，共 32 个 turn |
 | 工具 | file_read / file_glob 等只读任务 |
@@ -90,7 +90,7 @@ CPU 为 1 秒瞬时采样，短任务峰值可能被低估；RSS 和调用延迟
 
 在 8 个 stress 会话存在时：
 
-- 切换到 `my-go-lite-agent` 工作区，8 个 stress 会话全部出现；
+- 切换到 `lite-harness` 工作区，8 个 stress 会话全部出现；
 - 快速切换 stress-1/2/3/4 标签页；
 - 连续 F5 两次；
 - 打开记录面板点击“刷新记录”；

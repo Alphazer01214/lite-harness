@@ -3,7 +3,7 @@
 # 2026-11-10 全量体验与高压测试报告
 
 > 依据：[PRESSURE.md](../../PRESSURE.md)
-> 被测版本：`3d1e2e4-dirty`（`dist/liteagent-server.exe`，干净构建于 13:24）
+> 被测版本：`3d1e2e4-dirty`（`dist/lite-harness-server.exe`，干净构建于 13:24）
 > 测试时间：2026-11-10 13:22 至 15:45
 > 结论：核心对话链路可用。发现 1 个插件死锁、3 个 P1 体验缺陷和多个 P2 问题；高压读取延迟未达预算；2 小时浸泡按用户要求在第 49 分钟提前停止（见第 6.10 节）。
 
@@ -19,11 +19,11 @@
 | 系统 | Windows 10.0.26200 x64 |
 | CPU / 内存 | Ryzen 9 8940HX / 31.2 GB |
 | Go / Node | 1.25.6 / 24.22.1 |
-| Host | `dist/liteagent-server.exe`，`127.0.0.1:2333` |
+| Host | `dist/lite-harness-server.exe`，`127.0.0.1:2333` |
 | 插件 | 10 个，9 个自启，sandbox 可选 |
 | 模型 | `mimo-v2.6-flash`（远端）；`gemma-4-e2b` 端点不可用 |
 | 浏览器 | Microsoft Edge，Browser Connector 扩展 |
-| 工作区 | `pressure`、`my-go-lite-agent`、`e30-workspace`、`E:\tmp` |
+| 工作区 | `pressure`、`lite-harness`、`e30-workspace`、`E:\tmp` |
 | 数据档位 | D0 至 D3；D4 与 D5 未执行 |
 
 ## 2. 静态检查

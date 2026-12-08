@@ -3,7 +3,7 @@ package webui
 import (
 	"sort"
 
-	"github.com/tomori/my-go-lite-agent/internal/host"
+	"github.com/Alphazer01214/lite-harness/internal/host"
 )
 
 // PluginStateProvider supplies live lifecycle state without exposing Host internals to Browser Call.

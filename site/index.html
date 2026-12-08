@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LiteAgent — 组件式轻量化 Agent 工作台</title>
-  <meta name="description" content="在浏览器里对话、调用工具、派子代理、看 Git diff。LiteAgent 是一个组件式轻量化的 Go Agent 工作台，能力来自进程外插件。">
+  <title>Lite Harness — 组件式轻量化 Harness 框架</title>
+  <meta name="description" content="在浏览器里对话、调用工具、派子代理、看 Git diff。Lite Harness 是一个组件式轻量化的 Go Harness 框架，能力来自 12 个原生插件。">
   <meta name="theme-color" content="#ffffff" id="themeColor">
   <meta name="color-scheme" content="light dark">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="LiteAgent — 组件式轻量化 Agent 工作台">
+  <meta property="og:title" content="Lite Harness — 组件式轻量化 Harness 框架">
   <meta property="og:description" content="在浏览器里对话、调用工具、派子代理、看 Git diff。工作区留在本机，能力来自插件。">
-  <meta property="og:image" content="https://raw.githubusercontent.com/Alphazer01214/my-go-lite-agent/main/site/assets/screenshots/app-session.png">
+  <meta property="og:image" content="https://raw.githubusercontent.com/Alphazer01214/lite-harness/main/site/assets/screenshots/app-session.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/logo-l-core.svg" type="image/svg+xml">
   <script src="theme.js"></script>
@@ -20,7 +20,7 @@
 <body id="top">
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand" href="#top" aria-label="LiteAgent 首页">
+      <a class="brand" href="#top" aria-label="Lite Harness 首页">
         <svg class="brand-mark" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
           <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"></path>
           <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"></path>
@@ -28,7 +28,7 @@
           <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"></rect>
           <circle class="logo-accent" cx="92" cy="80" r="10"></circle>
         </svg>
-        <span>LiteAgent</span>
+        <span>Lite Harness</span>
       </a>
       <div class="header-actions">
         <nav class="nav" id="nav" aria-label="主导航">
@@ -39,7 +39,7 @@
           <a href="#stack">技术栈</a>
           <a href="architecture.html">架构</a>
           <a href="#start">开发</a>
-          <a class="nav-github" href="https://github.com/Alphazer01214/my-go-lite-agent" target="_blank" rel="noreferrer">GitHub ↗</a>
+          <a class="nav-github" href="https://github.com/Alphazer01214/lite-harness" target="_blank" rel="noreferrer">GitHub ↗</a>
         </nav>
         <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换深浅色" title="切换深浅色">
           <span class="theme-icon theme-icon-sun" aria-hidden="true">
@@ -59,16 +59,16 @@
       <div class="hero-bg" aria-hidden="true"></div>
       <div class="container hero-inner">
         <p class="eyebrow">Go 组件式 轻量化</p>
-        <h1>轻量化、可扩展的<br><span class="grad">Agent 工作台</span></h1>
-        <p class="lead">在浏览器里对话、调用工具、派子代理、看 Git diff。<br class="desktop-break">工作区留在本机，能力来自插件。</p>
+        <h1>轻量化、可扩展的<br><span class="grad">Harness 框架</span></h1>
+        <p class="lead">在浏览器里对话、调用工具、派子代理、看 Git diff。<br class="desktop-break">工作区留在本机，能力来自 12 个原生插件。</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="#start">开始开发</a>
-          <a class="btn btn-ghost" href="https://github.com/Alphazer01214/my-go-lite-agent" target="_blank" rel="noreferrer">GitHub</a>
+          <a class="btn btn-ghost" href="https://github.com/Alphazer01214/lite-harness" target="_blank" rel="noreferrer">GitHub</a>
         </div>
         <p class="hero-meta">Go 1.25.6+ · Windows / macOS / Linux</p>
         <figure class="hero-shot">
           <button class="shot-btn" type="button" data-full="assets/screenshots/app-session.png" data-caption="对话、工具调用和右侧记录面板。">
-            <img src="assets/screenshots/app-session.png" width="1186" height="855" alt="LiteAgent 工作台：对话、工具调用和右侧记录面板">
+            <img src="assets/screenshots/app-session.png" width="1186" height="855" alt="Lite Harness 界面：对话、工具调用和右侧记录面板">
           </button>
         </figure>
       </div>
@@ -78,12 +78,12 @@
       <div class="container">
         <div class="section-head reveal">
           <p class="eyebrow">FEATURES</p>
-          <h2>LiteAgent 的能力</h2>
+          <h2>Lite Harness 的能力</h2>
         </div>
         <div class="feature-grid reveal">
           <article class="feature-card">
             <span class="feature-index">01</span>
-            <h3>本地优先</h3>
+            <h3>本机工作区</h3>
             <p>工作区与配置留在本机，接入你选择的模型端点。</p>
           </article>
           <article class="feature-card">
@@ -123,6 +123,11 @@
           </article>
         </div>
       </div>
+
+      <a class="architecture-link" href="examples.html">
+        查看使用 Lite Harness 的案例
+        <span class="architecture-link-arrow" aria-hidden="true">↗</span>
+      </a>
     </section>
 
     <section class="section" id="plugin-sdk">
@@ -158,7 +163,7 @@
                 </div>
               </li>
             </ol>
-            <p class="dev-note">参考实现：<a href="https://github.com/Alphazer01214/my-go-lite-agent/tree/main/plugins/file-tools" target="_blank" rel="noreferrer">file-tools</a> · <a href="https://github.com/Alphazer01214/my-go-lite-agent/tree/main/pluginsdk" target="_blank" rel="noreferrer">pluginsdk</a></p>
+            <p class="dev-note">参考实现：<a href="https://github.com/Alphazer01214/lite-harness/tree/main/plugins/file-tools" target="_blank" rel="noreferrer">file-tools</a> · <a href="https://github.com/Alphazer01214/lite-harness/tree/main/pluginsdk" target="_blank" rel="noreferrer">pluginsdk</a></p>
           </div>
 
           <div class="terminal reveal">
@@ -171,7 +176,7 @@ import (
     "context"
     "encoding/json"
 
-    "github.com/tomori/my-go-lite-agent/pluginsdk"
+    "github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 func main() {
@@ -210,13 +215,17 @@ func main() {
           </article>
         </div>
       </div>
+      <a class="architecture-link" href="architecture.html">
+        了解更多关于 Lite Harness 的架构设计
+        <span class="architecture-link-arrow" aria-hidden="true">↗</span>
+      </a>
     </section>
 
     <section class="section section-alt" id="preview">
       <div class="container">
         <div class="section-head reveal">
           <p class="eyebrow">INSIDE</p>
-          <h2>界面就是工作台</h2>
+          <h2>界面由插件拼装</h2>
         </div>
 
         <div class="preview reveal">
@@ -227,7 +236,7 @@ func main() {
           </div>
           <figure class="preview-shot">
             <button class="shot-btn" type="button" data-full="assets/screenshots/app-context.png" data-caption="上下文面板：模型消息、工具和 token 用量。">
-              <img src="assets/screenshots/app-context.png" width="1186" height="855" loading="lazy" alt="LiteAgent 上下文面板，显示消息、工具和 token 用量">
+              <img src="assets/screenshots/app-context.png" width="1186" height="855" loading="lazy" alt="Lite Harness 上下文面板，显示消息、工具和 token 用量">
             </button>
           </figure>
         </div>
@@ -239,8 +248,8 @@ func main() {
             <p>Host 启动时扫描 manifest，画出插件依赖图。插件可启停、可替换；路由只看 capability.method。</p>
           </div>
           <figure class="preview-shot">
-            <button class="shot-btn" type="button" data-full="assets/screenshots/app-plugins.png" data-caption="插件中心：Host 与 11 个插件的运行时依赖图。">
-              <img src="assets/screenshots/app-plugins.png" width="1418" height="902" loading="lazy" alt="LiteAgent 插件中心，显示 Host 与 11 个插件的依赖图">
+            <button class="shot-btn" type="button" data-full="assets/screenshots/app-plugins.png" data-caption="插件中心：Host 与 12 个原生插件的运行时依赖图。">
+              <img src="assets/screenshots/app-plugins.png" width="1418" height="902" loading="lazy" alt="Lite Harness 插件中心，显示 Host 与 12 个原生插件的依赖图">
             </button>
           </figure>
         </div>
@@ -302,7 +311,7 @@ func main() {
             <li>
               <span>03</span>
               <div>
-                <strong>打开工作台</strong>
+                <strong>启动服务</strong>
                 <p>浏览器访问 127.0.0.1:2333，选一个工作区开聊。</p>
               </div>
             </li>
@@ -314,15 +323,15 @@ func main() {
             <button class="tab" type="button" data-tab="win" role="tab" aria-selected="false">Windows</button>
             <button class="copy" type="button">复制</button>
           </div>
-          <pre class="term is-active" id="term-unix"><code><span class="prompt">$ </span>git clone https://github.com/Alphazer01214/my-go-lite-agent.git
-<span class="prompt">$ </span>cd my-go-lite-agent
+          <pre class="term is-active" id="term-unix"><code><span class="prompt">$ </span>git clone https://github.com/Alphazer01214/lite-harness.git
+<span class="prompt">$ </span>cd lite-harness
 <span class="prompt">$ </span>bash scripts/build.sh
-<span class="prompt">$ </span>./dist/liteagent-server
+<span class="prompt">$ </span>./dist/lite-harness-server
 <span class="comment"># open http://127.0.0.1:2333</span></code></pre>
-          <pre class="term" id="term-win"><code><span class="prompt">$ </span>git clone https://github.com/Alphazer01214/my-go-lite-agent.git
-<span class="prompt">$ </span>cd my-go-lite-agent
+          <pre class="term" id="term-win"><code><span class="prompt">$ </span>git clone https://github.com/Alphazer01214/lite-harness.git
+<span class="prompt">$ </span>cd lite-harness
 <span class="prompt">$ </span>powershell -File scripts\build.ps1
-<span class="prompt">$ </span>.\dist\liteagent-server.exe
+<span class="prompt">$ </span>.\dist\lite-harness-server.exe
 <span class="comment"># open http://127.0.0.1:2333</span></code></pre>
         </div>
       </div>
@@ -330,10 +339,10 @@ func main() {
 
     <section class="cta">
       <div class="container cta-inner reveal">
-        <h2>把工作台留在本机。</h2>
+        <h2>把 Harness 留在本机。</h2>
         <p>克隆仓库，接上模型端点，开始开发。</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://github.com/Alphazer01214/my-go-lite-agent" target="_blank" rel="noreferrer">去 GitHub</a>
+          <a class="btn btn-primary" href="https://github.com/Alphazer01214/lite-harness" target="_blank" rel="noreferrer">去 GitHub</a>
           <a class="btn btn-ghost" href="#start">开始开发</a>
         </div>
       </div>
@@ -344,11 +353,11 @@ func main() {
     <div class="container footer-grid">
       <div class="footer-brand">
         <img src="assets/logo-l-core.svg" width="34" height="34" alt="">
-        <p>轻量化组件式 Go Agent 工作台</p>
+        <p>轻量化组件式 Go Harness 框架</p>
       </div>
       <div class="footer-links">
         <h4>项目</h4>
-        <a href="https://github.com/Alphazer01214/my-go-lite-agent" target="_blank" rel="noreferrer">GitHub</a>
+        <a href="https://github.com/Alphazer01214/lite-harness" target="_blank" rel="noreferrer">GitHub</a>
         <a href="examples.html">案例</a>
         <a href="#start">开发</a>
         <a href="#features">特性</a>
@@ -357,12 +366,12 @@ func main() {
         <h4>文档</h4>
         <a href="#plugin-sdk">插件 SDK</a>
         <a href="architecture.html">架构</a>
-        <a href="https://github.com/Alphazer01214/my-go-lite-agent/blob/main/CONTEXT.md" target="_blank" rel="noreferrer">术语</a>
-        <a href="https://github.com/Alphazer01214/my-go-lite-agent/tree/main/plugins" target="_blank" rel="noreferrer">插件契约</a>
+        <a href="https://github.com/Alphazer01214/lite-harness/blob/main/CONTEXT.md" target="_blank" rel="noreferrer">术语</a>
+        <a href="https://github.com/Alphazer01214/lite-harness/tree/main/plugins" target="_blank" rel="noreferrer">插件契约</a>
       </div>
     </div>
     <div class="container footer-bottom">
-      <span>© 2026 LiteAgent</span>
+      <span>© 2026 Lite Harness</span>
     </div>
   </footer>
 

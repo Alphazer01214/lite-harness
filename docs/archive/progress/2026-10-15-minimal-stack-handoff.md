@@ -15,7 +15,7 @@
 ## 2. 保留现场
 
 ```text
-dist/minimal/liteagent-server.exe
+dist/minimal/lite-harness-server.exe
 dist/minimal/plugins/agent/
 dist/minimal/plugins/llm-openai/
 dist/minimal/plugins/session/
@@ -102,19 +102,19 @@ git diff --check
 运行目录：
 
 ```text
-E:\Projects\my-go-lite-agent\dist\minimal
+E:\Projects\lite-harness\dist\minimal
 ```
 
 启动程序：
 
 ```text
-liteagent-server.exe
+lite-harness-server.exe
 ```
 
 环境变量：
 
 ```text
-LITEAGENT_HTTP_ADDR=127.0.0.1:2333
+LITEHARNESS_HTTP_ADDR=127.0.0.1:2333
 ```
 
 启动后检查 `GET /bridge/bootstrap`。预期插件为 `agent,llm-openai,session`，Mount 为 `history,chat,trace`，诊断数为 0。
@@ -125,7 +125,7 @@ LITEAGENT_HTTP_ADDR=127.0.0.1:2333
 go build -o dist\minimal\plugins\agent\agent.exe ./plugins/agent
 go build -o dist\minimal\plugins\llm-openai\llm-openai.exe ./plugins/llm-openai
 go build -o dist\minimal\plugins\session\session.exe ./plugins/session
-go build -o dist\minimal\liteagent-server.exe ./cmd/liteagent-server
+go build -o dist\minimal\lite-harness-server.exe ./cmd/lite-harness-server
 ```
 
 同步 `plugins/session/plugin.json`、`config.json`、`README.md` 和 `ui/main.js`。重建前保留 LLM 配置和 Session 数据。

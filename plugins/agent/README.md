@@ -75,8 +75,8 @@ Agent UI 提供 `agent-plan` 组件，挂载在 bottom slot。
 - bottom dock 同样显示「任务计划」按钮。
 - 点击任一按钮都会展开同一个原生 dialog。
 
-组件通过 `liteagent:session-changed` 跟随活动会话，并轮询 `plan.get` 刷新，不依赖 Session UI 的内部 store。
-组件发布 `liteagent:plan-state` 供 Host 顶栏显示进度，并监听 `liteagent:plan-open` 打开 dialog。
+组件通过 `liteharness:session-changed` 跟随活动会话，并轮询 `plan.get` 刷新，不依赖 Session UI 的内部 store。
+组件发布 `liteharness:plan-state` 供 Host 顶栏显示进度，并监听 `liteharness:plan-open` 打开 dialog。
 top slot 由 Host 保留，插件组件不能挂载。
 
 `plan.update` 只记录计划，不改变 Agent Loop。

@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tomori/my-go-lite-agent/internal/host"
-	"github.com/tomori/my-go-lite-agent/internal/plugin"
+	"github.com/Alphazer01214/lite-harness/internal/host"
+	"github.com/Alphazer01214/lite-harness/internal/plugin"
 )
 
 const (

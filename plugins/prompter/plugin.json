@@ -53,7 +53,7 @@
         "key": "skills_workspace_dir",
         "label": "Workspace Skills 目录",
         "type": "string",
-        "description": "相对 workspace；默认 .liteagent/skills，留空禁用。"
+        "description": "相对 workspace；默认 .liteharness/skills，留空禁用。"
       },
       {
         "key": "mcp_enabled",

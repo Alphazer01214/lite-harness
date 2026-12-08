@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 // resolveWorkspace 决定新会话的归属：显式路径优先，否则取当前选中项。

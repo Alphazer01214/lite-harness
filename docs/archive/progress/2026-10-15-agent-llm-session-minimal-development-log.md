@@ -180,7 +180,7 @@ go test ./...
 go test -race ./plugins/agent ./plugins/session ./plugins/llm-openai ./pluginsdk
 go vet ./plugins/agent ./plugins/session ./plugins/llm-openai
 node --check plugins/session/ui/main.js
-go build ./cmd/liteagent-server
+go build ./cmd/lite-harness-server
 git diff --check
 ```
 
@@ -211,7 +211,7 @@ HTTP 冒烟确认：
 
 1. 隔离只包含三个插件的启动目录；
 2. 配置 LLM 环境变量；
-3. 启动 liteagent-server；
+3. 启动 lite-harness-server；
 4. 从 Session Chat 执行一次真实 Turn；
 5. 验证 JSONL、Stream Draft 和刷新恢复；
 6. 记录真实调用日志。

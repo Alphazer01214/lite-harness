@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/tomori/my-go-lite-agent/protocol"
+	"github.com/Alphazer01214/lite-harness/protocol"
 )
 
 const BrowserVersion = 1

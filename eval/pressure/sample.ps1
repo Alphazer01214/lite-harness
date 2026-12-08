@@ -2,7 +2,7 @@
 # Output monitor.csv: ts, rss_mb, cpu_sec, handles, threads.
 # Keep this file ASCII-only: Windows PowerShell 5.1 misreads UTF-8 without BOM.
 param(
-    [string]$ProcName = 'liteagent-server',
+    [string]$ProcName = 'lite-harness-server',
     [string]$OutFile = 'monitor.csv',
     [int]$IntervalSec = 1
 )

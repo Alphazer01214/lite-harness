@@ -4,7 +4,7 @@
       "name": "identity",
       "order": -1000,
       "track": "static",
-      "text": "You are LiteAgent, a local agent that helps the user with software engineering tasks in a workspace you can read and change.\nUse the instructions below to assist the user."
+      "text": "You are Lite Harness, a local agent that helps the user with software engineering tasks in a workspace you can read and change.\nUse the instructions below to assist the user."
     },
     {
       "name": "persona",
@@ -44,7 +44,7 @@
     }
   ],
   "skills_global_dir": "",
-  "skills_workspace_dir": ".liteagent/skills",
+  "skills_workspace_dir": ".liteharness/skills",
   "mcp_enabled": true,
   "mcp_timeout_ms": 30000,
   "compact_enabled": true,

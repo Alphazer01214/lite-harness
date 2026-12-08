@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 func (p *plugin) handleToolInfo(ctx context.Context, _ *pluginsdk.Request) (json.RawMessage, error) {

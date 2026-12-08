@@ -1,8 +1,8 @@
-# 2026-11-03 LiteAgent 真实使用与压力测试报告
+# 2026-11-03 Lite Harness 真实使用与压力测试报告
 
 > 依据：[PRESSURE.md](../../PRESSURE.md)
 > 过程记录：[2026-11-05-real-usage-stress-and-p0-p1-fixes.md](../archive/progress/2026-11-05-real-usage-stress-and-p0-p1-fixes.md)
-> 被测版本：初始 `dist/liteagent-server.exe` 报告 `08c5552-dirty`；P1 修复后为 `31b5996-dirty`
+> 被测版本：初始 `dist/lite-harness-server.exe` 报告 `08c5552-dirty`；P1 修复后为 `31b5996-dirty`
 > 初测时间：2026-11-03 12:40 至 13:12
 > P0 修复验证：2026-11-03 13:33 至 13:40
 > P1 修复验证：2026-11-05 19:34 至 19:40
@@ -30,11 +30,11 @@
 | 项 | 值 |
 |---|---|
 | 系统 | Windows 10.0.26200 x64 |
-| Host | `dist/liteagent-server.exe`，`127.0.0.1:2333` |
+| Host | `dist/lite-harness-server.exe`，`127.0.0.1:2333` |
 | 插件 | 10 个，9 个运行，sandbox 未激活 |
 | 模型 | `mimo-v2.6-flash`，真实远端端点 |
 | 浏览器 | Qoder 应用内浏览器，单页 |
-| 工作区 | `E:\Projects\my-go-lite-agent` |
+| 工作区 | `E:\Projects\lite-harness` |
 | D1 | 现有 9 个会话，50 Facts 以内 |
 | D2 | 250 条消息、500 Facts、约 1.2 MiB；后续追加到 525 Facts |
 | D2 文件 | `dist/plugins/session/sessions/s-1793681225509-50fc1fc1.jsonl`，约 1.83 MB |
@@ -393,7 +393,7 @@ W1 会话仍显示 26 条消息和 45 条 Facts，没有残留 running。
 | `plugins/session/ui/styles.js` | 标签栏、运行圆点、关闭按钮、错误/取消块样式 |
 | `plugins/session/README.md` | 补充会话选项卡和回合终态说明 |
 
-标签状态键为 `liteagent.session.tabs.v1`。
+标签状态键为 `liteharness.session.tabs.v1`。
 每个工作区保存一份 `tabs` 和 `active`。
 新建的 `""` 标签在首次 `loop.turn` 返回 `session_id` 后替换为真实会话。
 
@@ -441,7 +441,7 @@ P1 阶段已经重新构建 Host，见第 12 节。
 
 范围：I-04、I-05、I-06、I-07。
 修复后 Host 版本为 `31b5996-dirty`。
-构建命令：`powershell -File scripts/build.ps1 -Only liteagent-server,session`。
+构建命令：`powershell -File scripts/build.ps1 -Only lite-harness-server,session`。
 
 ### 12.1 改动
 

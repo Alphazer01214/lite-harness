@@ -65,7 +65,7 @@ live 视图只采用与装配 `turn_id` 一致的用量；派生视图采用最�
 ## Skills
 
 - `skills_global_dir`：全局目录，绝对路径。
-- `skills_workspace_dir`：workspace 内相对目录，默认 `.liteagent/skills`。
+- `skills_workspace_dir`：workspace 内相对目录，默认 `.liteharness/skills`。
 - 扫描 `<skills-dir>/<name>/SKILL.md`；frontmatter 读取 `name`、`description`，正文不主动注入。
 - 初始只把 name/description 渲染到 runtime context；模型用 `skill_read` 加载完整 SKILL.md。
 - workspace skill 覆盖同名 global skill；同一层重复名记为诊断。
@@ -132,12 +132,12 @@ MCP 提示预算：每个 server 在 runtime context 最多列出 12 个工具�
 `prompter-resources` 声明 `static overlay`，不参与 slot tab 分组。
 组件通过 `setData` 接收轻量状态推送，通过 `resync()` 重新拉取完整数据。
 完整 messages 不放进 `ui.state`。
-回合结束后 Session Chat 广播 `liteagent:turn-settled`，Context 面板据此刷新用量。
+回合结束后 Session Chat 广播 `liteharness:turn-settled`，Context 面板据此刷新用量。
 Context 面板分为消息、工具和快照三个分区。
 消息默认只显示一行预览，点击后展开正文、思考过程和工具调用。
-Context 面板消费 Session UI 的 `liteagent:session-changed` 信号。
+Context 面板消费 Session UI 的 `liteharness:session-changed` 信号。
 切换会话后，面板只请求当前会话的上下文，不再展示上一个会话的缓存。
-面板挂载时会广播 `liteagent:session-request`，向 Session UI 查询当前活动会话。
+面板挂载时会广播 `liteharness:session-request`，向 Session UI 查询当前活动会话。
 
 ## Facts
 

@@ -3,7 +3,7 @@
 # 2026-12-04 Agent 评测与性能评测冒烟报告
 
 > 依据：[BENCHMARK.md](../../BENCHMARK.md) 第 5 节
-> 被测版本：`0d75be0-dirty`（`dist/liteagent-server.exe`，工作区有未提交改动）
+> 被测版本：`0d75be0-dirty`（`dist/lite-harness-server.exe`，工作区有未提交改动）
 > 测试时间：2026-12-04 14:02 至 14:30
 > 结论：B 线首批场景与 A 线评测全部跑通。写入路径 p95 稳定在毫秒级，1 万次压入零错误零丢序；大帧吞吐恒定、内存可回落。Aider Polyglot 冒烟 10 题全部一轮通过，零作弊。L-D2 跨尺寸比基线超线，判据口径待修；L-R2 慢消费者退役在纯写负载下不可达，改期。
 
@@ -18,7 +18,7 @@ A 线执行驱动链路冒烟与 Aider Polyglot 10 题冒烟。
 | 系统 | Windows 11 Pro 10.0.26200 x64 |
 | CPU / 内存 | Ryzen 9 8940HX / 31.2 GB |
 | Go / Python / Node | 1.25.6 / 3.14.7 / 24.19.0 |
-| Host | `dist/liteagent-server.exe`，`127.0.0.1:2333` |
+| Host | `dist/lite-harness-server.exe`，`127.0.0.1:2333` |
 | 模型 | `mimo-v2.6-pro`（远端 OpenAI-compatible，走默认配置） |
 | 题集 | [Aider-AI/polyglot-benchmark](https://github.com/Aider-AI/polyglot-benchmark)，主分支浅克隆 |
 
@@ -200,7 +200,7 @@ Python 侧新增的改动条目是 `__pycache__` 编译产物，属测试副产�
 
 ```powershell
 # 起 Host
-Push-Location dist; .\liteagent-server.exe; Pop-Location
+Push-Location dist; .\lite-harness-server.exe; Pop-Location
 
 # B 线场景
 go run ./eval/pressure -scenario l0

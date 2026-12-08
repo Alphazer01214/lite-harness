@@ -6,10 +6,10 @@ import { PluginElement } from "/platform/ui/base.js";
 import { css, html, repeat, when, classMap } from "/platform/ui/lit.js";
 import { errorMessage } from "./client.js";
 
-const ACTIVE_SESSION_EVENT = "liteagent:session-changed";
-const ACTIVE_SESSION_REQUEST = "liteagent:session-request";
-const TURN_SETTLED_EVENT = "liteagent:turn-settled";
-const SETTINGS_SAVED_EVENT = "liteagent:settings-saved";
+const ACTIVE_SESSION_EVENT = "liteharness:session-changed";
+const ACTIVE_SESSION_REQUEST = "liteharness:session-request";
+const TURN_SETTLED_EVENT = "liteharness:turn-settled";
+const SETTINGS_SAVED_EVENT = "liteharness:settings-saved";
 const POLL_INTERVAL_MS = 3000;
 const TICK_INTERVAL_MS = 1000;
 const KNOWN_STATES = ["running", "completed", "failed", "cancelled"];
@@ -392,7 +392,7 @@ export class SubagentPanel extends PluginElement {
 		this.#loadingPromise = Promise.resolve()
 			.then(() => {
 				if (!bridge || typeof bridge.call !== "function") {
-					throw new Error("LiteAgent bridge is unavailable");
+					throw new Error("Lite Harness bridge is unavailable");
 				}
 				return bridge.call("subagent", "runs", { session_id: sessionId });
 			})

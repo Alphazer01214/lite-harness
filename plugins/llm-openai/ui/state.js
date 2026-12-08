@@ -140,7 +140,7 @@ export function reorderModel(values, modelId, targetModelId) {
 // 导出：默认脱敏（api_key 置空并标记），勾选后带明文 key。
 export function exportPayload(values, { includeKeys = false } = {}) {
 	const payload = {
-		format: "liteagent-llm-providers",
+		format: "liteharness-llm-providers",
 		version: 1,
 		providers: values.providers.map((provider) => ({
 			...provider,
@@ -164,7 +164,7 @@ export function parseImported(text) {
 	} catch (error) {
 		return { ok: false, error: `JSON 解析失败：${error.message}` };
 	}
-	if (payload && payload.format === "liteagent-llm-providers" && Array.isArray(payload.providers)) {
+	if (payload && payload.format === "liteharness-llm-providers" && Array.isArray(payload.providers)) {
 		return finishImport(normalizeValues(payload));
 	}
 	if (Array.isArray(payload?.providers)) {

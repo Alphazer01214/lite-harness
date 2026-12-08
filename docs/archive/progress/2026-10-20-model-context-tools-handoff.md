@@ -133,7 +133,7 @@ file_read(risk=10), file_replace(risk=80), file_search(risk=10),
 file_stat(risk=10), file_write(risk=80), shell_execute(risk=90)
 
 turn: steps=2, reply="done: tool result received"
-tool result: "# LiteAgent ..."
+tool result: "# Lite Harness ..."
 snapshot tools: 9 个工具全部存在
 ```
 
@@ -143,7 +143,7 @@ snapshot tools: 9 个工具全部存在
 OPENAI_BASE_URL=http://127.0.0.1:<fake-port>/v1
 OPENAI_API_KEY=test
 OPENAI_MODEL=fake
-LITEAGENT_HTTP_ADDR=127.0.0.1:<web-port>
+LITEHARNESS_HTTP_ADDR=127.0.0.1:<web-port>
 SESSION_DATA_DIR=<tmp>/sessions
 TOOLS_REGISTRY_FILE=<tmp>/tools-registry.json
 ```

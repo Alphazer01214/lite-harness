@@ -5,7 +5,7 @@
 
 ## 1. 背景与目标
 
-初始需求是给 LiteAgent 增加桌面与浏览器操作能力，并把它们封装在独立插件里：
+初始需求是给 Lite Harness 增加桌面与浏览器操作能力，并把它们封装在独立插件里：
 
 1. 桌面控制：截图、鼠标、键盘、窗口。
 2. 浏览器控制：启动/连接、导航、快照、点击、输入、截图。
@@ -189,9 +189,9 @@ Session 只存事实；Prompter 决定模型可见内容；Agent 只做编排。
 - bottom dock 只放一个「任务计划」按钮，点击打开原生 `<dialog>`。
 - Host topbar 在计划存在时显示「任务计划 x/y」按钮。
 - 顶部组件与底部组件通过事件协作：
-  - `liteagent:session-changed` / `liteagent:session-request`：跟随活动会话。
-  - `liteagent:plan-state`：组件发布进度，topbar 消费。
-  - `liteagent:plan-open`：topbar 请求打开 dialog。
+  - `liteharness:session-changed` / `liteharness:session-request`：跟随活动会话。
+  - `liteharness:plan-state`：组件发布进度，topbar 消费。
+  - `liteharness:plan-open`：topbar 请求打开 dialog。
 - 不修改 Session UI 的 store，不与 Session 耦合。
 - `top` slot 由 Host 保留，插件不能挂载。
 

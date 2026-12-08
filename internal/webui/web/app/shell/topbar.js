@@ -156,11 +156,11 @@ export class LaTopbar extends LitElement {
 
 	connectedCallback() {
 		super.connectedCallback();
-		globalThis.addEventListener?.("liteagent:plan-state", this.#onPlanState);
+		globalThis.addEventListener?.("liteharness:plan-state", this.#onPlanState);
 	}
 
 	disconnectedCallback() {
-		globalThis.removeEventListener?.("liteagent:plan-state", this.#onPlanState);
+		globalThis.removeEventListener?.("liteharness:plan-state", this.#onPlanState);
 		super.disconnectedCallback();
 	}
 
@@ -177,7 +177,7 @@ export class LaTopbar extends LitElement {
 
 	#openPlan() {
 		try {
-			globalThis.dispatchEvent?.(new CustomEvent("liteagent:plan-open"));
+			globalThis.dispatchEvent?.(new CustomEvent("liteharness:plan-open"));
 		} catch {
 			// The plan dock may not be mounted yet; nothing to open.
 		}
@@ -195,7 +195,7 @@ export class LaTopbar extends LitElement {
 							<path d="M5.4 11.6h5.2"></path>
 						</svg>
 					</span>
-					<span>LiteAgent</span>
+					<span>Lite Harness</span>
 					<span class="status" data-state=${this.status} role="status" aria-live="polite">${label}</span>
 				</div>
 				<div class="actions">

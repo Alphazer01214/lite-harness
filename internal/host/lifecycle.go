@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/internal/plugin"
+	"github.com/Alphazer01214/lite-harness/internal/plugin"
 )
 
 // PluginLifecycle is the narrow management seam used by the WebUI server.

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 // create 新建会话文件：首行写入 meta，再把 store 注册到内存。

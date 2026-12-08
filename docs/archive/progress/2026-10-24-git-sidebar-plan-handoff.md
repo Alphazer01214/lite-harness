@@ -84,7 +84,7 @@ class PlanProgress extends HTMLElement {
 - v1 只对 `right` Slot 生效：非 `overlay` 的 Mount 自动组成一个 tab 组。
 - 所有组件保持挂载并继续接收 State/Command，切换只改 `hidden`。
 - tab 条只在组员数大于 1 时显示。
-- 当前 tab 存 `localStorage["liteagent.tab.right"]`；tab 被移除时回退到第一个。
+- 当前 tab 存 `localStorage["liteharness.tab.right"]`；tab 被移除时回退到第一个。
 - 组件 import 失败只影响自己的 Mount，其他 tab 正常。
 - rescan、插件启停后按新 Mount 列表对齐，保留仍存在的组件，不要重新创建它们。
 
@@ -334,7 +334,7 @@ staged 2 · unstaged 1 · untracked 2
 - session UI 在选中会话或 workspace 变化时派发：
 
 ```js
-window.dispatchEvent(new CustomEvent("liteagent:session-changed", {
+window.dispatchEvent(new CustomEvent("liteharness:session-changed", {
   detail: { session_id, workspace_id, workspace }
 }));
 ```
@@ -456,7 +456,7 @@ Git 集成测试需要本机 `git`；测试内部用 `exec.LookPath("git")`，�
 
 手工场景：
 
-1. 启动 `dist/liteagent-server`，打开 WebUI。
+1. 启动 `dist/lite-harness-server`，打开 WebUI。
 2. 右侧在“会话 / Git”之间切换，刷新后保持上次 tab。
 3. 在仓库里制造 staged/unstaged/untracked 文件，检查分组与 diff。
 4. 通过 UI 暂存、提交、切分支；sandbox 启用时检查确认面板。

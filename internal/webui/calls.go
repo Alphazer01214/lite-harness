@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tomori/my-go-lite-agent/protocol"
+	"github.com/Alphazer01214/lite-harness/protocol"
 )
 
 const (

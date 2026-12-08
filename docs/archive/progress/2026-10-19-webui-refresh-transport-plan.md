@@ -192,7 +192,7 @@ P1 已完成以下改动。
 
 - `internal/webui/server.go`、`internal/webui/publisher.go`：连接改为集合；每个连接独立有界队列；State、Command、Diagnostic 广播；删除 Evicted 和驱逐逻辑。
 - `internal/webui/publisher.go`：连接建立、关闭和队列首次丢弃写入日志；服务端接入 `SetLogFunc`。
-- `internal/webui/static/lite-agent.js`、`app.js`、`shell.css`：删除 `onEvicted`、停止重连逻辑和“已由其他标签页接管”提示。
+- `internal/webui/static/lite-harness.js`、`app.js`、`shell.css`：删除 `onEvicted`、停止重连逻辑和“已由其他标签页接管”提示。
 - `internal/webui/publisher_test.go`、`ui_stream_test.go`：新增广播、队列隔离和双 HTTP 流测试。
 - `docs/platform/webui.md`、`ARCHITECTURE.md`：改为多连接广播语义，删除 Evicted 契约。
 
@@ -213,7 +213,7 @@ P2 的重连 resync 已完成，见下节。
 P2 已完成以下改动。
 
 - `internal/webui/publisher.go`：每条 UI 连接建立后先发送 hello。
-- `internal/webui/static/lite-agent.js`：新增 `onStatus`、`onResync`；hello 触发重连检测；断线后指数退避重连。
+- `internal/webui/static/lite-harness.js`：新增 `onStatus`、`onResync`；hello 触发重连检测；断线后指数退避重连。
 - `internal/webui/static/app.js`：重连后重新拉取 Bootstrap；服务端诊断快照整体替换；顶栏显示连接、重连和错误状态。
 - `internal/webui/static/loader.mjs`：新增组件 `resync()`；组件未实现时重挂；resync 失败按 0、250、500、1000、2000 ms 重试。修复 `wanted` 集合把 spec 误传给 `mountKeyFor`、导致每次 load 都重挂全部组件的问题。
 - `plugins/session/ui/main.js`：History、Chat、Trace 三个组件实现 `resync()`；失败向上抛出，由 loader 重试。

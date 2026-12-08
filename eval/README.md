@@ -2,7 +2,7 @@
 
 状态：目标契约
 
-本目录是 LiteAgent 的评测代码（A 线 Agent 评测与 B 线压测客户端）。
+本目录是 Lite Harness 的评测代码（A 线 Agent 评测与 B 线压测客户端）。
 规程、判据与档位见根目录 [BENCHMARK.md](../BENCHMARK.md)。
 
 边界：
@@ -24,7 +24,7 @@ eval/
 
 ## 运行
 
-先启动 `dist/liteagent-server.exe`，再驱动一回合：
+先启动 `dist/lite-harness-server.exe`，再驱动一回合：
 
 ```powershell
 go run ./eval/agentbench/cmd/agentbench `

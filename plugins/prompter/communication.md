@@ -29,7 +29,7 @@
 
 `session_id` 可省略，省略时返回最近一次装配的会话。
 Context 面板始终传入当前活动会话的 `session_id`。
-活动会话由 Session UI 的 `liteagent:session-changed` 信号提供。
+活动会话由 Session UI 的 `liteharness:session-changed` 信号提供。
 
 响应：
 
@@ -151,7 +151,7 @@ Tools 转发的 Provider 输入：
   "meta": {
     "name": "repo-search",
     "source": "workspace",
-    "path": "E:/project/.liteagent/skills/repo-search/SKILL.md"
+    "path": "E:/project/.liteharness/skills/repo-search/SKILL.md"
   }
 }
 ```
@@ -254,13 +254,13 @@ Provider 输入：
   "updated_at": "RFC3339",
   "workspace": "E:/project",
   "skills_global_dir": "/skills",
-  "skills_workspace_dir": ".liteagent/skills",
+  "skills_workspace_dir": ".liteharness/skills",
   "skills": [
     {
       "name": "repo-search",
       "description": "Search the repository",
       "source": "workspace",
-      "path": "E:/project/.liteagent/skills/repo-search/SKILL.md",
+      "path": "E:/project/.liteharness/skills/repo-search/SKILL.md",
       "enabled": true
     }
   ],
@@ -292,7 +292,7 @@ MCP `status` 取 `disabled` / `unconfigured` / `connecting` / `connected` / `err
 {
   "values": {
     "skills_global_dir": "/skills",
-    "skills_workspace_dir": ".liteagent/skills",
+    "skills_workspace_dir": ".liteharness/skills",
     "mcp_enabled": true,
     "mcp_timeout_ms": 30000
   }

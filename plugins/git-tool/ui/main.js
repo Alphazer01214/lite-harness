@@ -2,7 +2,7 @@ import { PluginElement } from "/platform/ui/base.js";
 import { css, html, repeat, when, classMap } from "/platform/ui/lit.js";
 import { errorMessage } from "./client.js";
 
-const ACTIVE_SESSION_EVENT = "liteagent:session-changed";
+const ACTIVE_SESSION_EVENT = "liteharness:session-changed";
 const DIFF_LINE_LIMIT = 2000;
 
 function clockTime(value) {
@@ -545,16 +545,16 @@ export class GitToolBoard extends PluginElement {
 
 	connectedCallback() {
 		super.connectedCallback();
-		this.addEventListener("liteagent:tab-show", this.onTabShow);
+		this.addEventListener("liteharness:tab-show", this.onTabShow);
 		globalThis.addEventListener?.(ACTIVE_SESSION_EVENT, this.onSessionChanged);
-		globalThis.addEventListener?.("liteagent:turn-settled", this.onTurnSettled);
+		globalThis.addEventListener?.("liteharness:turn-settled", this.onTurnSettled);
 		this.load();
 	}
 
 	disconnectedCallback() {
-		this.removeEventListener("liteagent:tab-show", this.onTabShow);
+		this.removeEventListener("liteharness:tab-show", this.onTabShow);
 		globalThis.removeEventListener?.(ACTIVE_SESSION_EVENT, this.onSessionChanged);
-		globalThis.removeEventListener?.("liteagent:turn-settled", this.onTurnSettled);
+		globalThis.removeEventListener?.("liteharness:turn-settled", this.onTurnSettled);
 		clearTimeout(this.#refreshTimer);
 		super.disconnectedCallback();
 	}
@@ -603,7 +603,7 @@ export class GitToolBoard extends PluginElement {
 	async callCapability(capability, method, payload = {}) {
 		const bridge = this.bridge;
 		if (!bridge || typeof bridge.call !== "function") {
-			throw new Error("LiteAgent bridge is unavailable");
+			throw new Error("Lite Harness bridge is unavailable");
 		}
 		return bridge.call(capability, method, payload ?? {});
 	}

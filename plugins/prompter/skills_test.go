@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tomori/my-go-lite-agent/pluginsdk"
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 func writeSkill(t *testing.T, root, dir, name, description, body string) string {
@@ -48,10 +48,10 @@ func TestScanSkillsMergesGlobalAndWorkspace(t *testing.T) {
 	workspace := t.TempDir()
 	writeSkill(t, globalDir, "global-skill", "global-skill", "Global skill", "global body")
 	writeSkill(t, globalDir, "shared", "shared", "Global shared", "global body")
-	workspaceSkill := writeSkill(t, workspace, filepath.Join(".liteagent", "skills", "workspace-skill"), "", "", "Workspace skill body")
-	writeSkill(t, workspace, filepath.Join(".liteagent", "skills", "shared"), "shared", "Workspace shared", "workspace body")
+	workspaceSkill := writeSkill(t, workspace, filepath.Join(".liteharness", "skills", "workspace-skill"), "", "", "Workspace skill body")
+	writeSkill(t, workspace, filepath.Join(".liteharness", "skills", "shared"), "shared", "Workspace shared", "workspace body")
 
-	cfg := skillsTestConfig(globalDir, ".liteagent/skills")
+	cfg := skillsTestConfig(globalDir, ".liteharness/skills")
 	skills, errors := scanSkills(cfg, workspace)
 	if len(errors) != 0 {
 		t.Fatalf("scan errors = %v", errors)

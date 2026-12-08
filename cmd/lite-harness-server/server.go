@@ -17,11 +17,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/tomori/my-go-lite-agent/internal/host"
-	"github.com/tomori/my-go-lite-agent/internal/logging"
-	"github.com/tomori/my-go-lite-agent/internal/plugin"
-	"github.com/tomori/my-go-lite-agent/internal/webui"
-	"github.com/tomori/my-go-lite-agent/protocol"
+	"github.com/Alphazer01214/lite-harness/internal/host"
+	"github.com/Alphazer01214/lite-harness/internal/logging"
+	"github.com/Alphazer01214/lite-harness/internal/plugin"
+	"github.com/Alphazer01214/lite-harness/internal/webui"
+	"github.com/Alphazer01214/lite-harness/protocol"
 )
 
 const defaultHTTPAddress = "127.0.0.1:2333"
@@ -35,7 +35,7 @@ func run() int {
 		logLine(logOut, level, format, args...)
 	}
 
-	logf("INFO", "liteagent-server %s", version)
+	logf("INFO", "lite-harness-server %s", version)
 	pluginDir := pluginsDir()
 	discoveries := plugin.ScanRoot(pluginDir)
 	registry, diagnostics := webui.NewRegistry(discoveries)
@@ -119,14 +119,14 @@ func run() int {
 }
 
 func setupLogOutput() (io.Writer, func()) {
-	path := strings.TrimSpace(os.Getenv("LITEAGENT_LOG_FILE"))
+	path := strings.TrimSpace(os.Getenv("LITEHARNESS_LOG_FILE"))
 	if path == "" {
 		return os.Stderr, func() {}
 	}
-	maxBytes := int64(envInt("LITEAGENT_LOG_MAX_BYTES", 8<<20))
-	writer, err := logging.New(path, maxBytes, envInt("LITEAGENT_LOG_BACKUPS", 3))
+	maxBytes := int64(envInt("LITEHARNESS_LOG_MAX_BYTES", 8<<20))
+	writer, err := logging.New(path, maxBytes, envInt("LITEHARNESS_LOG_BACKUPS", 3))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "liteagent-server: open log file %s: %v\n", path, err)
+		fmt.Fprintf(os.Stderr, "lite-harness-server: open log file %s: %v\n", path, err)
 		return os.Stderr, func() {}
 	}
 	return writer, func() {
@@ -153,7 +153,7 @@ func logLine(w io.Writer, level, format string, args ...any) {
 }
 
 func traceMode() string {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("LITEAGENT_TRACE"))) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("LITEHARNESS_TRACE"))) {
 	case "off":
 		return "off"
 	case "full":
@@ -164,7 +164,7 @@ func traceMode() string {
 }
 
 func httpAddress() string {
-	if address := os.Getenv("LITEAGENT_HTTP_ADDR"); address != "" {
+	if address := os.Getenv("LITEHARNESS_HTTP_ADDR"); address != "" {
 		return address
 	}
 	return defaultHTTPAddress
