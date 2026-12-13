@@ -35,4 +35,6 @@ go run ./eval/agentbench/cmd/agentbench `
     -input-file <题面文件>
 ```
 
-输出为一回合的采集结果 JSON，含终态、步数、token 与工具错误。
+输出为采集结果 JSON，含终态、步数、token 与工具错误。
+`CollectFacts` 从最新页按 `before_seq` 向前读取。
+步数、token 和工具错误按会话累计，终态取最近一次 `turn_end`。

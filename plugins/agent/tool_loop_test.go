@@ -22,6 +22,7 @@ type toolLoopHost struct {
 	truncates []json.RawMessage
 	llmReq    []json.RawMessage
 	llm       int
+	reply     func(int) json.RawMessage
 }
 
 func (h *toolLoopHost) record(call string) {
@@ -74,6 +75,9 @@ func (h *toolLoopHost) run(t *testing.T) {
 		if err != nil {
 			return
 		}
+		if frame.Type == protocol.FrameEvent && frame.Method == "progress" {
+			h.record("loop.progress")
+		}
 		if frame.Type != protocol.FrameRequest {
 			continue
 		}
@@ -109,8 +113,11 @@ func (h *toolLoopHost) run(t *testing.T) {
 			h.llmReq = append(h.llmReq, append(json.RawMessage(nil), frame.Payload...))
 			h.llm++
 			llmCall := h.llm
+			reply := h.reply
 			h.mu.Unlock()
-			if llmCall == 1 {
+			if reply != nil {
+				payload = reply(llmCall)
+			} else if llmCall == 1 {
 				payload = json.RawMessage(`{"model":"model-a","usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12},"messages":[{"role":"assistant","text":"","tool_calls":[{"id":"call-1","type":"function","function_call":{"name":"file_glob","arguments":"{\"pattern\":\"*.go\"}"}}]}]}`)
 			} else {
 				payload = json.RawMessage(`{"model":"model-a","usage":{"prompt_tokens":20,"completion_tokens":3,"total_tokens":23},"messages":[{"role":"assistant","text":"done"}]}`)
@@ -210,6 +217,89 @@ func TestAgentLoopExecutesToolCallsAndContinues(t *testing.T) {
 	}
 }
 
+func TestPlanGateDiscardsOnlyPrematureAnswerAndKeepsUsage(t *testing.T) {
+	p, host := newToolLoopPlugin(t, 4)
+	host.mu.Lock()
+	host.reply = func(step int) json.RawMessage {
+		if step == 1 {
+			p.mu.Lock()
+			p.plans = map[string]planSnapshot{"s-test": {
+				TurnID: p.turns["s-test"].id, Seq: 3, Items: []planItem{{Status: planItemPending}},
+			}}
+			p.mu.Unlock()
+			return json.RawMessage(`{"usage":{"total_tokens":5},"messages":[{"role":"assistant","text":"premature"}]}`)
+		}
+		return json.RawMessage(`{"usage":{"total_tokens":8},"messages":[{"role":"assistant","text":"blocked on input"}]}`)
+	}
+	host.mu.Unlock()
+	resp, err := p.turn(context.Background(), &pluginsdk.Request{ID: "gate"}, &fromWebUI{Workspace: "/tmp", UserInput: "task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if host.count("llm.stream") != 2 || !strings.Contains(string(host.llmRequest(1)), "final answer blocked") {
+		t.Fatalf("gate missing or repeated: %s", host.llmRequest(1))
+	}
+	if host.hasAppend("premature") || host.appendCount(`"role":"assistant"`) != 1 || host.appendCount(`"type":"usage"`) != 2 {
+		t.Fatal("expected only the accepted answer and both usage facts")
+	}
+	if len(resp.Messages) != 1 || resp.Messages[0].Text != "blocked on input" {
+		t.Fatalf("response leaked rejected answer: %+v", resp.Messages)
+	}
+}
+
+func TestRejectedTurnCannotSwitchModel(t *testing.T) {
+	p, host := newToolLoopPlugin(t, 8)
+	if err := p.registerTurn("s-test", "running", func() {}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := p.turn(context.Background(), &pluginsdk.Request{ID: "second"}, &fromWebUI{
+		SessionId: "s-test", Model: "model-b", UserInput: "next",
+	})
+	if pluginsdk.Code(err) != codeTurnBusy || host.count("session.update") != 0 {
+		t.Fatalf("busy turn changed session, err=%v", err)
+	}
+}
+
+func TestProgressBeforeFirstBudgetCheckpoint(t *testing.T) {
+	p, host := newToolLoopPlugin(t, 50)
+	_, err := p.turn(context.Background(), &pluginsdk.Request{ID: "progress"}, &fromWebUI{UserInput: "go", Model: "model-a"})
+	if err != nil || host.count("loop.progress") != 2 {
+		t.Fatalf("progress count %d, err=%v", host.count("loop.progress"), err)
+	}
+}
+
+func TestToolResultsPersistBeforeNextBarrier(t *testing.T) {
+	p, h := newToolLoopPlugin(t, 5)
+	_, err := p.executeToolCalls(context.Background(), "s-test", "/tmp", []pluginsdk.ToolCall{testToolCall("first", "a"), testToolCall("second", "b")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if got := strings.Join(h.calls, " "); got != "tool.call session.append tool.call session.append" {
+		t.Fatalf("call order %s", got)
+	}
+}
+
+func TestCompletedToolCanPersistAfterStop(t *testing.T) {
+	p, h := newToolLoopPlugin(t, 5)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := p.persistToolResults(ctx, "s-test", []sessionFact{testToolFact("done")})
+	if err != nil || !h.hasAppend(`"tool_call_id":"done"`) {
+		t.Fatalf("not persisted: %v", err)
+	}
+}
+
+func TestAssistantOutputExcludesReasoningOnly(t *testing.T) {
+	if hasAssistantOutput(nil) || hasAssistantOutput([]pluginsdk.ChatMessage{{Role: "assistant", Text: " ", Reasoning: "thinking"}}) {
+		t.Fatal("empty response marked complete")
+	}
+	if !hasAssistantOutput([]pluginsdk.ChatMessage{{Role: "assistant", ToolCalls: []pluginsdk.ToolCall{testToolCall("t", "read")}}}) {
+		t.Fatal("missing tool call")
+	}
+}
+
 func TestAgentLoopStopsAtMaxSteps(t *testing.T) {
 	p, host := newToolLoopPlugin(t, 1)
 	_, err := p.turn(context.Background(), &pluginsdk.Request{ID: "call-1"}, &fromWebUI{
@@ -281,6 +371,12 @@ func TestAgentTurnTruncatesBeforeUserAppend(t *testing.T) {
 	if got := host.count("session.truncate"); got != 1 {
 		t.Fatalf("session.truncate count = %d, want 1", got)
 	}
+	host.mu.Lock()
+	calls := strings.Join(host.calls, " ")
+	host.mu.Unlock()
+	if strings.Index(calls, "session.truncate") > strings.Index(calls, "session.append") {
+		t.Fatalf("turn_start would be truncated: %s", calls)
+	}
 	if len(host.truncates) != 1 || !strings.Contains(string(host.truncates[0]), `"after_seq":3`) {
 		t.Fatalf("session.truncate payload = %s, want after_seq 3", host.truncates)
 	}
@@ -288,6 +384,17 @@ func TestAgentTurnTruncatesBeforeUserAppend(t *testing.T) {
 	secondAppend := host.appends[1]
 	if !strings.Contains(string(secondAppend), `"role":"user"`) {
 		t.Fatalf("append after truncate = %s, want user message", secondAppend)
+	}
+}
+
+func TestInvalidAttachmentCannotTruncate(t *testing.T) {
+	p, host := newToolLoopPlugin(t, 2)
+	_, err := p.turn(context.Background(), &pluginsdk.Request{ID: "bad"}, &fromWebUI{
+		SessionId: "s-test", UserInput: "retry", RollbackSeq: 3,
+		Files: []pluginsdk.File{{Mime: "text/plain"}},
+	})
+	if err == nil || host.count("session.truncate") != 0 || host.count("session.append") != 0 {
+		t.Fatalf("invalid turn modified session, err=%v", err)
 	}
 }
 

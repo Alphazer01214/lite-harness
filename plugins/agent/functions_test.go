@@ -108,3 +108,17 @@ func TestCollectToolCalls(t *testing.T) {
 		t.Fatalf("calls = %+v", calls)
 	}
 }
+
+func TestGeneratedCallIDsSpanAllMessagesInStep(t *testing.T) {
+	messages := []pluginsdk.ChatMessage{
+		{Role: pluginsdk.RoleAssistant, ToolCalls: []pluginsdk.ToolCall{testToolCall("", "read")}},
+		{Role: pluginsdk.RoleAssistant, ToolCalls: []pluginsdk.ToolCall{testToolCall("", "list")}},
+	}
+	if err := normalizeToolCalls(messages, "t", 2); err != nil {
+		t.Fatal(err)
+	}
+	calls := collectToolCalls(messages)
+	if calls[0].ID != "t-tool-2-1" || calls[1].ID != "t-tool-2-2" {
+		t.Fatalf("unexpected IDs: %+v", calls)
+	}
+}

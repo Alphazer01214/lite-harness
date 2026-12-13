@@ -4,6 +4,7 @@
 // - store 的 on("state") 只在真正影响列表的引用变化后才安排一次渲染。
 import { PluginElement } from "/platform/ui/base.js";
 import { html, nothing, repeat } from "/platform/ui/lit.js";
+import { pairTools, toolStatusText, turnActivity } from "./tool-state.js";
 import { el } from "./dom.js";
 import { icon } from "./icons.js";
 import { renderMarkdown } from "./markdown.js";
@@ -15,6 +16,12 @@ import {
 	resync as storeResync,
 	sendTurn,
 	stopTurn,
+	pendingFollowUps,
+	followUpsActive,
+	queueFollowUp,
+	removeFollowUp,
+	pauseFollowUps,
+	resumeFollowUps,
 	currentTurn,
 	isBusy,
 	isSessionRunning,
@@ -126,24 +133,13 @@ function echoBeforeMessage(message, { anchorSeq, turnId, anchorTime }) {
 	return false;
 }
 
-function buildTimeline(messages, facts) {
+function buildTimeline(messages, facts, turn) {
 	const ends = (Array.isArray(facts) ? facts : [])
 		.filter((fact) => fact?.type === "turn_end")
 		.sort((a, b) => Number(a.seq) - Number(b.seq));
 	const ordered = [...(Array.isArray(messages) ? messages : [])]
 		.sort((a, b) => Number(a.seq) - Number(b.seq));
-	const callIds = new Set();
-	const results = new Map();
-	for (const message of ordered) {
-		if (message?.role === "assistant" && Array.isArray(message.tool_calls)) {
-			for (const call of message.tool_calls) {
-				if (call?.id) callIds.add(call.id);
-			}
-		}
-		if (message?.role === "tool" && message.tool_call_id) {
-			results.set(message.tool_call_id, message);
-		}
-	}
+	const { groups, paired, pending } = pairTools(ordered, turn);
 	const items = [];
 	let lastUser = "";
 	let endIndex = 0;
@@ -156,15 +152,12 @@ function buildTimeline(messages, facts) {
 	};
 	for (const message of ordered) {
 		// 已配对到 assistant.tool_calls 的工具结果由工具卡片渲染，不再单列。
-		if (message?.role === "tool" && message.tool_call_id && callIds.has(message.tool_call_id)) {
+		if (paired.has(message)) {
 			continue;
 		}
 		flush(Number(message.seq));
 		if (message?.role === "assistant" && Array.isArray(message.tool_calls) && message.tool_calls.length > 0) {
-			const tools = message.tool_calls.map((call) => ({
-				call,
-				result: call?.id ? results.get(call.id) || null : null,
-			}));
+			const tools = groups.get(message);
 			items.push({ kind: "message", message, tools });
 		} else if (message?.role === "tool") {
 			items.push({ kind: "message", message, orphanTool: true });
@@ -174,7 +167,7 @@ function buildTimeline(messages, facts) {
 		if (message?.role === "user") lastUser = String(message.text || "");
 	}
 	flush(Infinity);
-	return items;
+	return { timeline: items, pending };
 }
 
 const MESSAGE_WINDOW = 80;
@@ -310,17 +303,6 @@ function toolArgumentSummary(name, args) {
 	return "";
 }
 
-function toolStatusText(result) {
-	if (!result) return { kind: "pending", label: "等待结果" };
-	const text = String(result.text || "");
-	const exit = text.match(/^\s*exit_code:\s*(-?\d+)/);
-	if (exit) return Number(exit[1]) === 0
-		? { kind: "ok", label: "完成" }
-		: { kind: "error", label: `失败（exit ${exit[1]}）` };
-	if (/^\s*(error|Error|ERROR)[:：]/.test(text)) return { kind: "error", label: "失败" };
-	return { kind: "ok", label: "完成" };
-}
-
 function toolDuration(message, result) {
 	const start = Number(message?.timestamp || 0);
 	const end = Number(result?.timestamp || 0);
@@ -382,6 +364,7 @@ export class SessionChat extends PluginElement {
 	#dirty = false;
 	#observer = null;
 	#appliedInputKey = null;
+	#unboundTurn = null;
 	#ui = null;
 
 	constructor() {
@@ -389,6 +372,7 @@ export class SessionChat extends PluginElement {
 		this.off = [];
 		this.pinned = true;
 		this.drafts = new Map(Object.entries(readDraftStore()));
+		this.attachmentDrafts = new Map();
 		this.inputKey = null;
 		this.messageWindow = MESSAGE_WINDOW;
 		this.attachments = [];
@@ -459,12 +443,24 @@ export class SessionChat extends PluginElement {
 	#sync() {
 		if (!this.isConnected) return;
 		const key = state.sessionId || "new";
+		// 新会话收到 started 时，等待期间写下的草稿也要随同一回合换绑。
+		if (this.#unboundTurn && key !== "new" && this.#unboundTurn === currentTurn()) {
+			this.drafts.delete("new");
+			this.inputKey = key;
+			this.#appliedInputKey = key;
+			this.saveDraft(this.textarea?.value ?? "");
+		}
+		this.#unboundTurn = key === "new" ? currentTurn() : null;
 		if (this.inputKey !== key) {
 			if (this.inputKey !== null) {
-				this.drafts.set(this.inputKey, this.textarea?.value ?? "");
+				if (this.#appliedInputKey === this.inputKey) this.drafts.set(this.inputKey, this.textarea?.value ?? "");
+				if (this.attachments.length) this.attachmentDrafts.set(this.inputKey, this.attachments);
+				else this.attachmentDrafts.delete(this.inputKey);
 				writeDraftStore(this.drafts);
 			}
 			this.inputKey = key;
+			this.attachments = this.attachmentDrafts.get(key) || [];
+			this.attachmentDrafts.delete(key);
 			this.messageWindow = MESSAGE_WINDOW;
 			this.#rowCache.clear();
 			this.#itemsCache = null;
@@ -489,12 +485,12 @@ export class SessionChat extends PluginElement {
 		const turn = currentTurn();
 		const messages = state.messages;
 		const facts = state.facts;
-		const key = `${state.sessionId}|${this.messageWindow}|${isBusy() ? 1 : 0}|${state.messagesHasMore ? 1 : 0}|${turn ? `${turn.key}:${turn.status}:${turn.userPersisted ? 1 : 0}:${turn.turnId || ""}:${turn.startedAt || 0}` : ""}`;
+		const key = `${state.sessionId}|${this.messageWindow}|${isBusy() ? 1 : 0}|${state.messagesHasMore ? 1 : 0}|${turn ? `${turn.key}:${turn.status}:${turn.userPersisted ? 1 : 0}:${turn.turnId || ""}:${turn.startedAt || 0}:${turn.progress?.step || 0}` : ""}`;
 		const cached = this.#itemsCache;
 		if (cached && cached.messages === messages && cached.facts === facts && cached.key === key) {
 			return cached.result;
 		}
-		const timeline = buildTimeline(messages, facts);
+		const { timeline, pending } = buildTimeline(messages, facts, turn);
 		const hidden = Math.max(0, timeline.length - this.messageWindow);
 		const visible = hidden ? timeline.slice(-this.messageWindow) : timeline;
 		let suppressEndSeq = null;
@@ -561,7 +557,7 @@ export class SessionChat extends PluginElement {
 		if (turn && shouldRenderTurn(turn, messages)) {
 			push({ kind: "draft", turn }, `d:${turn.key}`);
 		}
-		const result = { empty: messages.length === 0 && !turn, hidden, serverMore: Boolean(state.messagesHasMore), items };
+		const result = { pending, empty: messages.length === 0 && !turn, hidden, serverMore: Boolean(state.messagesHasMore), items };
 		this.#itemsCache = { messages, facts, key, result };
 		return result;
 	}
@@ -657,6 +653,43 @@ export class SessionChat extends PluginElement {
 		`;
 	}
 
+	#followUpsTpl() {
+		const items = pendingFollowUps();
+		if (!items.length) return nothing;
+		const active = followUpsActive();
+		const turn = currentTurn();
+		const blocked = state.pendingRollbackSeq || (isBusy() && (turn.recovered || turn.status === "stopping"));
+		return html`
+			<section class="follow-ups" aria-label="待发送的追问">
+				<div class="follow-up">
+					<span role="status">${items.length} 条追问 · ${active ? "本轮成功后依次发送" : "已暂停"}</span>
+					<button type="button" ?disabled=${blocked} @click=${active ? pauseFollowUps : resumeFollowUps}>
+						${active ? "暂停" : "继续发送"}
+					</button>
+				</div>
+				<div class="follow-up-list">
+					${repeat(items, item => item, (item, index) => html`
+						<div class="follow-up">
+							<span title=${item.text}>${index + 1}. ${item.text}</span>
+							<button type="button" title="取回输入框并暂停队列" ?disabled=${this.hasText || this.attachments.length}
+								@click=${() => this.#editFollowUp(item)}>取回</button>
+							<button type="button" @click=${() => removeFollowUp(item)}>移除</button>
+						</div>
+					`)}
+				</div>
+			</section>
+		`;
+	}
+
+	#editFollowUp(item) {
+		const textarea = this.textarea;
+		if (!textarea || textarea.value.trim() || this.attachments.length || !removeFollowUp(item)) return;
+		pauseFollowUps();
+		textarea.value = item.text;
+		this.#onInput();
+		textarea.focus();
+	}
+
 	#composerTpl() {
 		const busy = isBusy();
 		const turn = currentTurn();
@@ -664,8 +697,11 @@ export class SessionChat extends PluginElement {
 		const options = this.#modelOptions(selected);
 		const vision = modelSupportsVision(selectedModelForTurn());
 		const rollback = Number(state.pendingRollbackSeq) || 0;
+		const queueable = turn?.status === "streaming" && turn.sessionId && !rollback && !this.attachments.length;
+		const hint = !busy ? "Enter 发送" : queueable ? "Enter 排队追问" : "本轮结束后可发送";
 		return html`
 			<div class="composer">
+				${this.#followUpsTpl()}
 				<div class="card">
 					${rollback ? html`
 						<div class="rollback-banner">
@@ -687,7 +723,7 @@ export class SessionChat extends PluginElement {
 						</div>
 					` : nothing}
 					<textarea
-						placeholder="给 agent 发送消息…"
+						placeholder=${queueable ? "写下追问，按 Enter 加入队列…" : "给 agent 发送消息…"}
 						rows="1"
 						aria-label="消息输入框"
 						@input=${this.#onInput}
@@ -721,12 +757,16 @@ export class SessionChat extends PluginElement {
 							${options.map((option) => html`<option value=${option.value} ?selected=${option.value === selected}>${option.label}</option>`)}
 						</select>
 						<span class="spacer"></span>
+						${busy ? html`
+							<button type="button" class="enqueue" ?disabled=${!this.hasText || !queueable}
+								@click=${this.#send}>排队</button>
+						` : nothing}
 						<button
 							class="stop"
 							type="button"
 							title=${turn?.sessionId ? "停止生成" : "会话建立后可停止"}
 							?hidden=${!busy}
-							?disabled=${busy && !turn?.sessionId}
+							?disabled=${!turn?.sessionId || turn.status === "stopping"}
 							@click=${this.#onStop}
 						>${this.#ui.stopIcon}</button>
 						<button
@@ -740,7 +780,7 @@ export class SessionChat extends PluginElement {
 						>${this.#ui.sendIcon}</button>
 					</div>
 				</div>
-				<div class="footer">Enter 发送 · Shift+Enter 换行 · 内容由模型生成</div>
+				<div class="footer">${hint} · Shift+Enter 换行 · 内容由模型生成</div>
 			</div>
 		`;
 	}
@@ -807,26 +847,20 @@ export class SessionChat extends PluginElement {
 		const reasoning = String(message?.reasoning || "");
 		const tools = Array.isArray(item.tools) ? item.tools : [];
 		const files = Array.isArray(message?.files) ? message.files : [];
-		const toolsSig = tools
-			.map((entry) => {
-				const resultFiles = Array.isArray(entry.result?.files) ? entry.result.files : [];
-				const resultFilesSig = resultFiles
-					.map((file) => `${file?.name || ""}:${file?.mime || ""}:${(file?.data || "").length}:${file?.url || ""}`)
-					.join("|");
-				return `${entry.call?.id || "?"}:${entry.result ? String(entry.result.text || "").length : -1}:${resultFilesSig}`;
-			})
-			.join(",");
 		const filesSig = files.map((file) => `${file?.name || ""}:${file?.mime || ""}:${(file?.data || "").length}`).join(",");
 		const hit = this.#rowCache.get(cacheKey);
-		if (hit && hit.extra === extra
+		if (hit && hit.extra === extra && hit.role === role
 			&& hit.text === text && hit.reasoning === reasoning
-			&& hit.toolsSig === toolsSig && hit.filesSig === filesSig) {
+			&& hit.filesSig === filesSig && hit.tools.length === tools.length
+			&& tools.every(({ call, result, pending }, i) => hit.tools[i].call === call
+				&& hit.tools[i].result === result && hit.tools[i].pending === pending)
+			&& ((role !== "tool" && !files.length) || hit.src === message)) {
 			hit.src = message;
 			return hit.tpl;
 		}
 		const tpl = this.#messageTpl(message, tools, files);
 		this.#rowCache.set(cacheKey, {
-			tpl, src: message, extra, role, text, reasoning, toolsSig, filesSig,
+			tpl, src: message, extra, role, text, reasoning, tools, filesSig,
 		});
 		return tpl;
 	}
@@ -841,7 +875,7 @@ export class SessionChat extends PluginElement {
 			if (String(text || "").trim()) body.push(renderMarkdown(text));
 			if (tools.length > 0) {
 				body.push(html`<div class="tool-group">${tools.map((entry) =>
-					this.#toolCardTpl(entry.call, entry.result, message))}</div>`);
+					this.#toolCardTpl(entry.call, entry.result, message, entry.pending))}</div>`);
 			}
 			if (body.length === 0) body.push(renderMarkdown("(空)"));
 			return html`<div class="msg assistant"><div class="body">${body}</div></div>`;
@@ -855,11 +889,11 @@ export class SessionChat extends PluginElement {
 		return html`<div class="msg other">${appendOtherBody(role, text)}</div>`;
 	}
 
-	#toolCardTpl(call, result, message) {
+	#toolCardTpl(call, result, message, pending = false) {
 		const name = String(call?.function_call?.name || "tool");
 		const args = call?.function_call?.arguments;
 		const summary = toolArgumentSummary(name, args);
-		const status = toolStatusText(result);
+		const status = toolStatusText(result, pending);
 		const duration = toolDuration(message, result);
 		const resultText = String(result?.text || "");
 		const resultImages = (Array.isArray(result?.files) ? result.files : []).filter((file) =>
@@ -890,7 +924,7 @@ export class SessionChat extends PluginElement {
 							? toolResultBlock(resultText)
 							: resultImages.length
 								? null
-								: html`<div class="tool-empty">${result ? "(空结果)" : "等待工具返回…"}</div>`}
+								: html`<div class="tool-empty">${result ? "(空结果)" : pending ? "等待工具返回…" : "未记录结果，执行状态未知"}</div>`}
 					</div>
 				</div>
 			</details>
@@ -1023,9 +1057,12 @@ export class SessionChat extends PluginElement {
 	// ---- 草稿（流式） -------------------------------------------------------
 
 	#ensureDraft(turn) {
-		if (this.#draft && this.#draft.key === turn.key) return this.#draft;
+		const step = turn.progress?.step || 0;
+		if (this.#draft?.turn === turn && this.#draft.key === turn.key && this.#draft.step === step) return this.#draft;
 		const reasoning = String(turn.assistantReasoning || "");
 		const draft = {
+			turn,
+			step,
 			key: turn.key,
 			textNode: document.createTextNode(String(turn.assistantText || "")),
 			reasoningNode: document.createTextNode(reasoning.slice(0, REASONING_DOM_LIMIT)),
@@ -1151,9 +1188,10 @@ export class SessionChat extends PluginElement {
 	draftStatusText(turn) {
 		if (turn.status === "streaming" || turn.status === "stopping") {
 			const elapsedMs = Date.now() - Number(turn.startedAt || Date.now());
-			const base = turn.status === "streaming" ? "正在生成" : "正在停止";
-			const hint = !turn.assistantText && elapsedMs >= REASONING_HINT_AFTER_MS
-				? " · 模型推理中，可停止后重试"
+			const pending = this.#itemsCache?.result.pending || [];
+			const base = turnActivity(turn, pending);
+			const hint = !pending.length && turn.status === "streaming" && !turn.assistantText && elapsedMs >= REASONING_HINT_AFTER_MS
+				? " · 等待时间较长，可停止后重试"
 				: "";
 			const truncated = turn.draftTruncated ? " · 已恢复到最近保存点" : "";
 			const progress = turn.progress || {};
@@ -1327,12 +1365,19 @@ export class SessionChat extends PluginElement {
 
 	async addAttachments(files) {
 		if (!files.length) return;
+		const key = this.inputKey;
+		const unbound = this.#unboundTurn;
 		if (!modelSupportsVision(selectedModelForTurn())) {
 			reportError("附件", new Error("当前模型不支持图像输入，请先切换 vision 模型"));
 			return;
 		}
 		try {
 			const normalized = await normalizeImageAttachments(files);
+			const target = unbound?.sessionId || key;
+			if (target !== this.inputKey) {
+				this.attachmentDrafts.set(target, [...(this.attachmentDrafts.get(target) || []), ...normalized]);
+				return;
+			}
 			this.attachments = [...this.attachments, ...normalized];
 			this.requestUpdate();
 		} catch (error) {
@@ -1343,7 +1388,14 @@ export class SessionChat extends PluginElement {
 	#send = async () => {
 		const textarea = this.textarea;
 		const text = (textarea?.value || "").trim();
-		if (!text || isBusy()) return;
+		if (!text || this.inputKey !== (state.sessionId || "new")) return;
+		if (isBusy()) {
+			if (this.attachments.length || !queueFollowUp(text)) return;
+			textarea.value = "";
+			this.#onInput();
+			textarea.focus();
+			return;
+		}
 		if (!state.workspace && !state.meta?.workspace) {
 			reportError("发送", new Error("请先选择工作区"));
 			return;

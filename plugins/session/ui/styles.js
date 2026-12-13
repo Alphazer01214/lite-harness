@@ -883,6 +883,22 @@ export const CHAT_STYLES = css`${BASE}
 .jump:hover { color: var(--la-text); }
 .jump[hidden] { display: none; }
 .composer { flex: none; padding: 10px 24px 12px; background: var(--la-bg); }
+.follow-ups {
+	max-width: 820px;
+	margin: 0 auto 6px;
+	padding: 4px 12px;
+	border-radius: 12px;
+	background: var(--la-hover);
+	color: var(--la-muted);
+	font-size: 12px;
+}
+.follow-up-list { max-height: min(16vh, 120px); overflow-y: auto; }
+.follow-up { display: flex; align-items: center; gap: 6px; }
+.follow-up span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.follow-up-list span { color: var(--la-text); }
+.follow-up button, .enqueue { padding: 5px 6px; border: none; border-radius: 8px; color: var(--la-accent); font-size: 12px; white-space: nowrap; background: transparent; }
+.follow-up button:hover, .enqueue:hover { background: var(--la-hover); }
+.follow-up button:disabled, .enqueue:disabled { color: var(--la-faint); cursor: default; background: transparent; }
 .card {
 	max-width: 820px;
 	margin: 0 auto;
@@ -909,6 +925,7 @@ export const CHAT_STYLES = css`${BASE}
 }
 .card textarea::placeholder { color: var(--la-faint); }
 .model-select {
+	min-width: 0;
 	min-width: 0;
 	max-width: 220px;
 	height: 28px;

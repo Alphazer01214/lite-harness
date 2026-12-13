@@ -318,42 +318,12 @@ func (p *plugin) facts(ctx context.Context, req *factsReq) (*factsResp, error) {
 	if err != nil {
 		return nil, err
 	}
-	facts, nextSeq, err := st.readFacts()
+	out, err := st.page(ctx, *req, false)
 	if err != nil {
 		return nil, errHandler(err)
 	}
-
-	typeSet := make(map[string]bool, len(req.Types))
-	for _, t := range req.Types {
-		typeSet[t] = true
-	}
-	matched := make([]Fact, 0, len(facts))
-	for _, f := range facts {
-		if req.AfterSeq > 0 && f.Seq <= req.AfterSeq {
-			continue
-		}
-		if req.BeforeSeq > 0 && f.Seq >= req.BeforeSeq {
-			continue
-		}
-		if len(typeSet) > 0 && !typeSet[f.Type] {
-			continue
-		}
-		matched = append(matched, f)
-	}
-	out := factsResp{Facts: []Fact{}, NextSeq: nextSeq, Total: len(facts)}
-	start := 0
-	if req.Limit > 0 && len(matched) > req.Limit {
-		out.HasMore = true
-		if req.AfterSeq > 0 {
-			matched = matched[:req.Limit]
-		} else {
-			// 无前向游标时取最新的一页：记录面板只关心最近的事实。
-			start = len(matched) - req.Limit
-		}
-	}
-	out.Facts = matched[start:]
 	trimFactFiles(out.Facts)
-	return &out, nil
+	return out, nil
 }
 
 // maxInlineFileBytes bounds binary payloads per response. Base64 inflates by
@@ -461,23 +431,12 @@ func (p *plugin) messages(ctx context.Context, req *messagesReq) (*messageResp, 
 	if err != nil {
 		return nil, err
 	}
-	facts, _, err := st.readFacts()
+	page, err := st.page(ctx, factsReq{AfterSeq: req.AfterSeq, BeforeSeq: req.BeforeSeq, Limit: req.Limit}, true)
 	if err != nil {
 		return nil, errHandler(err)
 	}
-	messages := make([]messageItem, 0, len(facts))
-	total := 0
-	for _, f := range facts {
-		if f.Type != TypeMessage || f.Role == "" {
-			continue
-		}
-		total++
-		if req.AfterSeq > 0 && f.Seq <= req.AfterSeq {
-			continue
-		}
-		if req.BeforeSeq > 0 && f.Seq >= req.BeforeSeq {
-			continue
-		}
+	messages := make([]messageItem, 0, len(page.Facts))
+	for _, f := range page.Facts {
 		messages = append(messages, messageItem{
 			ChatMessage: pluginsdk.ChatMessage{
 				Seq:        f.Seq,
@@ -492,19 +451,8 @@ func (p *plugin) messages(ctx context.Context, req *messagesReq) (*messageResp, 
 			Meta: f.Meta,
 		})
 	}
-	hasMore := false
-	if req.Limit > 0 && len(messages) > req.Limit {
-		hasMore = true
-		if req.AfterSeq > 0 {
-			// 游标之后按时间正序取最早一页，供前端增量追加。
-			messages = messages[:req.Limit]
-		} else {
-			// 默认页和 before_seq 页取最新一批。
-			messages = messages[len(messages)-req.Limit:]
-		}
-	}
 	trimMessageFiles(messages)
-	return &messageResp{Messages: messages, Total: total, HasMore: hasMore}, nil
+	return &messageResp{Messages: messages, Total: page.Total, HasMore: page.HasMore}, nil
 }
 func errHandler(err error) error {
 	return pluginsdk.ErrCode(pluginsdk.CodeHandlerError, err.Error())

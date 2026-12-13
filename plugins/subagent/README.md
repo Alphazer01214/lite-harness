@@ -36,9 +36,11 @@ Subagent 把一段自足任务交给子会话执行，并把子代理的最终�
 3. `session.create` 创建子会话，继承父会话的 `workspace` 和 `model`，写入 `parent_session_id` 与 `origin=subagent`。
 4. 向父会话写 `subagent_spawned` 事实。
 5. 调用 `loop.turn` 在子会话里跑一轮完整 Agent Loop。
-6. 取最后一条有文本的 assistant 消息作为最终回答。
+6. 检查末条消息。只有不带工具调用且文本非空的 assistant 消息才是最终回答。缺少最终回答时标记失败，在派出记录和工具结果中写明原因。
 7. 向父会话写 `subagent_finished` 事实。
 8. 返回 Tool Result 包络。
+
+有 Execution Context 时，父会话的派出和完成记录沿用本次委派的 Execution Context，与子会话创建和执行保持一致。
 
 子会话有独立的 Fact 日志。`prompter` 在 `session.create` 时写入与主会话相同的 system prompt / runtime context 基线，但子会话不继承父会话的消息历史。工具描述会明确提示父代理：prompt 必须自足。
 

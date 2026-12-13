@@ -27,6 +27,7 @@ const (
 )
 
 var errResponseTooLarge = errors.New("llm response exceeds max_response_bytes")
+var errTokenLimit = errors.New("model stopped at the output token limit")
 
 type idleReader struct {
 	reader io.Reader
@@ -225,6 +226,9 @@ func (p *plugin) streamFailure(
 	if errors.Is(err, errResponseTooLarge) {
 		return pluginsdk.ErrCode(codeLLMOutputLimit, "model response exceeded max_response_bytes")
 	}
+	if errors.Is(err, errTokenLimit) {
+		return pluginsdk.ErrCode(codeLLMOutputLimit, errTokenLimit.Error())
+	}
 	fmt.Fprintf(os.Stderr, "llm-openai: %s: %v\n", url, err)
 	return pluginsdk.ErrCode(codeLLMUpstreamError, "model endpoint request failed")
 }
@@ -261,6 +265,7 @@ func readSSE(r io.Reader, onDelta func(channel, delta string) error) ([]pluginsd
 	calls := make(map[int]*toolCallAccumulator)
 	order := make([]int, 0)
 	var lastUsage usage
+	complete := false
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if !strings.HasPrefix(line, "data:") {
@@ -268,11 +273,15 @@ func readSSE(r io.Reader, onDelta func(channel, delta string) error) ([]pluginsd
 		}
 		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		if data == "[DONE]" {
+			complete = true
 			break
+		}
+		if data == "" {
+			continue
 		}
 		var chunk chatChunk
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-			continue
+			return nil, usage{}, fmt.Errorf("invalid model stream chunk: %w", err)
 		}
 		if chunk.Error != nil {
 			return nil, usage{}, fmt.Errorf("llm stream error: %s", chunk.Error.Message)
@@ -282,6 +291,15 @@ func readSSE(r io.Reader, onDelta func(channel, delta string) error) ([]pluginsd
 		}
 		if len(chunk.Choices) == 0 {
 			continue
+		}
+		switch chunk.Choices[0].FinishReason {
+		case "length", "max_tokens":
+			return nil, usage{}, errTokenLimit
+		case "content_filter", "error":
+			return nil, usage{}, fmt.Errorf("model stream ended with %s", chunk.Choices[0].FinishReason)
+		case "stop", "tool_calls", "function_call":
+			// Some compatible endpoints close after the finish reason. Still read trailing usage.
+			complete = true
 		}
 		delta := chunk.Choices[0].Delta
 		reasoning := delta.ReasoningContent
@@ -323,6 +341,9 @@ func readSSE(r io.Reader, onDelta func(channel, delta string) error) ([]pluginsd
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, usage{}, err
+	}
+	if !complete {
+		return nil, usage{}, io.ErrUnexpectedEOF
 	}
 	toolCalls, err := finalizeToolCalls(calls, order)
 	if err != nil {

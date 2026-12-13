@@ -81,6 +81,29 @@ func dispatchFrame(id string) *protocol.Frame {
 	}
 }
 
+func TestResponseSurvivesFullEventQueue(t *testing.T) {
+	p, _ := newDispatchTestPlugin(t, nil)
+	ctx := context.Background()
+	id, call, err := p.callPendingInContext(ctx, "", "example", "stream", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < cap(call.ch)+1; i++ {
+		p.deliver(&protocol.Frame{ID: id, Type: protocol.FrameEvent, Payload: []byte{byte(i)}})
+	}
+	p.complete(&protocol.Frame{ID: id, Type: protocol.FrameResponse, Payload: []byte("42")})
+	seen := 0
+	result, err := p.waitResult(ctx, call, "example", "stream", func(e *Event) {
+		if int(e.Payload[0]) != seen {
+			t.Fatal("events reordered")
+		}
+		seen++
+	})
+	if err != nil || string(result) != "42" || seen != cap(call.ch) {
+		t.Fatalf("got %d events, response %s, error %v", seen, result, err)
+	}
+}
+
 func readWrittenFrames(t *testing.T, path string) []*protocol.Frame {
 	t.Helper()
 	file, err := os.Open(path)

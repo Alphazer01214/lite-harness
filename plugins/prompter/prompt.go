@@ -68,6 +68,40 @@ type runtimeHints struct {
 	ModelVision *bool
 }
 
+// Agent 在步数上限处不会再执行工具，因此最后一步只整理已有证据。
+func isFinalStep(budget *streamBudget) bool {
+	return budget != nil && budget.MaxSteps > 0 && budget.Step >= budget.MaxSteps
+}
+
+func appendStepHints(messages []pluginsdk.ChatMessage, budget *streamBudget, facts []sessionFact) []pluginsdk.ChatMessage {
+	recent := currentTurnFacts(facts)
+	if isFinalStep(budget) {
+		text := "Final response only. No further tools are available. Answer the user's request using the recorded results. Check each requested deliverable against actual evidence. Distinguish verified results from attempted, failed or unverified work. State any blocker and what remains. Do not claim that a planned or missing tool result succeeded."
+		if evidence := evidenceHint(recent); evidence != "" {
+			text += " " + evidence
+		}
+		return append(messages, pluginsdk.ChatMessage{Role: pluginsdk.RoleUser, Text: "<harness_checkpoint>" + text + "</harness_checkpoint>"})
+	}
+	checkpoint := ""
+	if budget != nil {
+		checkpoint = budget.Checkpoint
+	}
+	messages = appendHarnessHints(messages, checkpoint, failureGuardSummary(facts))
+	var advice []string
+	if repeatedObservations(recent) {
+		advice = append(advice, "Recent calls repeated with unchanged text results. Reuse the evidence. If more is needed, narrow the query or try a different check. For intentional polling, wait for a meaningful change and bound the wait.")
+	}
+	if budget != nil && budget.Step > 0 && budget.Step == budget.MaxSteps-1 {
+		advice = append(advice, "This is the last step with tools. Prioritize the outstanding deliverable or a decisive verification. The next step can only report results.", evidenceHint(recent))
+	}
+	if len(advice) > 0 {
+		messages = append(messages, pluginsdk.ChatMessage{
+			Role: pluginsdk.RoleUser, Text: "<harness_checkpoint>" + strings.TrimSpace(strings.Join(advice, " ")) + "</harness_checkpoint>",
+		})
+	}
+	return messages
+}
+
 // appendHarnessHints adds per-request hints as transient user messages. They are
 // not persisted as facts, so checkpoints and failure guards do not rewrite the
 // runtime context or pollute the session history.

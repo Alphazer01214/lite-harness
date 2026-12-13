@@ -11,6 +11,73 @@ import (
 	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
+func TestRecoverySeparatesUnterminatedTail(t *testing.T) {
+	for _, tail := range []string{`{"kind":`, `{"kind":"fact","seq":1,"type":"message","role":"user"}`} {
+		path := filepath.Join(t.TempDir(), "session.jsonl")
+		s, err := createStore(path, "s", Meta{SessionId: "s"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.f.WriteString(tail); err != nil {
+			t.Fatal(err)
+		}
+		s.close()
+		s, err = openStore(path, "s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		seqs, _, err := s.appendBatch([]factIn{{Type: "message", Role: "user", TextContent: "after"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.close()
+		s, err = openStore(path, "s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		facts, next, err := s.readFacts()
+		s.close()
+		if err != nil || len(facts) != seqs[0] || next != seqs[0]+1 || facts[len(facts)-1].TextContent != "after" {
+			t.Fatalf("tail %q: recovered %v, next %d, err %v", tail, facts, next, err)
+		}
+	}
+}
+
+func TestIndexedPageByteLimitAndReopen(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large page boundary")
+	}
+	dir := t.TempDir()
+	p := newPluginAtDir(dir)
+	ctx := context.Background()
+	big := strings.Repeat("x", pageBytes/2)
+	meta, err := p.create(ctx, &createReq{Workspace: t.TempDir(), Facts: []factIn{
+		{Type: TypeMessage, Role: "user", TextContent: "start"},
+		{Type: TypeMessage, Role: "tool", TextContent: big},
+		{Type: TypeMessage, Role: "tool", TextContent: big},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.close()
+	p = newPluginAtDir(dir)
+	defer p.close()
+	req := factsReq{SessionId: meta.SessionId, Limit: 200}
+	page, err := p.facts(ctx, &req)
+	if err != nil || len(page.Facts) != 1 || page.Facts[0].Seq != 3 || !page.HasMore || page.Total != 3 {
+		t.Fatalf("newest page err=%v", err)
+	}
+	req.BeforeSeq = 3
+	page, err = p.facts(ctx, &req)
+	if err != nil || len(page.Facts) != 2 || page.HasMore {
+		t.Fatalf("older page err=%v", err)
+	}
+	delta, err := p.messages(ctx, &messagesReq{SessionId: meta.SessionId, Limit: 200, AfterSeq: 1})
+	if err != nil || len(delta.Messages) != 1 || delta.Messages[0].Seq != 2 || !delta.HasMore {
+		t.Fatalf("delta err=%v", err)
+	}
+}
+
 func TestCreateAppendRecover(t *testing.T) {
 	dir := t.TempDir()
 	workspaceDir := t.TempDir()

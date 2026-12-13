@@ -30,10 +30,10 @@ type TurnFacts struct {
 }
 
 type factRow struct {
-	Seq   int             `json:"seq"`
-	Type  string          `json:"type"`
-	Role  string          `json:"role,omitempty"`
-	Meta  json.RawMessage `json:"meta,omitempty"`
+	Seq  int             `json:"seq"`
+	Type string          `json:"type"`
+	Role string          `json:"role,omitempty"`
+	Meta json.RawMessage `json:"meta,omitempty"`
 }
 
 type usageMetaRow struct {
@@ -58,39 +58,49 @@ type toolResultMetaRow struct {
 // CollectFacts 经 session.facts 分页拉取事实并聚合。
 // 采集失败不判死回合：错误写入 CollectErr，指标按已拉到的计算。
 func (b *Bridge) CollectFacts(ctx context.Context, sessionID string) TurnFacts {
-	summary := TurnFacts{}
-	after := 0
-	for {
+	return collectPages(func(before int) (factPage, error) {
+		var page factPage
 		payload, err := json.Marshal(map[string]any{
 			"session_id": sessionID,
-			"after_seq":  after,
+			"before_seq": before,
 			"limit":      500,
 		})
 		if err != nil {
-			summary.CollectErr = err.Error()
-			return summary
+			return page, err
 		}
 		callID := fmt.Sprintf("eval-facts-%d", time.Now().UnixNano())
 		stream, err := b.Call(ctx, callID, "session", "facts", payload, nil)
 		if err != nil {
-			summary.CollectErr = err.Error()
-			return summary
+			return page, err
 		}
 		if stream.Response == nil || stream.Response.ErrorCode != "" {
 			msg := "session.facts returned no response"
 			if stream.Response != nil {
 				msg = stream.Response.ErrorMsg
 			}
-			summary.CollectErr = msg
+			return page, fmt.Errorf("%s", msg)
+		}
+		err = json.Unmarshal(stream.Response.Payload, &page)
+		return page, err
+	})
+}
+
+type factPage struct {
+	Facts   []factRow `json:"facts"`
+	HasMore bool      `json:"has_more"`
+}
+
+func collectPages(load func(int) (factPage, error)) TurnFacts {
+	var summary TurnFacts
+	before, latestEnd := 0, 0
+	for {
+		page, err := load(before)
+		if err != nil {
+			summary.CollectErr = err.Error()
 			return summary
 		}
-		var page struct {
-			Facts   []factRow `json:"facts"`
-			NextSeq int       `json:"next_seq"`
-			HasMore bool      `json:"has_more"`
-		}
-		if err := json.Unmarshal(stream.Response.Payload, &page); err != nil {
-			summary.CollectErr = err.Error()
+		if len(page.Facts) > 0 && (page.Facts[0].Seq <= 0 || (before > 0 && page.Facts[len(page.Facts)-1].Seq >= before)) {
+			summary.CollectErr = "facts pagination did not advance"
 			return summary
 		}
 		for _, row := range page.Facts {
@@ -114,6 +124,10 @@ func (b *Bridge) CollectFacts(ctx context.Context, sessionID string) TurnFacts {
 					}
 				}
 			case "turn_end":
+				if row.Seq <= latestEnd {
+					continue
+				}
+				latestEnd = row.Seq
 				var end turnEndMetaRow
 				_ = json.Unmarshal(row.Meta, &end)
 				summary.TurnStatus = end.Status
@@ -124,11 +138,11 @@ func (b *Bridge) CollectFacts(ctx context.Context, sessionID string) TurnFacts {
 		if !page.HasMore {
 			return summary
 		}
-		if page.NextSeq <= after {
-			summary.CollectErr = fmt.Sprintf("facts pagination did not advance (after=%d next=%d)", after, page.NextSeq)
+		if len(page.Facts) == 0 {
+			summary.CollectErr = "empty facts page with has_more"
 			return summary
 		}
-		after = page.NextSeq
+		before = page.Facts[0].Seq
 	}
 }
 
@@ -153,13 +167,13 @@ func (w *Watch) OnEvent(ev StreamEvent) {
 
 // RunResult 是一个评测回合的完整采集结果。
 type RunResult struct {
-	CallID      string         `json:"call_id"`
-	SessionID   string         `json:"session_id"`
-	Status      string         `json:"status"`
-	WallTimeMS  int64          `json:"wall_time_ms"`
-	EventCount  int            `json:"event_count"`
-	EventMethod map[string]int `json:"event_method,omitempty"`
-	Turn        TurnFacts      `json:"turn"`
+	CallID      string          `json:"call_id"`
+	SessionID   string          `json:"session_id"`
+	Status      string          `json:"status"`
+	WallTimeMS  int64           `json:"wall_time_ms"`
+	EventCount  int             `json:"event_count"`
+	EventMethod map[string]int  `json:"event_method,omitempty"`
+	Turn        TurnFacts       `json:"turn"`
 	Response    json.RawMessage `json:"response,omitempty"`
-	CollectedAt string         `json:"collected_at"`
+	CollectedAt string          `json:"collected_at"`
 }

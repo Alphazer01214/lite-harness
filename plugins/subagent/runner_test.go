@@ -74,9 +74,17 @@ func TestRunCreatesChildSessionAndReturnsReply(t *testing.T) {
 	sdk := &fakeSDK{handler: successHandler(t)}
 	p := newPlugin(sdk, config{MaxDepth: 1})
 
-	result, err := p.run(context.Background(), "", providerInput{SessionID: "s-parent", Workspace: "E:/ws"}, runIn{Prompt: "  do the task  "})
+	result, err := p.run(context.Background(), "ctx-1", providerInput{SessionID: "s-parent", Workspace: "E:/ws"}, runIn{Prompt: "  do the task  "})
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, call := range sdk.calls {
+		if call.contextID != "ctx-1" {
+			t.Fatalf("%s.%s lost execution context", call.capability, call.method)
+		}
+	}
+	if got := len(sdk.callsOf("session", "info")); got != 1 {
+		t.Fatalf("parent reads = %d, want 1", got)
 	}
 	if result.IsError {
 		t.Fatalf("is_error = true: %s", result.Content)
@@ -176,6 +184,20 @@ func TestRunRejectsDepthExceeded(t *testing.T) {
 	}
 }
 
+func TestRunRejectsSelfParentWithoutRereading(t *testing.T) {
+	sdk := &fakeSDK{handler: func(capability, method string, _ json.RawMessage) (json.RawMessage, error) {
+		if capability != "session" || method != "info" {
+			t.Fatalf("unexpected call %s.%s", capability, method)
+		}
+		return json.RawMessage(`{"session_id":"s-parent","parent_session_id":"s-parent"}`), nil
+	}}
+	p := newPlugin(sdk, config{MaxDepth: 2})
+	_, err := p.run(context.Background(), "", providerInput{SessionID: "s-parent"}, runIn{Prompt: "nested"})
+	if pluginsdk.Code(err) != codeParentUnresolved || len(sdk.calls) != 1 {
+		t.Fatalf("cycle: err = %v, calls = %d", err, len(sdk.calls))
+	}
+}
+
 func TestRunPropagatesCancellation(t *testing.T) {
 	sdk := &fakeSDK{handler: func(capability, method string, payload json.RawMessage) (json.RawMessage, error) {
 		switch capability + "." + method {
@@ -248,6 +270,26 @@ func TestRunMarksEmptyReplyAsError(t *testing.T) {
 	}
 	if result.Content != "Subagent returned no text." {
 		t.Fatalf("content = %q", result.Content)
+	}
+	if result.Meta["error"] != result.Content || result.Meta["state"] != "failed" {
+		t.Fatalf("missing failure metadata: %v", result.Meta)
+	}
+	appends := sdk.callsOf("session", "append")
+	if len(appends) != 2 || !strings.Contains(string(appends[1].payload), result.Content) {
+		t.Fatalf("missing failure reason in parent facts: %v", appends)
+	}
+}
+
+func TestFinalReplyRejectsUnfinishedWork(t *testing.T) {
+	for _, last := range []pluginsdk.ChatMessage{
+		{Role: pluginsdk.RoleAssistant, Text: "  ", Reasoning: "still thinking"},
+		{Role: pluginsdk.RoleAssistant, Text: "checking", ToolCalls: []pluginsdk.ToolCall{{}}},
+		{Role: pluginsdk.RoleTool, Text: "tool result"},
+	} {
+		messages := []pluginsdk.ChatMessage{{Role: pluginsdk.RoleAssistant, Text: "progress"}, last}
+		if got := finalReply(messages); got != "" {
+			t.Fatalf("unexpected final reply %q for %+v", got, last)
+		}
 	}
 }
 

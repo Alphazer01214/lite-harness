@@ -65,6 +65,7 @@ type HandleFunc func(ctx context.Context, req *Request) (json.RawMessage, error)
 type outboundCall struct {
 	id          string
 	ch          chan *protocol.Frame
+	result      *protocol.Frame // Published by closing ch, after all accepted events.
 	contextID   string
 	capability  string
 	method      string
@@ -328,13 +329,8 @@ func (p *Plugin) complete(frame *protocol.Frame) {
 	if !ok {
 		return
 	}
-	// Non-blocking: resCh is buffered for exactly this delivery. A full buffer
-	// means the waiter already went away or a res was injected first; dropping
-	// keeps the receive loop free instead of stalling every other frame.
-	select {
-	case call.ch <- frame:
-	default:
-	}
+	// Non-blocking: the Response has its own slot even when the event buffer is full.
+	call.result = frame
 	close(call.ch)
 }
 
@@ -495,8 +491,8 @@ func (p *Plugin) deliver(frame *protocol.Frame) {
 		return
 	}
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	call, ok := p.pending[frame.ID]
-	p.mu.Unlock()
 	if !ok {
 		return
 	}
@@ -536,7 +532,10 @@ func (p *Plugin) waitResult(ctx context.Context, call *outboundCall, capability,
 			p.removePending(call)
 			return nil, contextCallError(ctx.Err())
 		case frame, ok := <-call.ch:
-			if !ok || frame == nil {
+			if !ok {
+				frame = call.result
+			}
+			if frame == nil {
 				if canceled := call.cancellationError(); canceled != nil {
 					return nil, canceled
 				}
