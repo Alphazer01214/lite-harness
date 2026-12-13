@@ -177,6 +177,37 @@ func TestRunToolBatchCancelsSiblingsOnFatalError(t *testing.T) {
 	}
 }
 
+func TestCancelledBatchKeepsFinishedResultsAndSkipsQueue(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := []pluginsdk.ToolCall{testToolCall("a", "file_read"), testToolCall("b", "file_read"), testToolCall("c", "file_read")}
+	facts, err := runToolBatch(ctx, calls, 1, func(ctx context.Context, call pluginsdk.ToolCall) (sessionFact, error) {
+		if call.ID != "a" {
+			t.Errorf("unexpected execution %s", call.ID)
+		}
+		cancel()
+		return testToolFact(call.ID), nil
+	})
+	if pluginsdk.Code(err) != pluginsdk.CodeCallCancelled || len(facts) != 1 || facts[0].ToolCallID != "a" {
+		t.Fatalf("facts=%v err=%v", facts, err)
+	}
+}
+
+func TestToolBatchRetainsRootFailure(t *testing.T) {
+	failure := errors.New("provider unavailable")
+	calls := []pluginsdk.ToolCall{testToolCall("slow", "file_read"), testToolCall("failure", "file_read")}
+	_, err := runToolBatch(context.Background(), calls, 2, func(ctx context.Context, call pluginsdk.ToolCall) (sessionFact, error) {
+		if call.ID == "failure" {
+			return sessionFact{}, failure
+		}
+		<-ctx.Done()
+		return sessionFact{}, ctx.Err()
+	})
+	if !errors.Is(err, failure) {
+		t.Fatalf("lost original error: %v", err)
+	}
+}
+
 func TestNormalizeToolCallsRejectsDuplicateIDs(t *testing.T) {
 	messages := []pluginsdk.ChatMessage{{
 		Role: pluginsdk.RoleAssistant,

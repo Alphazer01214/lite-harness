@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,11 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 	input := strings.TrimSpace(in.UserInput)
 	if input == "" {
 		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "user_input is required")
+	}
+
+	attachments, err := normalizeImageFiles(in.Files)
+	if err != nil {
+		return nil, err
 	}
 
 	turnCtx, cancel := context.WithCancel(ctx)
@@ -32,6 +38,24 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 		return nil, err
 	}
 	defer p.unregisterTurn(sessionID, turnID)
+
+	// 忙碌会话拒绝新回合后，不允许该请求改变正在执行的模型。
+	model, err = p.syncSessionModel(turnCtx, sessionID, model, in.Model)
+	if err != nil {
+		return nil, err
+	}
+
+	// 就地回退：丢弃边界 user message 之后的事实，再以本次输入继续。
+	if in.RollbackSeq > 0 {
+		payload, err := json.Marshal(sessionTruncateReq{SessionId: sessionID, AfterSeq: in.RollbackSeq})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.sdk.Call(turnCtx, "session", "truncate", payload); err != nil {
+			return nil, err
+		}
+		p.clearPlan(sessionID)
+	}
 
 	started, err := json.Marshal(loopStartedEvent{SessionId: sessionID, TurnId: turnID, RequestID: in.RequestID})
 	if err != nil {
@@ -68,22 +92,6 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 		p.finishTurn(sessionID, turnID, status, err, time.Since(startedAt))
 	}()
 
-	// 就地回退：丢弃边界 user message 之后的事实，再以本次输入继续。
-	if in.RollbackSeq > 0 {
-		payload, err := json.Marshal(sessionTruncateReq{SessionId: sessionID, AfterSeq: in.RollbackSeq})
-		if err != nil {
-			return nil, err
-		}
-		if _, err := p.sdk.Call(turnCtx, "session", "truncate", payload); err != nil {
-			return nil, err
-		}
-		p.clearPlan(sessionID)
-	}
-
-	attachments, err := normalizeImageFiles(in.Files)
-	if err != nil {
-		return nil, err
-	}
 	userMeta, err := json.Marshal(turnMessageMeta{TurnID: turnID, RequestID: in.RequestID})
 	if err != nil {
 		return nil, err
@@ -114,7 +122,8 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 			ElapsedMS: elapsed.Milliseconds(),
 		}
 		checkpoint := checkpoints.next(step, maxSteps, elapsed)
-		if exists, seq, total, unfinished := p.planTurnProgress(sessionID, turnID); exists {
+		exists, seq, total, unfinished := p.planTurnProgress(sessionID, turnID)
+		if exists {
 			if seq != planSeq {
 				planSeq = seq
 				planStep = step
@@ -128,26 +137,51 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 			pendingGate = ""
 		}
 		budget.Checkpoint = checkpoint
-		if checkpoint != "" {
-			progress := loopProgressEvent{
-				Step:      step,
-				MaxSteps:  maxSteps,
-				ElapsedMS: elapsed.Milliseconds(),
-			}
-			if exists, _, total, unfinished := p.planTurnProgress(sessionID, turnID); exists {
-				progress.PlanTotal = total
-				progress.PlanDone = total - unfinished
-			}
-			if encoded, err := json.Marshal(progress); err == nil {
-				_ = p.sdk.EmitWithID(r.ID, "loop", "progress", encoded)
-			}
+
+		progress := loopProgressEvent{
+			Step:      step,
+			MaxSteps:  maxSteps,
+			ElapsedMS: elapsed.Milliseconds(),
 		}
+		if exists {
+			progress.PlanTotal = total
+			progress.PlanDone = total - unfinished
+		}
+		if encoded, err := json.Marshal(progress); err == nil {
+			_ = p.sdk.EmitWithID(r.ID, "loop", "progress", encoded)
+		}
+
 		reply, err := p.callLLM(turnCtx, r.ID, sessionID, turnID, in.Workspace, model, budget)
 		if err != nil {
 			return nil, err
 		}
 		if err := normalizeToolCalls(reply.Messages, turnID, step); err != nil {
 			return nil, err
+		}
+		if !hasAssistantOutput(reply.Messages) {
+			if _, usageErr := p.appendUsage(turnCtx, sessionID, turnID, step, reply); usageErr != nil {
+				return nil, usageErr
+			}
+			return nil, pluginsdk.ErrCode("llm_upstream_error", "model returned no assistant content or tool calls")
+		}
+
+		toolCalls := collectToolCalls(reply.Messages)
+		// 最终回答前的一次性计划门：计划里还有未完成项时，先让模型
+		// 更新计划或完成工作；同一 turn 只拦截一次，避免死循环。
+		// 在写消息之前检查，避免被拦截的草稿进入历史和子代理结果。
+		if len(toolCalls) == 0 && !planGateUsed && step < maxSteps {
+			if exists, _, total, unfinished := p.planTurnProgress(sessionID, turnID); exists && unfinished > 0 {
+				usageSeqs, err := p.appendUsage(turnCtx, sessionID, turnID, step, reply)
+				if err != nil {
+					return nil, err
+				}
+				seqs = append(seqs, usageSeqs...)
+				planGateUsed = true
+				pendingGate = fmt.Sprintf(
+					"final answer blocked: the plan still has %d of %d items unfinished; check the results, complete what remains or explain specific blockers, and keep the plan accurate",
+					unfinished, total)
+				continue
+			}
 		}
 
 		messageMeta, metaErr := json.Marshal(turnMessageMeta{
@@ -170,19 +204,7 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 		seqs = append(seqs, usageSeqs...)
 		modelMessages = append(modelMessages, reply.Messages...)
 
-		toolCalls := collectToolCalls(reply.Messages)
 		if len(toolCalls) == 0 {
-			// 最终回答前的一次性计划门：计划里还有未完成项时，先让模型
-			// 更新计划或完成工作；同一 turn 只拦截一次，避免死循环。
-			if !planGateUsed && step < maxSteps {
-				if exists, _, total, unfinished := p.planTurnProgress(sessionID, turnID); exists && unfinished > 0 {
-					planGateUsed = true
-					pendingGate = fmt.Sprintf(
-						"final answer blocked: the plan still has %d of %d items unfinished; complete them or call update_plan to record what is actually done or blocked, then answer again",
-						unfinished, total)
-					continue
-				}
-			}
 			return &turnResp{
 				SessionId: sessionID,
 				Model:     reply.Model,
@@ -197,14 +219,8 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 			)
 		}
 
-		resultFacts, execErr := p.executeToolCalls(turnCtx, sessionID, in.Workspace, toolCalls)
-		if len(resultFacts) > 0 {
-			resultSeqs, appendErr := p.appendFacts(turnCtx, sessionID, resultFacts)
-			if appendErr != nil {
-				return nil, appendErr
-			}
-			seqs = append(seqs, resultSeqs...)
-		}
+		resultSeqs, execErr := p.executeToolCalls(turnCtx, sessionID, in.Workspace, toolCalls)
+		seqs = append(seqs, resultSeqs...)
 		if execErr != nil {
 			return nil, execErr
 		}
@@ -229,17 +245,16 @@ func (p *plugin) ensureSession(ctx context.Context, in *fromWebUI, input string)
 			if err := json.Unmarshal(raw, &info); err != nil {
 				return "", "", err
 			}
-			model, err := p.syncSessionModel(ctx, info.SessionId, info.Model, in.Model)
-			if err != nil {
-				return "", "", err
-			}
-			return info.SessionId, model, nil
+			return info.SessionId, info.Model, nil
 		}
-		if pluginsdk.Code(err) != codeSessionNotFound {
+		if pluginsdk.Code(err) != codeSessionNotFound || in.RollbackSeq > 0 {
 			return "", "", err
 		}
 	}
 
+	if in.RollbackSeq > 0 {
+		return "", "", pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "rollback requires an existing session")
+	}
 	payload, err := json.Marshal(sessionCreateReq{
 		Title:     titleFromInput(input),
 		Workspace: in.Workspace,
@@ -425,7 +440,7 @@ func normalizeToolCalls(messages []pluginsdk.ChatMessage, turnID string, step in
 			call := &messages[messageIndex].ToolCalls[callIndex]
 			call.ID = strings.TrimSpace(call.ID)
 			if call.ID == "" {
-				call.ID = fmt.Sprintf("%s-tool-%d-%d", turnID, step, callIndex+1)
+				call.ID = fmt.Sprintf("%s-tool-%d-%d", turnID, step, len(seen)+1)
 			}
 			if _, exists := seen[call.ID]; exists {
 				return pluginsdk.ErrCode(codeToolCallInvalid, "duplicate tool call id: "+call.ID)
@@ -458,6 +473,15 @@ func normalizeToolCalls(messages []pluginsdk.ChatMessage, turnID string, step in
 		}
 	}
 	return nil
+}
+
+func hasAssistantOutput(messages []pluginsdk.ChatMessage) bool {
+	for _, m := range messages {
+		if m.Role == pluginsdk.RoleAssistant && (strings.TrimSpace(m.Text) != "" || len(m.ToolCalls) > 0 || len(m.Files) > 0) {
+			return true
+		}
+	}
+	return false
 }
 
 func collectToolCalls(messages []pluginsdk.ChatMessage) []pluginsdk.ToolCall {
@@ -498,47 +522,49 @@ func (p *plugin) executeToolCalls(
 	ctx context.Context,
 	sessionID, workspace string,
 	calls []pluginsdk.ToolCall,
-) ([]sessionFact, error) {
+) ([]int, error) {
 	cfg := p.currentConfig()
-	if !cfg.parallelEnabled() {
-		return p.executeToolCallsSerial(ctx, sessionID, workspace, calls)
+	var safe map[string]bool
+	if cfg.parallelEnabled() {
+		safe = cfg.safeToolSet()
 	}
 	execute := func(callCtx context.Context, call pluginsdk.ToolCall) (sessionFact, error) {
 		return p.executeToolCall(callCtx, sessionID, workspace, call)
 	}
-	facts := make([]sessionFact, 0, len(calls))
-	for _, batch := range planToolBatches(calls, cfg.safeToolSet()) {
-		if len(batch) == 1 {
-			fact, err := execute(ctx, batch[0])
-			if err != nil {
-				return facts, err
-			}
-			facts = append(facts, fact)
-			continue
+	var seqs []int
+	for _, batch := range planToolBatches(calls, safe) {
+		if ctx.Err() != nil {
+			return seqs, batchContextError(ctx)
 		}
-		batchFacts, err := runToolBatch(ctx, batch, cfg.MaxParallelTools, execute)
-		facts = append(facts, batchFacts...)
-		if err != nil {
-			return facts, err
+		facts, execErr := runToolBatch(ctx, batch, cfg.MaxParallelTools, execute)
+		if len(facts) > 0 {
+			// 取消只停止后续执行，已经返回的结果仍需按顺序保存。
+			saved, err := p.persistToolResults(ctx, sessionID, facts)
+			seqs = append(seqs, saved...)
+			if err != nil {
+				return seqs, err
+			}
+		}
+		if execErr != nil {
+			return seqs, execErr
 		}
 	}
-	return facts, nil
+	return seqs, nil
 }
 
-func (p *plugin) executeToolCallsSerial(
-	ctx context.Context,
-	sessionID, workspace string,
-	calls []pluginsdk.ToolCall,
-) ([]sessionFact, error) {
-	facts := make([]sessionFact, 0, len(calls))
-	for _, call := range calls {
-		fact, err := p.executeToolCall(ctx, sessionID, workspace, call)
+func (p *plugin) persistToolResults(ctx context.Context, sessionID string, facts []sessionFact) ([]int, error) {
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	// 分开提交，避免并行返回多张截图或长文本时合并超过 Frame 上限。
+	var seqs []int
+	for i := range facts {
+		saved, err := p.appendFacts(saveCtx, sessionID, facts[i:i+1])
 		if err != nil {
-			return facts, err
+			return seqs, err
 		}
-		facts = append(facts, fact)
+		seqs = append(seqs, saved...)
 	}
-	return facts, nil
+	return seqs, nil
 }
 
 // runToolBatch executes one contiguous safe batch with bounded concurrency.
@@ -552,36 +578,51 @@ func runToolBatch(
 	if limit < 1 {
 		limit = 1
 	}
-	batchCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	facts := make([]sessionFact, len(calls))
-	errs := make([]error, len(calls))
-	sem := make(chan struct{}, limit)
-	var wg sync.WaitGroup
-	for i := range calls {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-			case <-batchCtx.Done():
-				errs[i] = batchContextError(batchCtx)
-				return
-			}
-			defer func() { <-sem }()
-			facts[i], errs[i] = execute(batchCtx, calls[i])
-			if errs[i] != nil {
-				cancel()
-			}
-		}(i)
+	if ctx.Err() != nil {
+		return nil, batchContextError(ctx)
 	}
-	wg.Wait()
-
-	for _, err := range errs {
+	if len(calls) == 1 {
+		fact, err := execute(ctx, calls[0])
 		if err != nil {
-			return compactToolFacts(facts), err
+			return nil, err
 		}
+		return []sessionFact{fact}, nil
+	}
+	batchCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	facts := make([]sessionFact, len(calls))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for range min(limit, len(calls)) {
+		wg.Go(func() {
+			for i := range jobs {
+				if batchCtx.Err() != nil {
+					return
+				}
+				fact, err := execute(batchCtx, calls[i])
+				if err != nil {
+					cancel(err)
+					return
+				}
+				facts[i] = fact
+			}
+		})
+	}
+dispatch:
+	for i := range calls {
+		select {
+		case jobs <- i:
+		case <-batchCtx.Done():
+			break dispatch
+		}
+	}
+	close(jobs)
+	wg.Wait()
+	if ctx.Err() != nil {
+		return compactToolFacts(facts), batchContextError(ctx)
+	}
+	if err := context.Cause(batchCtx); err != nil {
+		return compactToolFacts(facts), err
 	}
 	return facts, nil
 }
@@ -782,11 +823,13 @@ func (p *plugin) finishTurn(sessionID, turnID, status string, cause error, elaps
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, _ = p.appendFacts(ctx, sessionID, []sessionFact{{
+	if _, err := p.appendFacts(ctx, sessionID, []sessionFact{{
 		Type: factTypeTurnEnd,
 		Role: "host",
 		Meta: raw,
-	}})
+	}}); err != nil {
+		fmt.Fprintf(os.Stderr, "agent: failed to persist turn_end for %s/%s: %v\n", sessionID, turnID, err)
+	}
 }
 
 func isCancelled(err error) bool {

@@ -315,7 +315,7 @@ func (p *plugin) latestUsage(ctx context.Context, sessionID string) (*usageMeta,
 	if p.sdk == nil || sessionID == "" {
 		return nil, nil
 	}
-	payload, err := json.Marshal(factsReq{SessionID: sessionID, Types: []string{factTypeUsage}})
+	payload, err := json.Marshal(factsReq{SessionID: sessionID, Types: []string{factTypeUsage}, Limit: 1})
 	if err != nil {
 		return nil, err
 	}

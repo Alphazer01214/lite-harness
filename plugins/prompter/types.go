@@ -142,9 +142,12 @@ type sessionFact struct {
 type factsReq struct {
 	SessionID string   `json:"session_id"`
 	Types     []string `json:"types,omitempty"`
+	BeforeSeq int      `json:"before_seq,omitempty"`
+	Limit     int      `json:"limit,omitempty"`
 }
 
 type factsResp struct {
+	HasMore bool          `json:"has_more"`
 	Facts   []sessionFact `json:"facts"`
 	NextSeq int           `json:"next_seq"`
 	Total   int           `json:"total"`

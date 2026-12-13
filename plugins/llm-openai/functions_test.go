@@ -54,6 +54,36 @@ func TestReadSSEDispatchesReasoningAndContentDeltas(t *testing.T) {
 	}
 }
 
+func TestReadSSERejectsIncompleteResults(t *testing.T) {
+	fragment := `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"partial","function":{"name":"example","arguments":"{}"}}]}}]}` + "\n"
+	for _, tc := range []struct {
+		name, tail string
+		want       error
+	}{
+		{"eof", "", io.ErrUnexpectedEOF},
+		{"broken chunk", "data: {\n\ndata: [DONE]\n", nil},
+		{"length", `data: {"choices":[{"delta":{},"finish_reason":"length"}]}` + "\ndata: [DONE]\n", errTokenLimit},
+		{"filter", `data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}` + "\ndata: [DONE]\n", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls, _, err := readSSE(strings.NewReader(fragment+tc.tail), func(string, string) error { return nil })
+			if err == nil || len(calls) != 0 || tc.want != nil && !errors.Is(err, tc.want) {
+				t.Fatalf("calls=%v err=%v", calls, err)
+			}
+		})
+	}
+}
+
+func TestReadSSEFinishReasonWithoutDoneIncludesUsage(t *testing.T) {
+	stream := `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}
+data: {"choices":[],"usage":{"total_tokens":7}}
+`
+	_, usage, err := readSSE(strings.NewReader(stream), func(string, string) error { return nil })
+	if err != nil || usage.TotalTokens != 7 {
+		t.Fatalf("usage=%+v err=%v", usage, err)
+	}
+}
+
 func TestReadSSEStopsOnErrorChunk(t *testing.T) {
 	stream := `data: {"error":{"message":"bad key"}}` + "\n"
 	_, _, err := readSSE(strings.NewReader(stream), func(string, string) error { return nil })

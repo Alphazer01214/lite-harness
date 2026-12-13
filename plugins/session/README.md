@@ -16,18 +16,15 @@ Session 只要求 `type` 非空，不解释事实含义。
 `session.create` 可写入 `model`。
 `session.info` 和会话列表返回该字段。
 `session.info` 和会话列表同时返回 `message_count`，它统计可投影为聊天气泡的 message Facts。
-已有会话保持创建时的模型，不提供修改接口。
-
-Session Chat 的模型下拉框只用于新会话。
+已有会话可通过 `session.update` 切换模型。
 发送 `loop.turn` 时把所选模型 ID 写入 `model`。
 
 ## 运行期元数据
 
-Turn 运行期间，Session Chat 每 2 秒调用 `session.info` 和 `session.list`。
-标题、消息数和 Facts 总数随落库进度更新，不重新加载完整消息和 Facts。
-Turn 结束后仍由 `refreshCurrent()` 加载完整正文和 Facts 列表。
-
-消息数增加时，Session Chat 会重新加载 `session.messages`。
+Turn 运行期间，Session Chat 每 2 秒轮询 `session.info`。
+消息或 Facts 增加时，按 `after_seq` 连续读取增量。
+追平后统一更新总数，并保留已加载的历史。
+回退时重新加载快照，避免复用旧序号。
 已完成的工具调用和工具结果因此在回合结束前就能显示。
 新持久化的助手消息会从本地 draft 中剥掉对应前缀，避免与流式文本重复。
 
@@ -90,11 +87,25 @@ Session History 调用 `session.list` 时带 `include_subagents`。
 
 ## 会话内切换模型
 
-模型选择器在会话内始终可用。切换后的模型随下一次发送下发，
+回合空闲时可切换模型。切换后的模型随下一次发送下发，
 agent 检测到与 `session.meta.model` 不一致时调用 `session.update` 写回。
 之后的 prompter 装配、compact 预算都跟随新模型。
 
+## 排队追问
+
+会话建立且正在生成时，按 Enter 或点击「排队」可追加纯文本追问，Shift+Enter 换行。
+每条追问在上一轮成功后作为独立回合依次发送，使用发送时的会话模型。带图片的草稿需手动发送。
+可随时暂停、移除待发项，或在输入框为空时「取回」编辑，取回会暂停剩余队列。
+
+切换会话、回退、停止、失败或断线恢复都会暂停队列。确认后点击「继续发送」即可恢复。
+待发文本按会话保存在当前浏览器标签页的 sessionStorage 中，刷新后需要手动继续。
+存储不可用时仅保存在内存中。恢复中的回合需先结束才能继续发送。
+
 ## 回合终态
+
+流式正文和推理草稿按模型步分开显示。
+进入下一步后，前一步只显示已写入会话的内容。
+迟到的旧进度和旧消息不会覆盖当前步骤的草稿。
 
 Session Chat 根据 `turn_end` 事实渲染失败和取消终态。
 失败回合显示稳定错误码、友好文案和重试按钮；原始错误只在“查看详情”中展示。
@@ -118,8 +129,24 @@ message fact 可保存 `tool_calls` 和 `tool_call_id`。
 Agent 用 `role=tool` 的 message Fact 保存工具结果。
 工具结果的 `is_error`、`truncated` 和 `meta` 保留在 Fact 中。
 工具结果携带的图片 `files` 会在工具卡片里直接显示缩略图，点击可放大；原图随 Fact 持久化。
+工具结果按相邻模型步骤配对，允许后续步骤复用调用 ID。
+卡片优先读取结构化错误和截断标记。
+聊天区按已加载的消息显示当前步骤等待的工具。
+回合结束后，未配对的调用显示“未收到结果”。
 
 ## 大输出与长会话
+
+Session 以 JSONL 保存记录，打开时重建内存偏移索引。
+追加和回退同步更新索引，分页只解析命中的行。
+回退时先写入并同步临时文件，再替换旧日志。
+恢复时隔开未换行的末行，保留原始内容。
+
+`session.facts` 和 `session.messages` 在 `limit > 0` 时分页。
+每页按原始记录大小限制在 8 MiB，超大的单条记录单独返回。
+无游标时返回最新页，按最小序号传 `before_seq` 读取更早记录。
+传正数 `after_seq` 时，按最大序号继续向后读取。
+`has_more` 表示当前方向仍有数据。
+`next_seq` 是下次写入的序号。
 
 Session Chat 对工具消息正文按 8 KiB 截断。
 截断时显示省略字符数和“展开全文”按钮。

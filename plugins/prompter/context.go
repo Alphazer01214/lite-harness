@@ -126,6 +126,15 @@ func projectMessages(facts []sessionFact) []pluginsdk.ChatMessage {
 		if coveredTo > 0 && fact.Seq <= coveredTo {
 			continue
 		}
+		if fact.Role == pluginsdk.RoleTool {
+			flags := toolFlags(fact.Meta)
+			if flags.Truncated {
+				fact.TextContent = "[Output truncated]\n" + fact.TextContent
+			}
+			if flags.IsError {
+				fact.TextContent = "[Tool reported failure]\n" + fact.TextContent
+			}
+		}
 		messages = append(messages, pluginsdk.ChatMessage{
 			Seq:        fact.Seq,
 			Role:       fact.Role,
@@ -137,12 +146,42 @@ func projectMessages(facts []sessionFact) []pluginsdk.ChatMessage {
 			Timestamp:  fact.Timestamp,
 		})
 	}
+	messages = completeToolHistory(messages)
+	fitToolOutputs(messages)
 	return messages
 }
 
 type toolCallSignature struct {
 	name string
 	args string
+}
+
+type resultFlags struct {
+	IsError   bool `json:"is_error"`
+	Truncated bool `json:"truncated"`
+}
+
+func toolFlags(raw json.RawMessage) resultFlags {
+	var flags resultFlags
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &flags)
+	}
+	return flags
+}
+
+// JSON 对象的键顺序和空白不影响调用语义。保留大整数和数组顺序。
+func canonicalArguments(args string) string {
+	decoder := json.NewDecoder(strings.NewReader(args))
+	decoder.UseNumber()
+	var value map[string]any
+	if err := decoder.Decode(&value); err != nil || value == nil {
+		return args
+	}
+	canonical, err := json.Marshal(value)
+	if err != nil {
+		return args
+	}
+	return string(canonical)
 }
 
 // toolOutcome 是一次工具结果事实的简化视图，供失败守卫统计与展示。
@@ -166,46 +205,34 @@ const failureGuardDetailLimit = 3
 // 当一个 turn 内出现连续失败、同一调用重复失败或单一工具反复失败时，
 // 返回一段给模型的护栏摘要；否则返回空。
 func failureGuardSummary(facts []sessionFact) string {
-	lastUserSeq := 0
+	// 只检查当前用户消息后的结果。不同模型步可能复用同一个调用 ID。
+	facts = currentTurnFacts(facts)
 	calls := make(map[string]toolCallSignature)
+	outcomes := make([]toolOutcome, 0, 16)
 	for _, fact := range facts {
 		if fact.Type != factTypeMessage {
 			continue
 		}
-		if fact.Role == pluginsdk.RoleUser && fact.Seq > lastUserSeq {
-			lastUserSeq = fact.Seq
-		}
-		for _, call := range fact.ToolCalls {
-			calls[call.ID] = toolCallSignature{
-				name: call.FunctionCall.Name,
-				args: string(call.FunctionCall.Arguments),
+		if fact.Role == pluginsdk.RoleAssistant {
+			clear(calls)
+			for _, call := range fact.ToolCalls {
+				calls[call.ID] = toolCallSignature{name: call.FunctionCall.Name, args: string(call.FunctionCall.Arguments)}
 			}
-		}
-	}
-
-	outcomes := make([]toolOutcome, 0, 16)
-	for _, fact := range facts {
-		if fact.Type != factTypeMessage || fact.Role != pluginsdk.RoleTool ||
-			fact.Seq <= lastUserSeq || fact.ToolCallID == "" {
 			continue
 		}
-		isErr := false
-		if len(fact.Meta) > 0 {
-			var meta struct {
-				IsError bool `json:"is_error"`
-			}
-			if err := json.Unmarshal(fact.Meta, &meta); err == nil {
-				isErr = meta.IsError
-			}
+		if fact.Role != pluginsdk.RoleTool || fact.ToolCallID == "" {
+			continue
 		}
 		call := calls[fact.ToolCallID]
-		outcomes = append(outcomes, toolOutcome{
-			name:  call.name,
-			args:  call.args,
-			sig:   call.name + "\x00" + call.args,
-			isErr: isErr,
-			text:  fact.TextContent,
-		})
+		delete(calls, fact.ToolCallID)
+		item := toolOutcome{isErr: toolFlags(fact.Meta).IsError}
+		if item.isErr {
+			item.name = call.name
+			item.args = call.args
+			item.sig = call.name + "\x00" + canonicalArguments(call.args)
+			item.text = fact.TextContent
+		}
+		outcomes = append(outcomes, item)
 	}
 	if len(outcomes) == 0 {
 		return ""
@@ -227,9 +254,9 @@ func failureGuardSummary(facts []sessionFact) string {
 			successStreak++
 			// 连续成功说明已经走出失败策略：清空累计计数，避免长 turn 里
 			// 历史失败一直触发守卫。单次成功不清零，保留 F3 的粘滞语义。
-			if successStreak >= failureGuardResetAfterSuccesses {
-				sigErrors = make(map[string]int)
-				toolErrors = make(map[string]int)
+			if successStreak == failureGuardResetAfterSuccesses {
+				clear(sigErrors)
+				clear(toolErrors)
 				totalErrors = 0
 				episodeStart = index + 1
 			}

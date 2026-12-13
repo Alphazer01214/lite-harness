@@ -1,8 +1,12 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
 func TestNormalizePlanItems(t *testing.T) {
@@ -39,6 +43,59 @@ func TestPlanCheckpointHint(t *testing.T) {
 	got = planCheckpointHint(10, 2, 4, 2)
 	if !strings.Contains(got, "has not changed for 8 steps") {
 		t.Fatalf("stale hint = %q", got)
+	}
+}
+
+func TestPlanUnicodeAndReservedIDs(t *testing.T) {
+	text := strings.Repeat("验", maxPlanItemText)
+	items, err := normalizePlanItems([]planItem{
+		{Text: text}, {ID: "1", Text: "保留显式编号"}, {ID: "1", Text: "重复编号"}, {ID: "3", Text: "检查"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, item := range items {
+		if item.ID == "" || seen[item.ID] {
+			t.Fatalf("non-unique IDs: %+v", items)
+		}
+		seen[item.ID] = true
+	}
+	if items[1].ID != "1" || items[3].ID != "3" {
+		t.Fatalf("explicit IDs changed: %+v", items)
+	}
+	if _, err := normalizePlanItems([]planItem{{Text: text + "多"}}); err == nil {
+		t.Fatal("overlong text accepted")
+	}
+}
+
+func TestUnchangedPlanPreservesLastUpdateWithinTurn(t *testing.T) {
+	p, host := newToolLoopPlugin(t, 5)
+	p.plans = map[string]planSnapshot{}
+	p.turns["s"] = &activeTurn{id: "t1"}
+	update := func(note string) (string, error) {
+		args, _ := json.Marshal(planUpdateArgs{Items: []planItem{{Text: "检查"}}, Note: note})
+		body, _ := json.Marshal(planProviderRequest{SessionID: "s", Arguments: args})
+		raw, err := p.handlePlanUpdate(context.Background(), &pluginsdk.Request{Payload: body})
+		return string(raw), err
+	}
+	note := strings.Repeat("验", maxPlanNote)
+	first, err := update(note)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := update(note); err != nil || again != first || host.count("session.append") != 1 {
+		t.Fatalf("identical plan changed: %v", err)
+	}
+	if _, err := update(note + "多"); err == nil {
+		t.Fatal("overlong note accepted")
+	}
+	if _, err := update("changed"); err != nil {
+		t.Fatal(err)
+	}
+	p.turns["s"] = &activeTurn{id: "t2"}
+	if _, err := update("changed"); err != nil || host.count("session.append") != 3 {
+		t.Fatalf("changed plan or new turn skipped: %v", err)
 	}
 }
 

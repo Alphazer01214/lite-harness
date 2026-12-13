@@ -81,7 +81,7 @@ func (p *plugin) run(
 		workspace = strings.TrimSpace(input.Workspace)
 	}
 
-	depth, err := p.parentDepth(ctx, contextID, parentID)
+	depth, err := p.parentDepth(ctx, contextID, parentID, parent.ParentSessionId)
 	if err != nil {
 		return toolResult{}, pluginsdk.ErrCode(codeParentUnresolved, "parent chain: "+err.Error())
 	}
@@ -103,7 +103,7 @@ func (p *plugin) run(
 		return toolResult{}, pluginsdk.ErrCode(codeSpawnFailed, err.Error())
 	}
 
-	p.appendFactsBestEffort(ctx, parentID, []sessionFact{{
+	p.appendFactsBestEffort(ctx, contextID, parentID, []sessionFact{{
 		Type: factTypeSpawned,
 		Role: "host",
 		Meta: mustJSON(map[string]any{
@@ -124,7 +124,7 @@ func (p *plugin) run(
 	switch {
 	case turnErr != nil:
 		if code := canceledCode(ctx, turnErr); code != "" {
-			p.finishParent(ctx, parentID, child.SessionId, depth, "cancelled", time.Since(started), 0, turnErr.Error())
+			p.finishParent(ctx, contextID, parentID, child.SessionId, depth, "cancelled", time.Since(started), 0, turnErr.Error())
 			return toolResult{}, pluginsdk.ErrCode(code, "subagent cancelled")
 		}
 		state = "failed"
@@ -137,6 +137,7 @@ func (p *plugin) run(
 			state = "failed"
 			isError = true
 			content = "Subagent returned no text."
+			errText = content
 		}
 	}
 
@@ -146,7 +147,7 @@ func (p *plugin) run(
 	if strings.TrimSpace(content) == "" {
 		content = "(no output)"
 	}
-	p.finishParent(ctx, parentID, child.SessionId, depth, state, duration, turnCount, errText)
+	p.finishParent(ctx, contextID, parentID, child.SessionId, depth, state, duration, turnCount, errText)
 
 	meta := map[string]any{
 		"child_session_id": child.SessionId,
@@ -167,7 +168,7 @@ func (p *plugin) run(
 
 func (p *plugin) finishParent(
 	ctx context.Context,
-	parentID, childID string,
+	contextID, parentID, childID string,
 	depth int,
 	state string,
 	duration time.Duration,
@@ -185,7 +186,7 @@ func (p *plugin) finishParent(
 	if errText != "" {
 		meta["error"] = errText
 	}
-	p.appendFactsBestEffort(ctx, parentID, []sessionFact{{
+	p.appendFactsBestEffort(ctx, contextID, parentID, []sessionFact{{
 		Type: factTypeFinished,
 		Role: "host",
 		Meta: mustJSON(meta),
@@ -193,10 +194,10 @@ func (p *plugin) finishParent(
 	p.publishRunsState(parentID, state)
 }
 
-func (p *plugin) parentDepth(ctx context.Context, contextID, parentID string) (int, error) {
-	depth := 0
-	id := parentID
-	seen := make(map[string]bool, 4)
+func (p *plugin) parentDepth(ctx context.Context, contextID, parentID, id string) (int, error) {
+	// run 已读取直接父会话，从它的上级继续，保留对自引用的检测。
+	depth := 1
+	seen := map[string]bool{parentID: true}
 	for id != "" {
 		if seen[id] {
 			return 0, fmt.Errorf("session parent cycle at %s", id)
@@ -286,25 +287,24 @@ func (p *plugin) appendFacts(
 }
 
 // Parent facts are observational: a failure must never fail the delegated task.
-func (p *plugin) appendFactsBestEffort(ctx context.Context, sessionID string, facts []sessionFact) {
+func (p *plugin) appendFactsBestEffort(ctx context.Context, contextID, sessionID string, facts []sessionFact) {
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
-	if _, err := p.appendFacts(writeCtx, "", sessionID, facts); err != nil {
+	if _, err := p.appendFacts(writeCtx, contextID, sessionID, facts); err != nil {
 		logf("append %s: %v", sessionID, err)
 	}
 }
 
 func finalReply(messages []pluginsdk.ChatMessage) string {
-	for index := len(messages) - 1; index >= 0; index-- {
-		message := messages[index]
-		if message.Role != pluginsdk.RoleAssistant {
-			continue
-		}
-		if text := strings.TrimSpace(message.Text); text != "" {
-			return text
-		}
+	if len(messages) == 0 {
+		return ""
 	}
-	return ""
+	// 工具调用前的说明和中间进度都不能作为子任务的最终回答。
+	last := messages[len(messages)-1]
+	if last.Role != pluginsdk.RoleAssistant || len(last.ToolCalls) != 0 {
+		return ""
+	}
+	return strings.TrimSpace(last.Text)
 }
 
 func countAssistantMessages(messages []pluginsdk.ChatMessage) int {

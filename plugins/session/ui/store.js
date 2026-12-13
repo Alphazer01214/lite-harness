@@ -1,4 +1,5 @@
 import { sessionState } from "./session-state.js";
+import { FollowUps } from "./follow-ups.js";
 
 // 用于确认页面实际加载的是哪一版 store.js（热更新/缓存排查）。
 globalThis.__LITEHARNESS_SESSION_STORE__ = "2026-12-04-echo-dedupe-2";
@@ -297,6 +298,7 @@ function rememberTab(key) {
 }
 
 function resetCurrent() {
+	autoFollowUpTurn = null;
 	selectionSeq += 1;
 	sessionState.reset("");
 	syncSessionState();
@@ -506,6 +508,7 @@ export async function selectSession(id) {
 		saveTabState();
 		return;
 	}
+	autoFollowUpTurn = null;
 	selectionSeq += 1;
 	const seq = selectionSeq;
 	sessionState.reset(sessionId);
@@ -634,6 +637,8 @@ function latestAssistantMessageForTurn(turn) {
 	for (let i = state.messages.length - 1; i >= 0; i--) {
 		const message = state.messages[i];
 		if (message?.role !== "assistant") continue;
+		const step = Number(messageMeta(message).step);
+		if (step && turn.progress?.step && step !== turn.progress.step) continue;
 		const mid = messageRequestID(message);
 		const mturn = messageTurnID(message);
 		if (requestId && mid === requestId) return message;
@@ -843,6 +848,30 @@ async function watchRecoveredCall(turn) {
 	}
 }
 
+function updateTurnProgress(turn, payload) {
+	const step = Number(payload.step) || 0;
+	const previous = turn.progress?.step || 0;
+	if (step < previous) return;
+	// 每步单独维护流式草稿。下一步开始后，上一条内容以落库消息为准，
+	// 计划门拦下的草稿不会与后续答复拼接。
+	const changed = previous > 0 && step > previous;
+	const hadDraft = turn.assistantText || turn.assistantReasoning;
+	if (changed) {
+		turn.assistantText = "";
+		turn.assistantReasoning = "";
+	}
+	turn.progress = {
+		step,
+		maxSteps: Number(payload.max_steps) || 0,
+		planDone: Number(payload.plan_done) || 0,
+		planTotal: Number(payload.plan_total) || 0,
+	};
+	if (changed && hadDraft && !turn.replaying && turn.sessionId && currentTurn() === turn) {
+		void loadNewMessages(turn.sessionId);
+	}
+	emit("state");
+}
+
 function handleRecoveredCallFrame(turn, frame) {
 	if (turn.finished) return;
 	const type = String(frame?.type || "");
@@ -888,6 +917,7 @@ function handleRecoveredCallFrame(turn, frame) {
 		}
 	}
 	if (!payload || typeof payload !== "object") payload = {};
+	if (event.method === "progress") return updateTurnProgress(turn, payload);
 	if (event.method === "started") {
 		if (payload.turn_id) turn.turnId = String(payload.turn_id);
 		if (payload.request_id) turn.requestId = String(payload.request_id);
@@ -1025,6 +1055,25 @@ async function loadFacts(id, seq = selectionSeq, epoch = sessionState.epoch) {
 	}
 }
 
+// 首次加载取最新窗口。已有游标时，连续取完正向分页再统一更新总数。
+async function loadDelta(id, kind, cursor, current) {
+	const rows = [];
+	for (;;) {
+		const page = await call("session", kind, {
+			session_id: id,
+			...(cursor > 0 ? { after_seq: cursor } : {}),
+			limit: FACTS_PAGE,
+		});
+		if (!current()) return null;
+		const items = page?.[kind] || [];
+		rows.push(...items);
+		if (!cursor || !page?.has_more) return { ...page, [kind]: rows };
+		const next = Number(items.at(-1)?.seq);
+		if (!(next > cursor)) throw new Error("会话增量游标未推进");
+		cursor = next;
+	}
+}
+
 // loadNewMessages 从当前 message cursor 之后增量拉取；不替换已加载窗口。
 async function loadNewMessages(id, seq = selectionSeq, epoch = sessionState.epoch) {
 	if (!sessionState.isCurrent(epoch, id) || state.loading.messages) return null;
@@ -1033,12 +1082,9 @@ async function loadNewMessages(id, seq = selectionSeq, epoch = sessionState.epoc
 	state.loading.messages = true;
 	emit("state");
 	try {
-		const payload = await call("session", "messages", {
-			session_id: id,
-			...(cursor > 0 ? { after_seq: cursor } : {}),
-			limit: FACTS_PAGE,
-		});
-		if (seq !== selectionSeq || token !== messagesLoadToken || !sessionState.isCurrent(epoch, id)) return null;
+		const current = () => seq === selectionSeq && token === messagesLoadToken && sessionState.isCurrent(epoch, id);
+		const payload = await loadDelta(id, "messages", cursor, current);
+		if (!payload || !current()) return null;
 		let added = 0;
 		if (cursor > 0) {
 			added = sessionState.mergeMessages(payload?.messages);
@@ -1078,12 +1124,9 @@ async function loadNewFacts(id, seq = selectionSeq, epoch = sessionState.epoch) 
 	state.loading.facts = true;
 	emit("state");
 	try {
-		const payload = await call("session", "facts", {
-			session_id: id,
-			...(cursor > 0 ? { after_seq: cursor } : {}),
-			limit: FACTS_PAGE,
-		});
-		if (seq !== selectionSeq || token !== factsLoadToken || !sessionState.isCurrent(epoch, id)) return null;
+		const current = () => seq === selectionSeq && token === factsLoadToken && sessionState.isCurrent(epoch, id);
+		const payload = await loadDelta(id, "facts", cursor, current);
+		if (!payload || !current()) return null;
 		let added = 0;
 		if (cursor > 0) {
 			added = sessionState.mergeFacts(payload?.facts);
@@ -1273,6 +1316,7 @@ export async function deleteSession(id) {
 	const wasActive = state.sessionId === target;
 	try {
 		await call("session", "delete", { session_id: target });
+		followUps.clear(target);
 		state.tabs = state.tabs.filter((key) => key !== target);
 		saveTabState();
 		if (wasActive) {
@@ -1352,6 +1396,7 @@ export async function normalizeImageAttachments(files) {
 export function beginRollback(seq) {
 	const value = Number(seq) || 0;
 	if (value <= 0) return;
+	autoFollowUpTurn = null;
 	state.pendingRollbackSeq = value;
 	emit("state");
 }
@@ -1402,8 +1447,50 @@ export function isBusy() {
 	return !!turn && (turn.status === "streaming" || turn.status === "stopping");
 }
 
-function canSend() {
-	return !isBusy();
+const followUps = new FollowUps(tabStorage());
+let autoFollowUpTurn = null;
+
+export function pendingFollowUps() {
+	return followUps.items(state.sessionId);
+}
+
+export function followUpsActive() {
+	return !!autoFollowUpTurn && autoFollowUpTurn === currentTurn();
+}
+
+export function queueFollowUp(text) {
+	const input = String(text || "").trim();
+	const turn = currentTurn();
+	if (!input || !state.sessionId || state.pendingRollbackSeq || turn?.status !== "streaming") return false;
+	if (!pendingFollowUps().length && !turn.recovered) autoFollowUpTurn = turn;
+	followUps.add(state.sessionId, input);
+	emit("state");
+	return true;
+}
+
+export function removeFollowUp(item) {
+	if (!followUps.remove(state.sessionId, item)) return false;
+	if (!pendingFollowUps().length) autoFollowUpTurn = null;
+	emit("state");
+	return true;
+}
+
+export function pauseFollowUps() {
+	autoFollowUpTurn = null;
+	emit("state");
+}
+
+export function resumeFollowUps() {
+	const first = pendingFollowUps()[0];
+	if (!first || state.pendingRollbackSeq) return;
+	if (!isBusy()) {
+		void submitTurn(first.text, "", [], 0, first);
+		return;
+	}
+	const turn = currentTurn();
+	if (turn.status !== "streaming" || turn.recovered) return;
+	autoFollowUpTurn = turn;
+	emit("state");
 }
 
 function adopt(turn, sessionId) {
@@ -1554,9 +1641,13 @@ async function pollRunningTurns() {
 	}
 }
 
-export async function sendTurn(text, model = "", files = [], rollbackSeq = 0) {
+export function sendTurn(text, model = "", files = [], rollbackSeq = 0) {
+	return submitTurn(text, model, files, rollbackSeq);
+}
+
+async function submitTurn(text, model, files, rollbackSeq, queuedItem) {
 	const input = String(text || "").trim();
-	if (!input || !canSend()) return false;
+	if (!input || isBusy()) return false;
 	const workspace = state.meta?.workspace || state.workspace;
 	if (!workspace) {
 		reportError("发送", new Error("请先选择工作区"));
@@ -1564,6 +1655,9 @@ export async function sendTurn(text, model = "", files = [], rollbackSeq = 0) {
 	}
 	clearError();
 
+	// 通过发送前检查后同步取出队首，不能消费回退标记或重复发送同一条。
+	if (queuedItem && (state.pendingRollbackSeq || pendingFollowUps()[0] !== queuedItem
+		|| !followUps.remove(state.sessionId, queuedItem))) return false;
 	const previous = currentTurn();
 	if (previous) state.turns.delete(previous.key);
 
@@ -1595,6 +1689,7 @@ export async function sendTurn(text, model = "", files = [], rollbackSeq = 0) {
 		finished: false,
 	};
 	state.turns.set(key, turn);
+	autoFollowUpTurn = queuedItem && pendingFollowUps().length ? turn : null;
 	startTurnPoll();
 	emit("state");
 
@@ -1623,17 +1718,11 @@ export async function sendTurn(text, model = "", files = [], rollbackSeq = 0) {
 					pollRunningTurns();
 					// 新会话在 started 时已有 baseline facts；先加载一次，
 					// 避免记录面板在整个 turn 内显示“还没有 facts”。
-					if (state.sessionId === turn.sessionId) void refreshCurrent();
+					if (state.sessionId === turn.sessionId) void refreshCurrent({ snapshot: boundary > 0 });
 					return;
 				}
 				if (event?.method === "progress") {
-					turn.progress = {
-						step: Number(payload.step) || 0,
-						maxSteps: Number(payload.max_steps) || 0,
-						planDone: Number(payload.plan_done) || 0,
-						planTotal: Number(payload.plan_total) || 0,
-					};
-					emit("state");
+					updateTurnProgress(turn, payload);
 					return;
 				}
 				if (event?.method !== "chunk") return;
@@ -1650,10 +1739,7 @@ export async function sendTurn(text, model = "", files = [], rollbackSeq = 0) {
 		const resultId = typeof result?.session_id === "string" && result.session_id
 			? result.session_id
 			: turn.sessionId;
-		if (resultId) {
-			adopt(turn, resultId);
-			if (!state.sessionId) state.sessionId = resultId;
-		}
+		if (resultId) adopt(turn, resultId);
 		const assistantMessages = Array.isArray(result?.messages)
 			? result.messages.filter((message) => message?.role === "assistant")
 			: [];
@@ -1668,20 +1754,24 @@ export async function sendTurn(text, model = "", files = [], rollbackSeq = 0) {
 		turn.status = "done";
 		reconcileTurnMessages(turn);
 		// 模型已由 agent 写回 session meta，解除本地选择的保护。
-		state.modelTouched = false;
+		if (currentTurn() === turn) state.modelTouched = false;
 		emit("state");
 
 		await refreshSessions();
-		if (resultId && state.sessionId === resultId) {
+		if (resultId && currentTurn() === turn) {
 			await waitForIdleLoads();
-			await refreshCurrent({ snapshot: boundary > 0 });
+			if (currentTurn() === turn) await refreshCurrent({ snapshot: boundary > 0 });
 			reconcileTurnMessages(turn);
 		}
 		notifyTurnSettled(resultId, "done");
+		if (autoFollowUpTurn === turn) {
+			autoFollowUpTurn = null;
+			if (resultId === state.sessionId && currentTurn() === turn) resumeFollowUps();
+		}
 		// 只有 durable assistant 消息已经落地（或草稿为空）才移除 turn；
 		// 否则保留最终草稿，避免增量尚未加载时内容从界面消失。
 		const durableAssistant = latestAssistantMessageForTurn(turn);
-		if (durableAssistant || (!turn.assistantText && !turn.assistantReasoning)) {
+		if (state.turns.get(turn.key) === turn && (durableAssistant || (!turn.assistantText && !turn.assistantReasoning))) {
 			state.turns.delete(turn.key);
 		}
 		stopTurnPollIfIdle();
@@ -1690,8 +1780,10 @@ export async function sendTurn(text, model = "", files = [], rollbackSeq = 0) {
 		const cancelled = error?.code === "call_cancelled" || turn.status === "stopping";
 		// 浏览器的 job HTTP 流断开时，Host 侧 turn 可能还在继续。此时
 		// 不要把它标成 error 或删除，改为恢复 watch + 轮询 durable 消息。
-		if (!cancelled && turn.callId && await hostCallRunning(turn.callId)) {
-			turn.status = "streaming";
+		const running = !cancelled && turn.callId && await hostCallRunning(turn.callId);
+		// 核对 Host 状态期间也可能有新追问入队，核对结束后再解除自动发送。
+		if (autoFollowUpTurn === turn) autoFollowUpTurn = null;
+		if (running) {
 			turn.recovered = true;
 			turn.watchFailed = false;
 			turn.finished = false;
@@ -1700,14 +1792,15 @@ export async function sendTurn(text, model = "", files = [], rollbackSeq = 0) {
 			void watchRecoveredCall(turn);
 			return true;
 		}
-		turn.status = cancelled ? "stopped" : "error";
-		turn.error = cancelled ? "" : errorMessage(error);
-		turn.errorCode = cancelled ? "" : errorCode(error);
+		const stopped = cancelled || turn.status === "stopping";
+		turn.status = stopped ? "stopped" : "error";
+		turn.error = stopped ? "" : errorMessage(error);
+		turn.errorCode = stopped ? "" : errorCode(error);
 		emit("state");
 		await refreshSessions();
-		if (turn.sessionId && state.sessionId === turn.sessionId) {
+		if (turn.sessionId && currentTurn() === turn) {
 			await waitForIdleLoads();
-			await refreshCurrent({ snapshot: boundary > 0 });
+			if (currentTurn() === turn) await refreshCurrent({ snapshot: boundary > 0 });
 			reconcileTurnMessages(turn);
 		}
 		notifyTurnSettled(turn.sessionId, turn.status);
@@ -1719,14 +1812,14 @@ export async function sendTurn(text, model = "", files = [], rollbackSeq = 0) {
 			&& terminal
 			&& Number(terminal.seq) > Number(lastUser.seq));
 		const visible = turn.sessionId ? state.sessionId === turn.sessionId : state.sessionId === "";
-		if (persisted) {
+		if (persisted && state.turns.get(turn.key) === turn) {
 			state.turns.delete(turn.key);
 			stopTurnPollIfIdle();
 			emit("state");
 		} else {
 			stopTurnPollIfIdle();
 			emit("state");
-			if (visible && cancelled) notify("已停止生成");
+			if (visible && stopped) notify("已停止生成");
 		}
 	}
 	return true;
@@ -1740,6 +1833,7 @@ export async function stopTurn() {
 		return;
 	}
 	turn.status = "stopping";
+	autoFollowUpTurn = null;
 	emit("state");
 	try {
 		await call("loop", "cancel", { session_id: turn.sessionId });

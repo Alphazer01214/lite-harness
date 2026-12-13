@@ -74,11 +74,7 @@ func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) e
 	if model == "" {
 		model = strings.TrimSpace(in.Model)
 	}
-	checkpoint := ""
-	if in.Meta.Budget != nil {
-		checkpoint = strings.TrimSpace(in.Meta.Budget.Checkpoint)
-	}
-	guard := failureGuardSummary(facts)
+	finalStep := isFinalStep(in.Meta.Budget)
 	hints := runtimeHints{}
 	if vision, ok := p.modelVision(ctx, model); ok {
 		hints.ModelVision = &vision
@@ -91,9 +87,12 @@ func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) e
 	if err != nil {
 		return prompterError("write baseline facts", err)
 	}
-	tools, err := p.modelTools(ctx)
-	if err != nil {
-		return prompterError("load tool definitions", err)
+	tools := newToolCatalog(0, []pluginsdk.Tool{})
+	if !finalStep {
+		tools, err = p.modelTools(ctx)
+		if err != nil {
+			return prompterError("load tool definitions", err)
+		}
 	}
 
 	messages := projectMessages(facts)
@@ -113,7 +112,7 @@ func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) e
 	}
 	// 压缩会重新投影 messages，这里再裁一次，确保图片预算在两条路径上都生效。
 	messages = trimToolImages(messages, p.currentConfig().maxContextImages())
-	messages = appendHarnessHints(messages, checkpoint, guard)
+	messages = appendStepHints(messages, in.Meta.Budget, facts)
 	snapshot := buildSnapshotMeta(sessionID, model, baseline, messages, tools)
 	p.writeSnapshot(ctx, sessionID, snapshot)
 	p.rememberContext(sessionID, turnID, model, messages, tools, snapshot)
@@ -348,29 +347,19 @@ func (p *plugin) sessionInfo(ctx context.Context, sessionID string) (sessionInfo
 }
 
 func (p *plugin) sessionFacts(ctx context.Context, sessionID string) ([]sessionFact, error) {
-	payload, err := json.Marshal(factsReq{
-		SessionID: sessionID,
-		Types: []string{
-			factTypeMessage,
-			factTypeSystemPrompt,
-			factTypeRuntimeContext,
-			factTypePlan,
-			factTypeContextCompaction,
-			factTypeUsage,
-		},
+	return loadContextFacts(sessionID, func(req factsReq) (factsResp, error) {
+		var out factsResp
+		payload, err := json.Marshal(req)
+		if err != nil {
+			return out, err
+		}
+		raw, err := p.sdk.Call(ctx, "session", "facts", payload)
+		if err != nil {
+			return out, err
+		}
+		err = json.Unmarshal(raw, &out)
+		return out, err
 	})
-	if err != nil {
-		return nil, err
-	}
-	raw, err := p.sdk.Call(ctx, "session", "facts", payload)
-	if err != nil {
-		return nil, err
-	}
-	var out factsResp
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, err
-	}
-	return out.Facts, nil
 }
 
 func (p *plugin) appendFacts(ctx context.Context, sessionID string, facts []factIn) ([]int, error) {

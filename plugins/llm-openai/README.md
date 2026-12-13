@@ -33,6 +33,9 @@ OpenAI 请求在顶层携带 `model`，不写入 `messages`。
 ## 流式事件
 
 `llm.stream` 发出 `llm.chunk` 事件。
+流以 `[DONE]` 或正常的 `finish_reason` 结束。
+正常原因包括 `stop`、`tool_calls` 和 `function_call`。
+缺少结束标志或数据损坏时，丢弃未完成的工具调用并返回错误。
 事件的 `channel` 只有 `thinking` 和 `content`。
 
 | Channel | 说明 |
@@ -171,7 +174,7 @@ http(s) `File.URL` 直接透传。非 vision 模型带图时请求被拒绝，�
 |---|---|
 | `llm_upstream_error` | 上游连接失败、非 2xx 或流解析失败；传输细节只写 Host 日志 |
 | `llm_timeout` | 请求总超时或流空闲超时 |
-| `llm_output_limit_exceeded` | 响应超过 `max_response_bytes` |
+| `llm_output_limit_exceeded` | 响应超过 `max_response_bytes` 或模型达到输出 Token 上限 |
 | `llm_vision_unsupported` | 非 vision 模型携带图片附件 |
 | `llm_config_invalid` | 配置校验失败（模型/供应商引用、参数非负） |
 

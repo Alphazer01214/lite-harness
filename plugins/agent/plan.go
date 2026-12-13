@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
@@ -136,12 +138,21 @@ func (p *plugin) handlePlanUpdate(ctx context.Context, req *pluginsdk.Request) (
 		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, err.Error())
 	}
 	note := strings.TrimSpace(args.Note)
-	if len(note) > maxPlanNote {
+	if utf8.RuneCountInString(note) > maxPlanNote {
 		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "note exceeds 1000 characters")
 	}
 
 	turnID := p.currentTurnID(sessionID)
 	rendered := renderPlan(items, note)
+	if turnID != "" {
+		p.mu.Lock()
+		prev := p.plans[sessionID]
+		p.mu.Unlock()
+		// 相同内容重试只返回现有计划，保留真实的最后变更步数。
+		if prev.TurnID == turnID && prev.Note == note && slices.Equal(prev.Items, items) {
+			return planToolResult(rendered, items, turnID)
+		}
+	}
 	meta, err := json.Marshal(map[string]any{
 		"items":   items,
 		"note":    note,
@@ -166,7 +177,10 @@ func (p *plugin) handlePlanUpdate(ctx context.Context, req *pluginsdk.Request) (
 	p.mu.Lock()
 	p.plans[sessionID] = planSnapshot{Items: items, Note: note, TurnID: turnID, Seq: seq}
 	p.mu.Unlock()
+	return planToolResult(rendered, items, turnID)
+}
 
+func planToolResult(rendered string, items []planItem, turnID string) (json.RawMessage, error) {
 	result := map[string]any{
 		"content":   rendered,
 		"is_error":  false,
@@ -200,7 +214,12 @@ func (p *plugin) handlePlanGet(ctx context.Context, req *pluginsdk.Request) (jso
 		if loaded != nil {
 			snapshot = *loaded
 			p.mu.Lock()
-			p.plans[sessionID] = snapshot
+			// 读取历史期间可能已收到同一会话的新计划。
+			if current, exists := p.plans[sessionID]; exists {
+				snapshot = current
+			} else {
+				p.plans[sessionID] = snapshot
+			}
 			p.mu.Unlock()
 			ok = true
 		}
@@ -222,6 +241,7 @@ func (p *plugin) loadPlanFromSession(ctx context.Context, sessionID string) (*pl
 	payload, err := json.Marshal(map[string]any{
 		"session_id": sessionID,
 		"types":      []string{factTypePlan},
+		"limit":      1,
 	})
 	if err != nil {
 		return nil, pluginsdk.ErrCode(pluginsdk.CodeHandlerError, err.Error())
@@ -303,13 +323,20 @@ func normalizePlanItems(items []planItem) ([]planItem, error) {
 		return nil, fmt.Errorf("items must not exceed %d entries", maxPlanItems)
 	}
 	out := make([]planItem, 0, len(items))
-	seen := make(map[string]bool, len(items))
+	// 预留所有显式 ID，避免位置编号占用后续条目的 ID。
+	owner := make(map[string]int, len(items))
+	for i, item := range items {
+		id := strings.TrimSpace(item.ID)
+		if _, exists := owner[id]; id != "" && !exists {
+			owner[id] = i
+		}
+	}
 	for index, item := range items {
 		text := strings.TrimSpace(item.Text)
 		if text == "" {
 			return nil, fmt.Errorf("items[%d].text is required", index)
 		}
-		if len(text) > maxPlanItemText {
+		if utf8.RuneCountInString(text) > maxPlanItemText {
 			return nil, fmt.Errorf("items[%d].text exceeds %d characters", index, maxPlanItemText)
 		}
 		status, ok := normalizePlanStatus(item.Status)
@@ -317,10 +344,15 @@ func normalizePlanItems(items []planItem) ([]planItem, error) {
 			return nil, fmt.Errorf("items[%d].status must be pending, in_progress or completed", index)
 		}
 		id := strings.TrimSpace(item.ID)
-		if id == "" || seen[id] {
-			id = strconv.Itoa(index + 1)
+		if id == "" || owner[id] != index {
+			for n := index + 1; ; n++ {
+				id = strconv.Itoa(n)
+				if _, taken := owner[id]; !taken {
+					owner[id] = index
+					break
+				}
+			}
 		}
-		seen[id] = true
 		out = append(out, planItem{ID: id, Text: text, Status: status})
 	}
 	return out, nil

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,7 @@ type store struct {
 	mu         sync.Mutex
 	f          *os.File
 	meta       Meta
+	index      []factOffset
 	factCnt    int
 	messageCnt int
 	nextSeq    int
@@ -77,7 +79,10 @@ func (s *store) recover() error {
 		return err
 	}
 	first := true
+	var offset int64
 	for i, line := range strings.Split(string(data), "\n") {
+		start, size := offset, len(line)
+		offset += int64(size) + 1
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -116,6 +121,7 @@ func (s *store) recover() error {
 			fmt.Fprintf(os.Stderr, "session: skip corrupt line %s:%d: %v\n", s.id, i+1, err)
 			continue
 		}
+		s.index = append(s.index, indexFact(fact, start, size))
 		s.factCnt++
 		if isMessageFact(fact) {
 			s.messageCnt++
@@ -129,6 +135,12 @@ func (s *store) recover() error {
 	}
 	if first {
 		return fmt.Errorf("session %s has no meta record", s.id)
+	}
+	// 完整但未换行的记录和损坏的末行都要隔开，避免吞掉下一次追加。
+	if data[len(data)-1] != '\n' {
+		if _, err := s.f.WriteString("\n"); err != nil {
+			return fmt.Errorf("session %s repair trailing newline: %w", s.id, err)
+		}
 	}
 	return nil
 }
@@ -180,6 +192,7 @@ func (s *store) appendBatch(ins []factIn) ([]int, int, error) {
 	addedMessages := 0
 	seqs := make([]int, 0, len(ins))
 	var b strings.Builder
+	entries := make([]factOffset, 0, len(ins))
 	for i, in := range ins {
 		ts := in.Timestamp
 		if ts <= 0 {
@@ -201,6 +214,7 @@ func (s *store) appendBatch(ins []factIn) ([]int, int, error) {
 		if err != nil {
 			return nil, s.nextSeq, err
 		}
+		entries = append(entries, indexFact(f, int64(b.Len()), len(line)))
 		b.Write(line)
 		b.WriteByte('\n')
 		seqs = append(seqs, f.Seq)
@@ -222,6 +236,10 @@ func (s *store) appendBatch(ins []factIn) ([]int, int, error) {
 		return nil, s.nextSeq, err
 	}
 
+	for _, entry := range entries {
+		entry.start += end
+		s.index = append(s.index, entry)
+	}
 	s.nextSeq = first + len(seqs)
 	s.factCnt += len(seqs)
 	s.messageCnt += addedMessages
@@ -285,8 +303,8 @@ func (s *store) addChild(childID string) (Meta, error) {
 
 // truncateAfter 保留 seq ≤ boundary 的 facts 并原地重写 JSONL。
 // 边界必须已存在且为 user message：工具调用与结果成对落在同一轮内，从 user
-// 消息回退不会拆散它们。重写复用同一个 fd（Truncate(0) 后 O_APPEND 从头写），
-// 避免换文件名导致其他进程持有的句柄失效。
+// 消息回退不会拆散它们。原先复用同一个 fd（Truncate(0) 后 O_APPEND 从头写），
+// 避免换文件名导致其他进程持有的句柄失效。现在先写临时文件，替换后重开句柄。
 func (s *store) truncateAfter(boundary int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -300,6 +318,7 @@ func (s *store) truncateAfter(boundary int) error {
 	}
 	meta := s.meta
 	var kept []string
+	var entries []factOffset
 	factCnt, messageCnt, nextSeq, lastTS := 0, 0, 1, int64(0)
 	boundaryOK := false
 	first := true
@@ -342,6 +361,7 @@ func (s *store) truncateAfter(boundary int) error {
 			continue
 		}
 		kept = append(kept, line)
+		entries = append(entries, indexFact(fact, 0, len(line)))
 		factCnt++
 		if isMessageFact(fact) {
 			messageCnt++
@@ -367,24 +387,47 @@ func (s *store) truncateAfter(boundary int) error {
 	var b strings.Builder
 	b.Write(metaLine)
 	b.WriteByte('\n')
-	for _, line := range kept {
+	for i, line := range kept {
+		entries[i].start = int64(b.Len())
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}
 	// O_APPEND 句柄在 Windows 上没有 FILE_WRITE_DATA 权限，不能用 f.Truncate；
-	// 改用独立句柄清零，本句柄的 O_APPEND 写入始终落在文件尾（即 0）。
-	if err := os.Truncate(s.path, 0); err != nil {
-		return err
-	}
-	if _, err := s.f.WriteString(b.String()); err != nil {
+	// 用独立句柄清零后再追加会留下空文件窗口，改为同目录替换。
+	if err := s.replaceLog(b.String()); err != nil {
 		return err
 	}
 	s.meta = meta
+	s.index = entries
 	s.factCnt = factCnt
 	s.messageCnt = messageCnt
 	s.nextSeq = nextSeq
 	s.lastTS = lastTS
 	return nil
+}
+
+// replaceLog 只在持有 s.mu 时调用。写入或同步失败时，原日志保持可用。
+func (s *store) replaceLog(data string) error {
+	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".rollback-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err = tmp.WriteString(data); err == nil {
+		err = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); err != nil || closeErr != nil {
+		return errors.Join(err, closeErr)
+	}
+
+	// Windows 替换前必须关闭原句柄。替换失败时重新打开原文件。
+	err = s.f.Close()
+	if err == nil {
+		err = os.Rename(tmp.Name(), s.path)
+	}
+	var openErr error
+	s.f, openErr = os.OpenFile(s.path, os.O_RDWR|os.O_APPEND, 0)
+	return errors.Join(err, openErr)
 }
 
 // readFacts 读取全部 fact（不含 meta 行），并在同一把锁内返回当前 nextSeq。

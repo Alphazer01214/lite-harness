@@ -17,7 +17,9 @@ Agent 接收 WebUI 输入，并驱动 Session、Prompter、LLM 与 Tools。
 | `plan.get` | 读取当前会话的最新计划 |
 
 `loop.turn` 接收 `workspace`、`session_id`、`user_input` 和 `model`。
-已有会话使用创建时的模型。
+已有会话沿用当前模型，也可在发送时切换。
+忙碌会话拒绝新回合时保留原模型。
+回退请求先校验附件，再回退并写入新的 `turn_start`。
 
 ## Agent Loop
 
@@ -31,13 +33,21 @@ Agent 按 `max_steps` 执行模型与工具循环。
 6. 将工具结果写成 `role=tool` 的 message Fact。
 7. 工具结果落库后继续下一轮模型调用。
 
-工具调用达到 `max_steps` 仍未结束时返回 `max_steps_exceeded`。
+达到 `max_steps` 时只接受最终回答。
+若模型仍请求调用工具，返回 `max_steps_exceeded`。
+仅有推理、没有正文、附件或工具调用时，返回 `llm_upstream_error`。
 
 ## 工具并行
 
 `tool_parallelism=auto` 时，同一模型步内的连续安全调用并发执行；其他调用形成屏障，单独执行。
 工具结果始终按 `tool_calls` 原顺序写入 Session，与完成顺序无关。
+模型省略调用 ID 时，按整个模型步的调用顺序补齐。
 并发上限由 `max_parallel_tools` 控制。
+每批结束后依次保存结果，再开始下一批。
+每个结果独立写入，避免多个大结果挤进同一帧。
+取消时停止调度新工具，已返回的结果仍会尝试保存。
+每批保存结果共用 5 秒超时。
+并行执行出现致命错误时保留触发取消的原始错误。
 
 默认安全集是 `file_read`、`file_glob`、`file_grep` 和 `subagent`。
 `shell_execute`、`python_execute`、`mcp_call`、`file_write` 和 `file_edit` 默认串行。
@@ -58,7 +68,9 @@ Agent 在每个模型步把 `budget` 放进 `llm.stream` 的 `meta`：
 
 同一检查点在一个 turn 内只触发一次。Agent 只产出原因字符串，Prompter 把它作为一次性消息附加到本次模型请求，不写 runtime context。
 计划存在未完成项时，检查点会附带“计划已 N 步未更新”的提醒，要求调用 `update_plan`。
-检查点同时发出 `loop.progress` 事件，携带 `step`、`max_steps`、`elapsed_ms` 和计划完成数；Session UI 在聊天状态中显示“第 N/M 步 · 计划 x/y”。
+每个模型步开始时发出 `loop.progress` 事件。
+事件携带 `step`、`max_steps`、`elapsed_ms` 和计划完成数。
+Session UI 在聊天状态中显示“第 N/M 步 · 计划 x/y”。
 
 ## Plan
 
@@ -66,6 +78,10 @@ Agent 通过 `plan` Capability 暴露 `update_plan` 工具。
 `plan.update` 接收 `items` 和可选 `note`，写入 `type=plan` 的 Fact。
 Fact 的 `role` 为 `host`，`meta` 包含 `items`、`note` 和 `turn_id`。
 `items` 状态为 `pending`、`in_progress` 或 `completed`。
+条目和备注上限分别为 200 和 1000 个 Unicode 码点。
+省略或重复的条目 ID 会避开显式 ID，按位置分配可用编号。
+同一活动回合再次提交相同条目和备注时，直接返回已有计划。
+这类重试不追加计划 Fact，也不重置计划变更步数。
 
 最新 `plan` Fact 由 Prompter 注入模型上下文。
 Agent UI 提供 `agent-plan` 组件，挂载在 bottom slot。
@@ -87,6 +103,9 @@ top slot 由 Host 保留，插件组件不能挂载。
 Agent 会插入一次“最终回答被拦截”的检查点并继续循环：
 模型需要完成剩余项，或调用 `update_plan` 如实记录已完成/受阻状态。
 同一 turn 只拦截一次，避免死循环；旧 turn 的计划不会拦截新 turn。
+拦截发生在写入助手消息之前，保留本步用量。
+草稿可能在流式输出时短暂可见。
+它不会进入会话历史，也不会出现在 `loop.turn` 返回的消息中。
 
 ## Usage
 
