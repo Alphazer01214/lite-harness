@@ -129,7 +129,6 @@ powershell -File scripts\build.ps1
 
 ## 文档
 
-- [技术日志](TECHLOG.md) 记录各轮改动、验证结果和已知限制。
 - [ARCHITECTURE.md](ARCHITECTURE.md)：平台结构
 - [CONTEXT.md](CONTEXT.md)：平台术语
 - [CONSTRAINT.md](CONSTRAINT.md)：协作规则

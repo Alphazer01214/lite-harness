@@ -25,6 +25,7 @@
 
 | 文档 | 主题 |
 |---|---|
+| [2026-12-13-agent-execution-session-recovery-technical-log.md](2026-12-13-agent-execution-session-recovery-technical-log.md) | 当前实现：Agent 长任务执行、会话恢复、排队追问、重复探索提醒与交付检查 |
 | [2026-12-02-ui-theme-toolcall-overhaul.md](2026-12-02-ui-theme-toolcall-overhaul.md) | 当前实现：deepseek 风格浅/深色主题、插件图 SVG 修复、工具调用折叠卡片、多模态渲染、Markdown 增强与面板统一 |
 | [2026-11-10-webui-call-recovery-implementation-log.md](2026-11-10-webui-call-recovery-implementation-log.md) | 当前实现：Host Call Registry、attach 重放、UI 总线游标与会话刷新恢复 |
 | [2026-11-09-p2-fixes.md](2026-11-09-p2-fixes.md) | 当前实现：P2 修复（运行期元数据、日志收敛/轮转、LLM 超时、错误展示、shell 契约） |
