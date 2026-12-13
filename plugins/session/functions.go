@@ -91,8 +91,8 @@ func (p *plugin) info(ctx context.Context, req *infoReq) (*infoResp, error) {
 	if err != nil {
 		return nil, err
 	}
-	meta, factCnt, messageCnt, nextSeq, _ := st.snapshot()
-	return &infoResp{Meta: meta, FactCnt: factCnt, MessageCnt: messageCnt, NextSeq: nextSeq}, nil
+	info := st.snapshot()
+	return &info, nil
 }
 
 func validateFacts(facts []factIn) error {
@@ -181,7 +181,7 @@ func (p *plugin) truncateSession(ctx context.Context, req *truncateReq) (*trunca
 		}
 		return nil, errHandler(err)
 	}
-	_, _, _, nextSeq, _ := st.snapshot()
+	nextSeq := st.snapshot().NextSeq
 	return &truncateResp{
 		SessionId: st.id,
 		Truncated: true,
@@ -200,7 +200,7 @@ func (p *plugin) forkSession(ctx context.Context, req *forkReq) (*forkResp, erro
 	if err != nil {
 		return nil, err
 	}
-	sourceMeta, _, _, _, _ := st.snapshot()
+	sourceMeta := st.snapshot().Meta
 	facts, _, err := st.readFacts()
 	if err != nil {
 		return nil, errHandler(err)
@@ -273,7 +273,7 @@ func (p *plugin) forkSession(ctx context.Context, req *forkReq) (*forkResp, erro
 	if _, err := st.addChild(newMeta.SessionId); err != nil {
 		return nil, errHandler(err)
 	}
-	parentMeta, _, _, _, _ := st.snapshot()
+	parentMeta := st.snapshot().Meta
 	p.mu.Lock()
 	p.index[st.id] = parentMeta
 	p.mu.Unlock()
@@ -399,12 +399,7 @@ func (p *plugin) listSessions(ctx context.Context, req *listReq) (*listResp, err
 		}
 		summary := sessionSummary{Meta: meta}
 		if st := p.reg[id]; st != nil {
-			current, factCnt, messageCnt, nextSeq, lastTs := st.snapshot()
-			summary.Meta = current
-			summary.FactCnt = factCnt
-			summary.MessageCnt = messageCnt
-			summary.NextSeq = nextSeq
-			summary.LastTs = lastTs
+			summary = st.snapshot().sessionSummary
 		}
 		out = append(out, summary)
 	}

@@ -28,11 +28,16 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 	turnCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	sessionID, model, err := p.ensureSession(turnCtx, in, input)
+	session, err := p.ensureSession(turnCtx, in, input)
 	if err != nil {
 		return nil, err
 	}
 
+	sessionID, model := session.SessionId, session.Model
+	workspace := in.Workspace
+	if strings.TrimSpace(workspace) == "" {
+		workspace = session.Workspace
+	}
 	turnID := p.newTurnID()
 	if err := p.registerTurn(sessionID, turnID, cancel); err != nil {
 		return nil, err
@@ -67,7 +72,7 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 	startMeta, err := json.Marshal(turnStartMeta{
 		TurnId:    turnID,
 		RequestID: in.RequestID,
-		Workspace: in.Workspace,
+		Workspace: workspace,
 		Model:     model,
 	})
 	if err != nil {
@@ -151,7 +156,7 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 			_ = p.sdk.EmitWithID(r.ID, "loop", "progress", encoded)
 		}
 
-		reply, err := p.callLLM(turnCtx, r.ID, sessionID, turnID, in.Workspace, model, budget)
+		reply, err := p.callLLM(turnCtx, r.ID, sessionID, turnID, workspace, model, budget)
 		if err != nil {
 			return nil, err
 		}
@@ -219,7 +224,7 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 			)
 		}
 
-		resultSeqs, execErr := p.executeToolCalls(turnCtx, sessionID, in.Workspace, toolCalls)
+		resultSeqs, execErr := p.executeToolCalls(turnCtx, sessionID, workspace, toolCalls)
 		seqs = append(seqs, resultSeqs...)
 		if execErr != nil {
 			return nil, execErr
@@ -232,28 +237,28 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 	)
 }
 
-func (p *plugin) ensureSession(ctx context.Context, in *fromWebUI, input string) (string, string, error) {
+func (p *plugin) ensureSession(ctx context.Context, in *fromWebUI, input string) (sessionMeta, error) {
 	id := strings.TrimSpace(in.SessionId)
 	if id != "" {
 		payload, err := json.Marshal(sessionInfoReq{SessionId: id})
 		if err != nil {
-			return "", "", err
+			return sessionMeta{}, err
 		}
 		raw, err := p.sdk.Call(ctx, "session", "info", payload)
 		if err == nil {
 			var info sessionInfoResp
 			if err := json.Unmarshal(raw, &info); err != nil {
-				return "", "", err
+				return sessionMeta{}, err
 			}
-			return info.SessionId, info.Model, nil
+			return info.sessionMeta, nil
 		}
 		if pluginsdk.Code(err) != codeSessionNotFound || in.RollbackSeq > 0 {
-			return "", "", err
+			return sessionMeta{}, err
 		}
 	}
 
 	if in.RollbackSeq > 0 {
-		return "", "", pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "rollback requires an existing session")
+		return sessionMeta{}, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "rollback requires an existing session")
 	}
 	payload, err := json.Marshal(sessionCreateReq{
 		Title:     titleFromInput(input),
@@ -262,17 +267,17 @@ func (p *plugin) ensureSession(ctx context.Context, in *fromWebUI, input string)
 		Model:     strings.TrimSpace(in.Model),
 	})
 	if err != nil {
-		return "", "", err
+		return sessionMeta{}, err
 	}
 	raw, err := p.sdk.Call(ctx, "session", "create", payload)
 	if err != nil {
-		return "", "", err
+		return sessionMeta{}, err
 	}
 	var meta sessionMeta
 	if err := json.Unmarshal(raw, &meta); err != nil {
-		return "", "", err
+		return sessionMeta{}, err
 	}
-	return meta.SessionId, meta.Model, nil
+	return meta, nil
 }
 
 // syncSessionModel 实现会话内切换模型：请求里带了不同模型时写回 session meta，
@@ -422,6 +427,7 @@ func (p *plugin) appendUsage(
 		PromptTokens:     reply.Usage.PromptTokens,
 		CompletionTokens: reply.Usage.CompletionTokens,
 		TotalTokens:      reply.Usage.TotalTokens,
+		CachedTokens:     reply.Usage.CachedTokens,
 	})
 	if err != nil {
 		return nil, err

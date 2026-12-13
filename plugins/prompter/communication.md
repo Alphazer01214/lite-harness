@@ -40,7 +40,17 @@ Context 面板始终传入当前活动会话的 `session_id`。
   "model": "deepseek-chat",
   "source": "live",
   "assembled_at": "RFC3339",
+  "session_usage": {
+    "requests": 3,
+    "prompt_tokens": 30000,
+    "completion_tokens": 2000,
+    "total_tokens": 32000,
+    "cached_tokens": 14000,
+    "cache_prompt_tokens": 20000,
+    "cache_hit_percent": 70
+  },
   "usage": {
+    "cached_tokens": 10000,
     "prompt_tokens": 12345,
     "completion_tokens": 678,
     "total_tokens": 13023,
@@ -69,7 +79,9 @@ Context 面板始终传入当前活动会话的 `session_id`。
 
 `source` 取 `live` / `derived` / `none`。
 
-三个 token 字段来自该会话最近一条 `usage` Fact，由 Agent 在每次模型调用后写入。
+`session_usage` 沿用 [Session 的会话用量](../session/README.md#会话用量)。
+`usage` 展示最近一次常规调用的用量。
+`usage.cached_tokens` 仅在上报有效命中数据时返回。
 没有 `usage` Fact 时三个字段省略，`percent` 也为 0。
 `live` 视图只采用 `turn_id` 与缓存装配一致的用量。
 不返回 token 估算值，也不返回消息级 token 数；估算只用于压缩预算。

@@ -254,7 +254,7 @@ func TestStreamReturnsProviderUsage(t *testing.T) {
 		stream := strings.Join([]string{
 			`data: {"choices":[{"delta":{}}]}`,
 			``,
-			`data: {"choices":[],"usage":{"prompt_tokens":120,"completion_tokens":30,"total_tokens":150}}`,
+			`data: {"choices":[],"usage":{"prompt_tokens":120,"completion_tokens":30,"total_tokens":150,"prompt_tokens_details":{"cached_tokens":90}}}`,
 			``,
 			`data: [DONE]`,
 			``,
@@ -281,7 +281,7 @@ func TestStreamReturnsProviderUsage(t *testing.T) {
 	if resp.Usage == nil {
 		t.Fatal("usage missing from stream response")
 	}
-	if resp.Usage.PromptTokens != 120 || resp.Usage.CompletionTokens != 30 || resp.Usage.TotalTokens != 150 {
+	if resp.Usage.PromptTokens != 120 || resp.Usage.CompletionTokens != 30 || resp.Usage.TotalTokens != 150 || resp.Usage.CachedTokens == nil || *resp.Usage.CachedTokens != 90 {
 		t.Fatalf("usage = %+v", resp.Usage)
 	}
 	if !strings.Contains(string(requestBody), `"stream_options":{"include_usage":true}`) {
@@ -571,5 +571,23 @@ func TestStreamPerRequestTimeoutOverride(t *testing.T) {
 	})
 	if pluginsdk.Code(err) != codeLLMTimeout {
 		t.Fatalf("idle override code = %q err = %v, want %s", pluginsdk.Code(err), err, codeLLMTimeout)
+	}
+}
+
+func TestCacheUsageCompatibility(t *testing.T) {
+	for _, tc := range []struct {
+		extra string
+		want  int
+	}{
+		{`"prompt_cache_hit_tokens":12`, 12},
+		{`"prompt_cache_hit_tokens":9,"prompt_tokens_details":{"cached_tokens":0}`, 0},
+		{`"prompt_tokens_details":{}`, -1},
+		{`"prompt_cache_hit_tokens":21`, -1},
+	} {
+		stream := `data: {"choices":[],"usage":{"prompt_tokens":20,"completion_tokens":3,` + tc.extra + "}}\n\ndata: [DONE]\n\n"
+		_, u, err := readSSE(strings.NewReader(stream), func(string, string) error { return nil })
+		if err != nil || u.TotalTokens != 23 || (tc.want < 0) != (u.CachedTokens == nil) || (u.CachedTokens != nil && *u.CachedTokens != tc.want) {
+			t.Errorf("%s got %+v, err=%v", tc.extra, u, err)
+		}
 	}
 }

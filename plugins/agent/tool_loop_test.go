@@ -13,16 +13,17 @@ import (
 )
 
 type toolLoopHost struct {
-	reader    *os.File
-	writer    *os.File
-	mu        sync.Mutex
-	calls     []string
-	appends   []json.RawMessage
-	updates   []json.RawMessage
-	truncates []json.RawMessage
-	llmReq    []json.RawMessage
-	llm       int
-	reply     func(int) json.RawMessage
+	reader         *os.File
+	writer         *os.File
+	mu             sync.Mutex
+	calls          []string
+	appends        []json.RawMessage
+	updates        []json.RawMessage
+	truncates      []json.RawMessage
+	llmReq         []json.RawMessage
+	toolWorkspaces []string
+	llm            int
+	reply          func(int) json.RawMessage
 }
 
 func (h *toolLoopHost) record(call string) {
@@ -107,6 +108,15 @@ func (h *toolLoopHost) run(t *testing.T) {
 		case "session.messages":
 			payload = json.RawMessage(`{"messages":[]}`)
 		case "tool.call":
+			var in struct {
+				Workspace string `json:"workspace"`
+			}
+			if err := json.Unmarshal(frame.Payload, &in); err != nil {
+				t.Error(err)
+			}
+			h.mu.Lock()
+			h.toolWorkspaces = append(h.toolWorkspaces, in.Workspace)
+			h.mu.Unlock()
 			payload = json.RawMessage(`{"content":"listing","is_error":false,"truncated":true,"meta":{"count":2}}`)
 		case "llm.stream":
 			h.mu.Lock()
@@ -118,9 +128,9 @@ func (h *toolLoopHost) run(t *testing.T) {
 			if reply != nil {
 				payload = reply(llmCall)
 			} else if llmCall == 1 {
-				payload = json.RawMessage(`{"model":"model-a","usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12},"messages":[{"role":"assistant","text":"","tool_calls":[{"id":"call-1","type":"function","function_call":{"name":"file_glob","arguments":"{\"pattern\":\"*.go\"}"}}]}]}`)
+				payload = json.RawMessage(`{"model":"model-a","usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12,"cached_tokens":0},"messages":[{"role":"assistant","text":"","tool_calls":[{"id":"call-1","type":"function","function_call":{"name":"file_glob","arguments":"{\"pattern\":\"*.go\"}"}}]}]}`)
 			} else {
-				payload = json.RawMessage(`{"model":"model-a","usage":{"prompt_tokens":20,"completion_tokens":3,"total_tokens":23},"messages":[{"role":"assistant","text":"done"}]}`)
+				payload = json.RawMessage(`{"model":"model-a","usage":{"prompt_tokens":20,"completion_tokens":3,"total_tokens":23,"cached_tokens":16},"messages":[{"role":"assistant","text":"done"}]}`)
 			}
 		default:
 			t.Errorf("unexpected call %s", call)
@@ -198,7 +208,7 @@ func TestAgentLoopExecutesToolCallsAndContinues(t *testing.T) {
 	if got := host.appendCount(`"type":"usage"`); got != 2 {
 		t.Fatalf("usage fact count = %d, want 2; appends=%v", got, host.appends)
 	}
-	if !host.hasAppend(`"type":"usage","role":"host","meta":{"turn_id"`) || !host.hasAppend(`"total_tokens":23`) {
+	if !host.hasAppend(`"cached_tokens":16`) || !host.hasAppend(`"cached_tokens":0`) || !host.hasAppend(`"type":"usage","role":"host","meta":{"turn_id"`) || !host.hasAppend(`"total_tokens":23`) {
 		t.Fatalf("usage meta not recorded; appends=%v", host.appends)
 	}
 
@@ -421,5 +431,24 @@ func TestNormalizeImageFiles(t *testing.T) {
 	url := []pluginsdk.File{{Name: "a.png", Mime: "image/png", URL: "https://example.com/a.png"}}
 	if out, err = normalizeImageFiles(url); err != nil || len(out) != 1 {
 		t.Fatalf("url image rejected: %v, %v", out, err)
+	}
+}
+
+func TestTurnUsesSessionWorkspaceWhenOmitted(t *testing.T) {
+	for _, id := range []string{"", "s-test"} {
+		p, h := newToolLoopPlugin(t, 3)
+		_, err := p.turn(context.Background(), &pluginsdk.Request{ID: "workspace"}, &fromWebUI{SessionId: id, UserInput: "read"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(h.llmRequest(0)), `"workspace":"/tmp"`) || !h.hasAppend(`"workspace":"/tmp"`) {
+			t.Fatalf("session %q: workspace missing from model or turn metadata", id)
+		}
+		h.mu.Lock()
+		got := strings.Join(h.toolWorkspaces, ",")
+		h.mu.Unlock()
+		if got != "/tmp" {
+			t.Fatalf("session %q: tool workspace = %q", id, got)
+		}
 	}
 }

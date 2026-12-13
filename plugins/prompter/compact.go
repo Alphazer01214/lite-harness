@@ -368,16 +368,15 @@ func compactionSectionBody(summary, heading string) string {
 
 func (p *plugin) summarize(
 	ctx context.Context,
-	contextID, model string,
+	in compactRequest,
 	replay []pluginsdk.ChatMessage,
-	tools []pluginsdk.Tool,
 	coveredTokens, maxChars int,
 ) (string, error) {
 	input := make([]pluginsdk.ChatMessage, 0, len(replay)+1)
 	input = append(input, replay...)
 	input = append(input, pluginsdk.ChatMessage{Role: pluginsdk.RoleUser, Text: compactionInstruction})
 
-	message, err := p.requestCompactionSummary(ctx, contextID, model, input, tools)
+	message, err := p.requestCompactionSummary(ctx, in, input)
 	if err != nil {
 		return "", err
 	}
@@ -396,16 +395,16 @@ func (p *plugin) summarize(
 
 func (p *plugin) requestCompactionSummary(
 	ctx context.Context,
-	contextID, model string,
+	in compactRequest,
 	messages []pluginsdk.ChatMessage,
-	tools []pluginsdk.Tool,
 ) (pluginsdk.ChatMessage, error) {
+	tools := in.Tools.Tools
 	if tools == nil {
 		tools = []pluginsdk.Tool{}
 	}
 	cfg := p.currentConfig()
 	payload, err := json.Marshal(map[string]any{
-		"model":    model,
+		"model":    in.Model,
 		"messages": messages,
 		"tools":    tools,
 		"purpose":  compactPurpose,
@@ -416,15 +415,27 @@ func (p *plugin) requestCompactionSummary(
 	if err != nil {
 		return pluginsdk.ChatMessage{}, err
 	}
-	raw, err := p.sdk.CallInContext(ctx, contextID, "llm", "stream", payload)
+	raw, err := p.sdk.CallInContext(ctx, in.ContextID, "llm", "stream", payload)
 	if err != nil {
 		return pluginsdk.ChatMessage{}, err
 	}
 	var out struct {
+		Usage    *usageMeta              `json:"usage"`
 		Messages []pluginsdk.ChatMessage `json:"messages"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return pluginsdk.ChatMessage{}, err
+	}
+	// Account for the call even when the returned summary fails validation.
+	if usage := out.Usage; usage != nil {
+		usage.TurnId, usage.Model = in.TurnID, in.Model
+		meta, err := json.Marshal(usage)
+		if err == nil {
+			_, err = p.appendFacts(ctx, in.SessionID, []factIn{{Type: "compaction_usage", Role: "host", Meta: meta}})
+		}
+		if err != nil {
+			logf("compaction usage skipped: %v", err)
+		}
 	}
 	if len(out.Messages) == 0 {
 		return pluginsdk.ChatMessage{}, fmt.Errorf("compaction call returned no messages")
@@ -514,14 +525,19 @@ func (p *plugin) compactContext(
 	}
 
 	prefix := contextPrefixCount(in.Facts)
-	plan, ok := planCompaction(in.Messages, prefix, latestCompactionSeq(in.Facts), compactRetainTokens(cfg, window))
+	// The trailing plan is a transient hint, never a user turn or a cut point.
+	history := in.Messages
+	if plan := latestFact(in.Facts, factTypePlan); plan != nil && len(history) > 0 && history[len(history)-1].Seq == plan.Seq {
+		history = history[:len(history)-1]
+	}
+	plan, ok := planCompaction(history, prefix, latestCompactionSeq(in.Facts), compactRetainTokens(cfg, window))
 	if !ok {
 		return noop("no compactable range")
 	}
 
 	summary, err := p.summarize(
-		ctx, in.ContextID, in.Model,
-		in.Messages[:plan.cut], in.Tools.Tools,
+		ctx, in,
+		in.Messages[:plan.cut],
 		plan.coveredTokens, compactMaxChars(cfg),
 	)
 	method := compactMethodModel

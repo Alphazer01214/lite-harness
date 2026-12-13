@@ -51,13 +51,18 @@ reasoning 只用于展示和留存，不写入后续请求正文。
 ## Usage
 
 请求固定携带 `stream_options.include_usage=true`。
-供应商在流末尾返回 `usage`，`llm.stream` 响应原样返回：
+供应商上报用量时，`llm.stream` 统一返回以下字段。
 
 | 字段 | 说明 |
 |---|---|
 | `prompt_tokens` | 输入 token |
 | `completion_tokens` | 输出 token |
-| `total_tokens` | 总 token |
+| `total_tokens` | 总 token，缺失时取输入与输出之和 |
+| `cached_tokens` | 已命中的输入 token，未上报时省略 |
+
+缓存命中优先读取 `prompt_tokens_details.cached_tokens`。
+也兼容 `prompt_cache_hit_tokens` 和顶层 `cached_tokens`。
+显式的零保留，负数或超过输入量的值忽略。
 
 供应商未返回 `usage` 时，响应省略该字段。
 不支持 `stream_options` 的端点会返回 `llm_upstream_error`。

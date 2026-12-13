@@ -112,13 +112,6 @@ func projectMessages(facts []sessionFact) []pluginsdk.ChatMessage {
 			})
 		}
 	}
-	if fact := latestFact(facts, factTypePlan); fact != nil && strings.TrimSpace(fact.TextContent) != "" {
-		messages = append(messages, pluginsdk.ChatMessage{
-			Seq:  fact.Seq,
-			Role: pluginsdk.RoleUser,
-			Text: "<plan>\n" + fact.TextContent + "\n</plan>",
-		})
-	}
 	for _, fact := range facts {
 		if fact.Type != factTypeMessage || fact.Role == "" {
 			continue
@@ -146,7 +139,16 @@ func projectMessages(facts []sessionFact) []pluginsdk.ChatMessage {
 			Timestamp:  fact.Timestamp,
 		})
 	}
+	// Keep the changing plan outside the reusable conversation prefix.
+	if fact := latestFact(facts, factTypePlan); fact != nil && strings.TrimSpace(fact.TextContent) != "" {
+		messages = append(messages, pluginsdk.ChatMessage{
+			Seq:  fact.Seq,
+			Role: pluginsdk.RoleUser,
+			Text: "<plan>\n" + fact.TextContent + "\n</plan>",
+		})
+	}
 	messages = completeToolHistory(messages)
+	deduplicateToolOutputs(messages)
 	fitToolOutputs(messages)
 	return messages
 }
@@ -408,9 +410,6 @@ func contextPrefixCount(facts []sessionFact) int {
 		count++
 	}
 	if fact := latestFact(facts, factTypeRuntimeContext); fact != nil && fact.TextContent != "" {
-		count++
-	}
-	if fact := latestFact(facts, factTypePlan); fact != nil && fact.TextContent != "" {
 		count++
 	}
 	return count

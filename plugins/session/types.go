@@ -72,11 +72,9 @@ type infoReq struct {
 }
 
 type infoResp struct {
-	Meta
+	sessionSummary
 	//Facts   []Fact `json:"facts"`
-	FactCnt    int `json:"fact_count"`
-	MessageCnt int `json:"message_count"`
-	NextSeq    int `json:"next_seq"`
+	LatestUsage *tokenUsage `json:"latest_usage,omitempty"`
 }
 
 // messageItem 在聊天消息上附带原始 fact meta，前端用它按 request_id /
@@ -250,6 +248,7 @@ type listResp struct {
 }
 
 type sessionSummary struct {
+	SessionUsage *sessionUsage `json:"session_usage,omitempty"`
 	Meta
 	FactCnt    int   `json:"fact_count"`
 	MessageCnt int   `json:"message_count"`

@@ -370,6 +370,14 @@ export const CHAT_STYLES = css`${BASE}
 	font-weight: 600;
 	letter-spacing: -.01em;
 }
+.head-usage {
+	flex: none;
+	text-align: right;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	color: var(--la-muted);
+}
+.head-usage > :first-child { color: var(--la-text); font-weight: 600; }
 .head-meta {
 	overflow: hidden;
 	text-overflow: ellipsis;

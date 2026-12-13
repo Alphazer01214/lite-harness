@@ -34,6 +34,7 @@ type store struct {
 	messageCnt int
 	nextSeq    int
 	lastTS     int64
+	usage      usageIndex
 }
 
 // createStore 新建日志并写入首行 meta。文件已存在时返回 os.IsExist 可识别的错误。
@@ -122,6 +123,7 @@ func (s *store) recover() error {
 			continue
 		}
 		s.index = append(s.index, indexFact(fact, start, size))
+		s.usage.add(fact)
 		s.factCnt++
 		if isMessageFact(fact) {
 			s.messageCnt++
@@ -190,6 +192,7 @@ func (s *store) appendBatch(ins []factIn) ([]int, int, error) {
 	first := s.nextSeq
 	lastTS := s.lastTS
 	addedMessages := 0
+	usage := s.usage
 	seqs := make([]int, 0, len(ins))
 	var b strings.Builder
 	entries := make([]factOffset, 0, len(ins))
@@ -218,6 +221,7 @@ func (s *store) appendBatch(ins []factIn) ([]int, int, error) {
 		b.Write(line)
 		b.WriteByte('\n')
 		seqs = append(seqs, f.Seq)
+		usage.add(f)
 		if isMessageFact(f) {
 			addedMessages++
 		}
@@ -244,6 +248,7 @@ func (s *store) appendBatch(ins []factIn) ([]int, int, error) {
 	s.factCnt += len(seqs)
 	s.messageCnt += addedMessages
 	s.lastTS = lastTS
+	s.usage = usage
 	return seqs, s.nextSeq, nil
 }
 
@@ -318,6 +323,7 @@ func (s *store) truncateAfter(boundary int) error {
 	}
 	meta := s.meta
 	var kept []string
+	var usage usageIndex
 	var entries []factOffset
 	factCnt, messageCnt, nextSeq, lastTS := 0, 0, 1, int64(0)
 	boundaryOK := false
@@ -361,6 +367,7 @@ func (s *store) truncateAfter(boundary int) error {
 			continue
 		}
 		kept = append(kept, line)
+		usage.add(fact)
 		entries = append(entries, indexFact(fact, 0, len(line)))
 		factCnt++
 		if isMessageFact(fact) {
@@ -403,6 +410,7 @@ func (s *store) truncateAfter(boundary int) error {
 	s.messageCnt = messageCnt
 	s.nextSeq = nextSeq
 	s.lastTS = lastTS
+	s.usage = usage
 	return nil
 }
 
@@ -463,10 +471,14 @@ func (s *store) readFacts() ([]Fact, int, error) {
 }
 
 // snapshot 返回当前 meta 与计数快照。
-func (s *store) snapshot() (Meta, int, int, int, int64) {
+func (s *store) snapshot() infoResp {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.meta, s.factCnt, s.messageCnt, s.nextSeq, s.lastTS
+	return infoResp{
+		sessionSummary: sessionSummary{Meta: s.meta, FactCnt: s.factCnt, MessageCnt: s.messageCnt,
+			NextSeq: s.nextSeq, LastTs: s.lastTS, SessionUsage: s.usage.summary()},
+		LatestUsage: s.usage.latest,
+	}
 }
 
 func (s *store) close() {

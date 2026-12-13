@@ -17,6 +17,7 @@ Agent 接收 WebUI 输入，并驱动 Session、Prompter、LLM 与 Tools。
 | `plan.get` | 读取当前会话的最新计划 |
 
 `loop.turn` 接收 `workspace`、`session_id`、`user_input` 和 `model`。
+未传 `workspace` 时，模型和工具沿用 Session 返回的工作区。
 已有会话沿用当前模型，也可在发送时切换。
 忙碌会话拒绝新回合时保留原模型。
 回退请求先校验附件，再回退并写入新的 `turn_start`。
@@ -112,6 +113,7 @@ Agent 会插入一次“最终回答被拦截”的检查点并继续循环：
 `usage` Fact 的 `role` 为 `host`。
 `meta` 包含 `turn_id`、`step`、`model`、`prompt_tokens`、`completion_tokens` 和 `total_tokens`。
 每次模型调用记录一条；供应商未返回 `usage` 时不写 Fact。
+命中数据随 `cached_tokens` 写入，保留零值。
 Agent 不估算 token。
 
 ## 下游请求

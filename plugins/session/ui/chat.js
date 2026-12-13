@@ -631,6 +631,14 @@ export class SessionChat extends PluginElement {
 		const title = String(meta?.title || "").trim() || "新会话";
 		const workspace = workspaceLabel(meta?.workspace || state.workspace);
 		const count = state.messageCount || state.messages.length;
+		const usage = meta?.session_usage;
+		const cache = usage?.cache_hit_percent == null ? "缓存未上报" : `缓存命中 ${usage.cache_hit_percent}%`;
+		const details = usage ? [
+			`${usage.requests} 次用量记录`,
+			`输入 ${usage.prompt_tokens.toLocaleString()}`,
+			`输出 ${usage.completion_tokens.toLocaleString()}`,
+			usage.cached_tokens == null ? cache : `命中 ${usage.cached_tokens.toLocaleString()} / ${usage.cache_prompt_tokens.toLocaleString()} 个已上报缓存数据的输入 token`,
+		].join(" · ") : "";
 		const metaText = state.sessionId
 			? `${workspace} · ${count} 条消息${isBusy() ? " · 生成中" : ""}`
 			: `工作区：${workspace}`;
@@ -640,6 +648,12 @@ export class SessionChat extends PluginElement {
 					<div class="head-title">${title}</div>
 					<div class="head-meta">${metaText}</div>
 				</div>
+				${usage ? html`
+					<div class="head-usage" title=${details}>
+						<div>累计 ${usage.total_tokens.toLocaleString()} tokens</div>
+						<div>${cache}</div>
+					</div>
+				` : nothing}
 			</div>
 		`;
 	}

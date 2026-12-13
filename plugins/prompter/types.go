@@ -110,9 +110,11 @@ type streamBudget struct {
 }
 
 type sessionInfo struct {
-	SessionID string `json:"session_id"`
-	Workspace string `json:"workspace"`
-	Model     string `json:"model,omitempty"`
+	SessionUsage json.RawMessage `json:"session_usage,omitempty"`
+	LatestUsage  *usageMeta      `json:"latest_usage,omitempty"`
+	SessionID    string          `json:"session_id"`
+	Workspace    string          `json:"workspace"`
+	Model        string          `json:"model,omitempty"`
 }
 
 type factIn struct {
@@ -190,6 +192,7 @@ type usageMeta struct {
 	PromptTokens     int    `json:"prompt_tokens"`
 	CompletionTokens int    `json:"completion_tokens"`
 	TotalTokens      int    `json:"total_tokens"`
+	CachedTokens     *int   `json:"cached_tokens,omitempty"`
 }
 
 // compactionFailureMeta 是 context_compaction_failed fact 的 meta。
