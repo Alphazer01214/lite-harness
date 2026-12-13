@@ -71,3 +71,36 @@ func TestTransportBudgetPreservesOriginalAndRecentResults(t *testing.T) {
 		t.Fatalf("size %d err %v", len(data), err)
 	}
 }
+
+func TestStablePlanPrefixAndRepeatedOutput(t *testing.T) {
+	body := strings.Repeat("evidence", 1024)
+	facts := []sessionFact{
+		{Seq: 1, Type: factTypeMessage, Role: "user", TextContent: "start"},
+		{Seq: 2, Type: factTypeMessage, Role: "assistant", ToolCalls: []pluginsdk.ToolCall{{ID: "one"}, {ID: "two"}}},
+		{Seq: 3, Type: factTypeMessage, Role: "tool", ToolCallID: "one", TextContent: body},
+		{Seq: 4, Type: factTypeMessage, Role: "tool", ToolCallID: "two", TextContent: body},
+		{Seq: 5, Type: factTypePlan, TextContent: "working"},
+	}
+	before := projectMessages(facts)
+	after := projectMessages(append(facts, sessionFact{Seq: 6, Type: factTypePlan, TextContent: "done"}))
+	if len(after) != 5 || after[2].Text != body || after[3].ToolCallID != "two" || !strings.Contains(after[3].Text, "#1") || facts[3].TextContent != body || !strings.Contains(after[4].Text, "done") {
+		t.Fatal("expected original, reference, then new plan")
+	}
+	for i := range after[:4] {
+		if before[i].Text != after[i].Text || before[i].Seq != after[i].Seq {
+			t.Fatalf("plan invalidated message %d", i)
+		}
+	}
+	t.Logf("repeated tool output: %d -> %d estimated tokens", 2*estimateTextTokens(body), estimateTextTokens(after[2].Text)+estimateTextTokens(after[3].Text))
+	messages := []pluginsdk.ChatMessage{
+		{Role: "tool", Text: body},
+		{Role: "tool", Text: body, Files: []pluginsdk.File{{Name: "out"}}},
+		{Role: "tool", Text: body + "x"},
+		{Role: "user", Text: "restart"},
+		{Role: "tool", Text: body},
+	}
+	deduplicateToolOutputs(messages)
+	if messages[1].Text != body || messages[2].Text != body+"x" || messages[4].Text != body {
+		t.Fatal("incorrect tool output reference")
+	}
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -447,5 +448,20 @@ func TestCompactionFailureRegistrySkipsSameTurnOnly(t *testing.T) {
 	p.clearCompactionFailure("s-1", "t-9")
 	if !p.compactionFailedThisTurn("s-1", "t-1") {
 		t.Fatal("clear with mismatched turn must keep the record")
+	}
+}
+
+func TestTrailingPlanCannotMakeCurrentTurnCompactable(t *testing.T) {
+	facts := []sessionFact{
+		{Seq: 1, Type: factTypeMessage, Role: "user", TextContent: "current request"},
+		{Seq: 2, Type: factTypeMessage, Role: "assistant", TextContent: "in progress"},
+		{Seq: 3, Type: factTypePlan, TextContent: "next task"},
+	}
+	p := &plugin{cfg: config{MaxContextTokens: 1024, RetainRecentTokens: 1}}
+	result, _, _, err := p.compactContext(context.Background(), compactRequest{
+		Manual: true, Facts: facts, Messages: projectMessages(facts),
+	})
+	if err != nil || result.Compacted || result.Reason != "no compactable range" {
+		t.Fatalf("unexpected compaction %+v, err %v", result, err)
 	}
 }

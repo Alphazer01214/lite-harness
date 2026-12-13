@@ -287,7 +287,18 @@ func readSSE(r io.Reader, onDelta func(channel, delta string) error) ([]pluginsd
 			return nil, usage{}, fmt.Errorf("llm stream error: %s", chunk.Error.Message)
 		}
 		if !chunk.Usage.empty() {
-			lastUsage = chunk.Usage
+			lastUsage = chunk.Usage.usage
+			if cached := chunk.Usage.PromptTokensDetails.CachedTokens; cached != nil {
+				lastUsage.CachedTokens = cached
+			} else if cached := chunk.Usage.PromptCacheHitTokens; cached != nil {
+				lastUsage.CachedTokens = cached
+			}
+			if cached := lastUsage.CachedTokens; cached != nil && (*cached < 0 || *cached > lastUsage.PromptTokens) {
+				lastUsage.CachedTokens = nil
+			}
+			if lastUsage.TotalTokens == 0 {
+				lastUsage.TotalTokens = lastUsage.PromptTokens + lastUsage.CompletionTokens
+			}
 		}
 		if len(chunk.Choices) == 0 {
 			continue

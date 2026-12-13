@@ -95,6 +95,13 @@ const CONTEXT_CSS = css`
 	background: var(--accent, #4d6bfe);
 	opacity: .75;
 }
+.ctx-session-usage {
+	border-top: 1px solid var(--border, #e5e8ec);
+	margin-top: 3px;
+	padding-top: 6px;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+}
 .ctx-usage-meta {
 	color: var(--text-muted, #7a828d);
 	font-size: 10px;
@@ -581,7 +588,7 @@ export class PrompterContext extends PluginElement {
 		`;
 	}
 
-	#renderUsage(usage) {
+	#renderUsage(usage, session) {
 		if (!usage) return null;
 		const prompt = Number(usage.prompt_tokens) || 0;
 		const completion = Number(usage.completion_tokens) || 0;
@@ -592,6 +599,7 @@ export class PrompterContext extends PluginElement {
 		const tools = Number(usage.tool_count) || 0;
 		const meta = [`${messages} 条消息`, `${tools} 个工具`];
 		if (completion > 0) meta.push(`输出 ${formatCompact(completion)}`);
+		if (usage.cached_tokens != null) meta.push(`本次命中 ${formatCompact(usage.cached_tokens)}`);
 		const showBar = contextWindow > 0 && prompt > 0;
 		return html`
 			<div class="ctx-usage">
@@ -614,6 +622,16 @@ export class PrompterContext extends PluginElement {
 					`
 					: null}
 				<div class="ctx-usage-meta">${meta.join(" · ")}</div>
+				${session ? html`
+					<div class="ctx-session-usage">
+						<div>会话累计 <strong>${session.total_tokens.toLocaleString()}</strong> tokens · ${session.requests} 次记录</div>
+						<div>输入 ${session.prompt_tokens.toLocaleString()} · 输出 ${session.completion_tokens.toLocaleString()}</div>
+						${session.cache_hit_percent == null ? "缓存未上报" : html`
+							<div>缓存命中 ${session.cached_tokens.toLocaleString()} / ${session.cache_prompt_tokens.toLocaleString()} · ${session.cache_hit_percent}%</div>
+							${session.cache_prompt_tokens < session.prompt_tokens ? html`<div class="ctx-usage-meta">命中率仅统计已上报缓存数据的输入</div>` : null}
+						`}
+					</div>
+				` : null}
 			</div>
 		`;
 	}
@@ -766,7 +784,7 @@ export class PrompterContext extends PluginElement {
 						>↻</button>
 					</div>
 					${this.#renderMeta(data, source)}
-					${this.#renderUsage(data?.usage)}
+					${this.#renderUsage(data?.usage, data?.session_usage)}
 				</header>
 				<div class="tabs" role="tablist" aria-label="上下文分区">
 					${repeat(this.#tabs(data), ([value]) => value, ([value, label, count]) => html`

@@ -32,12 +32,18 @@ Session 只记录事实，Prompter 决定所有模型可见内容。
 `context_window` 来自 `llm.models.list`，有真实用量时同时返回百分比。
 live 视图只采用与装配 `turn_id` 一致的用量；派生视图采用最近一条 `usage` Fact。
 面板展示的用量仍来自 `usage` Fact；Prompter 内部的 token 估算只用于压缩预算，不返回给面板。
+`session_usage` 来自 [Session 的会话用量](../session/README.md#会话用量)。
+面板分别展示本次输入占用和会话累计。
+缓存命中计入输入，累计值不参与窗口预算。
 消息正文按单条 16 KiB、总量 1 MiB 截断，并通过 `truncated` 标记。
 
 ## 会话历史
 
 从最新页向前读取，只保留摘要未覆盖的消息。
 系统提示、运行时上下文、计划、摘要和用量分别取最新记录。
+同一回合内，重复的长工具输出只完整投影一次。
+仅处理至少 1 KiB 且完全相同的纯文本结果。
+后续结果引用首次出现的序号，保留工具调用配对。
 跨页附件共用 8 MiB 内联预算。
 消息编码超过 13 MiB 时，优先缩短较早的大型工具输出。
 保留首尾和截断标记，Session 原文保持完整。
@@ -56,7 +62,7 @@ live 视图只采用与装配 `turn_id` 一致的用量；派生视图采用最�
 
 ## 压缩
 
-每次 `llm.stream` 装配出 messages 后、写入快照前检查预算。预算取 `max(最近一条 usage 的 prompt_tokens, 字符估算)`；最近一次压缩之后的 usage 已失效，只用估算。窗口取 `min(模型 context_window, max_context_tokens)`，阈值为 `窗口 × compact_threshold`。
+每次 `llm.stream` 装配出 messages 后、写入快照前检查预算。预算取 `max(最近一条 usage 的 prompt_tokens, 字符估算)`；最近一次压缩之前的 usage 已失效，只用估算。窗口取 `min(模型 context_window, max_context_tokens)`，阈值为 `窗口 × compact_threshold`。
 
 超过阈值时：
 
@@ -179,11 +185,14 @@ Context 面板消费 Session UI 的 `liteharness:session-changed` 信号。
 | `context_compaction` | `host` | 检查点正文与 `covered_to_seq`；投影为一条 user 消息 |
 | `plan` | `host` | 最新任务计划；投影为一条 user 消息，正文用 `<plan>` 包裹 |
 | `context_snapshot` | `host` | 本次实际送出的 surface seqs、hash、消息数；不投影 |
+| `compaction_usage` | `host` | 摘要调用上报的用量，校验失败也记录 |
 | `usage` | `host` | Agent 写入的真实用量；Prompter 只读，不投影 |
 
 运行时上下文固定包含 `## Task plan`、验收门、工具纪律、视觉验证、环境发现和 GUI 自动化规则。
 按需包含 `## Checkpoint` 与 `## Failure guard`。
-最新 `plan` Fact 会紧跟运行时上下文投影，确保每一步都能看到当前计划。
+最新 `plan` 置于历史末尾、步骤提示之前。
+计划更新时，之前的消息前缀保持不变。
+压缩时计划不作为用户回合的切点。
 `runtime_context` 的 hash 变化时才写入新 Fact；检查点出现和消失会各写一次。
 
 ## 配置

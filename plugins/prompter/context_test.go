@@ -43,12 +43,12 @@ func TestProjectMessagesIncludesLatestPlan(t *testing.T) {
 	if len(messages) != 4 {
 		t.Fatalf("message count = %d, want 4", len(messages))
 	}
-	if messages[2].Seq != 3 || !strings.Contains(messages[2].Text, "<plan>") ||
-		!strings.Contains(messages[2].Text, "代码截图") {
-		t.Fatalf("plan message = %+v", messages[2])
+	if messages[3].Seq != 3 || !strings.Contains(messages[3].Text, "<plan>") ||
+		!strings.Contains(messages[3].Text, "代码截图") {
+		t.Fatalf("plan message = %+v", messages[3])
 	}
-	if contextPrefixCount(facts) != 3 {
-		t.Fatalf("prefix count = %d, want 3", contextPrefixCount(facts))
+	if contextPrefixCount(facts) != 2 {
+		t.Fatalf("prefix count = %d, want 2", contextPrefixCount(facts))
 	}
 }
 

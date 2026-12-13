@@ -81,9 +81,10 @@ type wireFunctionCall struct {
 }
 
 type usage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	TotalTokens      int `json:"total_tokens"`
+	PromptTokens     int  `json:"prompt_tokens"`
+	CompletionTokens int  `json:"completion_tokens"`
+	TotalTokens      int  `json:"total_tokens"`
+	CachedTokens     *int `json:"cached_tokens,omitempty"`
 }
 
 func (u usage) empty() bool {
@@ -112,7 +113,13 @@ type chatChunk struct {
 		Message string `json:"message"`
 	} `json:"error,omitempty"`
 
-	Usage usage `json:"usage,omitempty"`
+	Usage struct {
+		usage
+		PromptTokensDetails struct {
+			CachedTokens *int `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
+		PromptCacheHitTokens *int `json:"prompt_cache_hit_tokens"`
+	} `json:"usage,omitempty"`
 }
 
 type toolCallAccumulator struct {

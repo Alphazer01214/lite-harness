@@ -104,6 +104,32 @@ func completeToolHistory(messages []pluginsdk.ChatMessage) []pluginsdk.ChatMessa
 	return out
 }
 
+// Only point backwards within a turn. A compaction cut cannot separate
+// references from their source, and new results never rewrite past messages.
+func deduplicateToolOutputs(messages []pluginsdk.ChatMessage) {
+	seen := make(map[string]int)
+	ordinal := 0
+	for i := range messages {
+		m := &messages[i]
+		if m.Role == pluginsdk.RoleUser {
+			clear(seen)
+			ordinal = 0
+		}
+		if m.Role != pluginsdk.RoleTool {
+			continue
+		}
+		ordinal++
+		if len(m.Text) < 1024 || len(m.Files) != 0 || m.Reasoning != "" {
+			continue
+		}
+		if first, ok := seen[m.Text]; ok {
+			m.Text = fmt.Sprintf("[Identical output to tool result #%d in this turn.]", first)
+		} else {
+			seen[m.Text] = ordinal
+		}
+	}
+}
+
 // 在普通请求和压缩请求中都给工具目录与 Frame 封装预留空间。
 // 只缩减旧工具输出，保留首尾和明确的截断标记，原文仍在 Session。
 func fitToolOutputs(messages []pluginsdk.ChatMessage) {

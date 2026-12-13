@@ -9,7 +9,30 @@ Session 保存工作区、会话元数据和事实记录。
 `session.create` 可带 `facts`。
 Session 在建日志后、注册会话前按序写入这批事实。
 写入失败时删除刚创建的文件并返回错误。
-Session 只要求 `type` 非空，不解释事实含义。
+Session 只要求 `type` 非空。
+会话统计从已保存的事实派生，保留原始记录。
+
+## 会话用量
+
+`session.info` 和 `session.list` 的会话项提供 `session_usage`。
+没有有效用量记录时省略此字段。
+聊天标题栏展示累计用量和缓存命中率。
+
+| 字段 | 说明 |
+|---|---|
+| `requests` | 已上报用量的调用次数 |
+| `prompt_tokens`、`completion_tokens` | 累计输入、输出 |
+| `total_tokens` | 累计总量，单次缺失时用输入加输出 |
+| `cached_tokens` | 累计缓存命中量，已包含在输入中 |
+| `cache_prompt_tokens` | 有有效缓存数据的调用的输入总量 |
+| `cache_hit_percent` | 命中量除以上一项的百分比，保留一位小数 |
+
+分母为零时省略缓存字段。明确上报零命中时显示 0%。
+`session.info.latest_usage` 单独返回最近的常规请求用量。
+统计包含 `usage` 和 `compaction_usage`，后者只影响累计。
+追加成功后增量更新，重启和回退时按保留历史重建。
+分支计入复制的历史，各会话独立统计。
+父会话不合并子会话的后续消耗。
 
 ## 会话模型
 

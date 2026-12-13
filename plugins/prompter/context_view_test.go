@@ -163,3 +163,20 @@ func TestTruncateContextText(t *testing.T) {
 		t.Fatalf("no truncate = %q, %v", value, truncated)
 	}
 }
+
+func TestSessionTotalsIndependentOfCurrentTurn(t *testing.T) {
+	var info sessionInfo
+	if err := json.Unmarshal([]byte(`{"session_usage":{"total_tokens":200},"latest_usage":{"turn_id":"a","prompt_tokens":40,"total_tokens":50,"cached_tokens":0}}`), &info); err != nil {
+		t.Fatal(err)
+	}
+	view := contextView{TurnID: "b"}
+	applySessionUsage(&view, info)
+	if string(view.SessionUsage) != `{"total_tokens":200}` || view.Usage.PromptTokens != 0 {
+		t.Fatalf("unrelated turn %+v", view)
+	}
+	view.TurnID = "a"
+	applySessionUsage(&view, info)
+	if view.Usage.PromptTokens != 40 || view.Usage.CachedTokens == nil || *view.Usage.CachedTokens != 0 {
+		t.Fatalf("matching turn %+v", view)
+	}
+}

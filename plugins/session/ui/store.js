@@ -1590,6 +1590,7 @@ async function pollRunningTurns() {
 			const session = findSession(id);
 			if (session && (Number(session.fact_count) || 0) !== factCount) {
 				session.fact_count = factCount;
+				session.session_usage = info.session_usage;
 				changed = true;
 			}
 			if (session && (Number(session.message_count) || 0) !== messageCount) {
@@ -1599,8 +1600,8 @@ async function pollRunningTurns() {
 			if (state.sessionId !== id) continue;
 			const messagesIncreased = messageCount > sessionState.messagesTotal;
 			const factsIncreased = factCount > sessionState.factsTotal;
-			if (state.meta?.title !== info.title) {
-				state.meta = { ...(state.meta || {}), ...info };
+			if (state.meta?.title !== info.title || state.meta?.next_seq !== info.next_seq) {
+				state.meta = info;
 				changed = true;
 			}
 			// Steps completed while the model is still streaming are already

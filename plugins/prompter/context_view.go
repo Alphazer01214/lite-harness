@@ -40,6 +40,7 @@ type contextToolView struct {
 }
 
 type contextUsage struct {
+	CachedTokens          *int    `json:"cached_tokens,omitempty"`
 	PromptTokens          int     `json:"prompt_tokens,omitempty"`
 	CompletionTokens      int     `json:"completion_tokens,omitempty"`
 	TotalTokens           int     `json:"total_tokens,omitempty"`
@@ -51,16 +52,17 @@ type contextUsage struct {
 }
 
 type contextView struct {
-	SessionID   string               `json:"session_id,omitempty"`
-	TurnID      string               `json:"turn_id,omitempty"`
-	Model       string               `json:"model,omitempty"`
-	Source      string               `json:"source"`
-	AssembledAt string               `json:"assembled_at"`
-	Usage       contextUsage         `json:"usage"`
-	Messages    []contextMessageView `json:"messages"`
-	Tools       []contextToolView    `json:"tools"`
-	Snapshot    *snapshotMeta        `json:"snapshot,omitempty"`
-	Truncated   bool                 `json:"truncated,omitempty"`
+	SessionUsage json.RawMessage      `json:"session_usage,omitempty"`
+	SessionID    string               `json:"session_id,omitempty"`
+	TurnID       string               `json:"turn_id,omitempty"`
+	Model        string               `json:"model,omitempty"`
+	Source       string               `json:"source"`
+	AssembledAt  string               `json:"assembled_at"`
+	Usage        contextUsage         `json:"usage"`
+	Messages     []contextMessageView `json:"messages"`
+	Tools        []contextToolView    `json:"tools"`
+	Snapshot     *snapshotMeta        `json:"snapshot,omitempty"`
+	Truncated    bool                 `json:"truncated,omitempty"`
 }
 
 type contextCacheEntry struct {
@@ -110,7 +112,11 @@ func (p *plugin) contextViewFor(ctx context.Context, sessionID string) (contextV
 	p.contextMu.Unlock()
 	if ok {
 		view := entry.view
-		p.applyLatestUsage(ctx, &view)
+		if p.sdk != nil {
+			if info, err := p.sessionInfo(ctx, sessionID); err == nil {
+				applySessionUsage(&view, info)
+			}
+		}
 		p.enrichContextUsage(ctx, &view)
 		return view, nil
 	}
@@ -160,7 +166,10 @@ func (p *plugin) deriveContextView(ctx context.Context, sessionID string) (conte
 	messages := projectMessages(facts)
 	snapshot := buildSnapshotMeta(sessionID, model, snapshotBaseline, messages, tools)
 	view := buildContextView("derived", sessionID, "", model, messages, tools, snapshot)
-	applyUsage(&view, usageFromFacts(facts))
+	if info.LatestUsage == nil {
+		info.LatestUsage = usageFromFacts(facts)
+	}
+	applySessionUsage(&view, info)
 	p.enrichContextUsage(ctx, &view)
 	return view, nil
 }
@@ -297,37 +306,12 @@ func (p *plugin) enrichContextUsage(ctx context.Context, view *contextView) {
 	view.Usage.Percent = math.Round(percent*10) / 10
 }
 
-func (p *plugin) applyLatestUsage(ctx context.Context, view *contextView) {
-	if view == nil || view.SessionID == "" {
-		return
+func applySessionUsage(view *contextView, info sessionInfo) {
+	view.SessionUsage = info.SessionUsage
+	meta := info.LatestUsage
+	if meta != nil && (view.TurnID == "" || meta.TurnId == "" || meta.TurnId == view.TurnID) {
+		applyUsage(view, meta)
 	}
-	meta, err := p.latestUsage(ctx, view.SessionID)
-	if err != nil || meta == nil {
-		return
-	}
-	if view.TurnID != "" && meta.TurnId != "" && meta.TurnId != view.TurnID {
-		return
-	}
-	applyUsage(view, meta)
-}
-
-func (p *plugin) latestUsage(ctx context.Context, sessionID string) (*usageMeta, error) {
-	if p.sdk == nil || sessionID == "" {
-		return nil, nil
-	}
-	payload, err := json.Marshal(factsReq{SessionID: sessionID, Types: []string{factTypeUsage}, Limit: 1})
-	if err != nil {
-		return nil, err
-	}
-	raw, err := p.sdk.Call(ctx, "session", "facts", payload)
-	if err != nil {
-		return nil, err
-	}
-	var out factsResp
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, err
-	}
-	return usageFromFacts(out.Facts), nil
 }
 
 func usageFromFacts(facts []sessionFact) *usageMeta {
@@ -349,6 +333,10 @@ func applyUsage(view *contextView, meta *usageMeta) {
 	view.Usage.PromptTokens = meta.PromptTokens
 	view.Usage.CompletionTokens = meta.CompletionTokens
 	view.Usage.TotalTokens = meta.TotalTokens
+	if view.Usage.TotalTokens == 0 {
+		view.Usage.TotalTokens = meta.PromptTokens + meta.CompletionTokens
+	}
+	view.Usage.CachedTokens = meta.CachedTokens
 }
 
 func (p *plugin) modelContextWindow(ctx context.Context, model string) int {
