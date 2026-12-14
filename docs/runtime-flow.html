@@ -1,83 +1,488 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Lite Harness · 运行时数据流</title>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lite Harness · Frame Atlas</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#172b40;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif}main,header>div,nav>div{max-width:1240px;margin:auto;padding:0 4%}header{background:#11283e;color:white;padding:42px 0 34px}small,b,code,.num{font-family:Consolas,monospace}small{letter-spacing:2px;color:#7ee3cf}h1{font-size:clamp(28px,4vw,46px);margin:8px 0}header p{color:#c8d9e9;margin:0}nav{position:sticky;top:0;background:white;border-bottom:1px solid #dae1e9;z-index:2}nav>div{display:flex;overflow:auto;gap:24px}a{color:#086d72;text-decoration:none}a:hover{text-decoration:underline}nav a{white-space:nowrap;padding:14px 0;font-weight:600}section{scroll-margin-top:70px;margin:40px 0}h2{font-size:23px;margin:0}h2 b{color:#008579;margin-right:14px}p{margin:6px 0 16px;color:#496078}.card{background:white;border-radius:13px;border:1px solid #dce3ea;overflow:auto;box-shadow:0 4px 10px #16304606}.lanes{min-width:900px}.row{display:grid;grid-template-columns:34% repeat(5,1fr);align-items:center;position:relative;min-height:54px;border-top:1px solid #edf1f5;background:linear-gradient(to right,transparent calc(50% - 1px),#dfe7ee 50%,transparent calc(50% + 1px)) right top / 13.2% 100% repeat-x}.row:hover{background-color:#f1f9fc}.label{background:white;padding:9px 12px;font-size:13px;align-self:stretch;display:flex;align-items:center;gap:10px}.num{color:#64778d;font-size:12px}.top{background:#203b55;color:white;text-align:center;font-size:13px;border:0;min-height:45px}.top:hover{background:#203b55}.arrow{height:2px;border-top:2px solid currentColor;position:relative;margin-top:17px;text-align:center;grid-row:1;color:#215ac0}.arrow:after,.arrow:before{content:"";position:absolute;top:-5px;background:currentColor;width:8px;height:8px}.arrow:before{left:-4px;border-radius:50%}.arrow:after{right:-4px;clip-path:polygon(0 0,100% 50%,0 100%);width:11px}.left{transform:scaleX(-1)}code{position:absolute;bottom:6px;left:50%;white-space:nowrap;transform:translateX(-50%);font-size:12px;font-weight:bold}.left code{transform:translateX(-50%) scaleX(-1)}.r{color:#007465;border-top-style:dashed}.e{color:#8750ae;border-top-style:dotted}.w{color:#a85512}.key{display:flex;flex-wrap:wrap;gap:20px;margin:22px 0;font-weight:600}.key span{border-bottom:3px solid}.map{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:1px;background:#dde5ea}.map div{padding:18px;background:white}.map strong{display:block;color:#126f74}.map p{font-size:14px;margin-bottom:0}footer{padding:20px 0 50px;border-top:1px solid #d3dfe7}summary{cursor:pointer;padding:12px 18px;color:#086d72}details p{padding:0 18px}details{border-top:1px solid #dbe4ed}
-@media print{nav{display:none}section{break-inside:avoid;margin:18px 0}.lanes{min-width:0}.card{overflow:visible}.row{min-height:43px}.top{color:#172b40;background:#eee}body{zoom:.8}details p{display:block} @page{size:A4 landscape;margin:10mm}}
-</style></head><body><header><div><small>LITE HARNESS　 /　 当前实现　 ·　 2026-12-13</small><h1>运行时数据流</h1><p>从浏览器发起一次请求，追踪模型、工具与会话日志之间的数据往返。</p></div></header>
-<nav><div><a href="#s1">01 启动与路由</a><a href="#s2">02 会话与回合</a><a href="#s3">03 模型与上下文</a><a href="#s4">04 工具与子代理</a><a href="#s5">05 用量与恢复</a><a href="#providers">06 外部边界</a></div></nav><main>
-<div class="key"><span style="color:#215ac0">● → 请求 / 调度</span><span class="r">┄→ 返回</span><span class="e">···→ 事件</span><span class="w">━→ 写入</span></div>
-<p>按行从上往下读，圆点表示起点。图中插件间的箭头均表示经 Host 路由的逻辑调用。窄屏可横向滚动。每张图下方可展开实现说明。</p>
-<section id="s1"><h2><b>01</b>启动与路由</h2><p>平台层负责实例与调用生命周期。业务数据由插件解释。</p><div class="card"><div class="lanes">
-<div class="row top"><span>数据与动作</span><span>Browser</span><span>WebUI</span><span>Host</span><span>Discovery</span><span>Plugin</span></div>
-<div class="row"><div class="label"><span class="num">01</span>扫描插件目录与 plugin.json</div><div class="arrow q " style="grid-column:5/span 1;left:-50.0%"><code>ScanRoot</code></div></div>
-<div class="row"><div class="label"><span class="num">02</span>返回入口、依赖、能力与 UI 声明</div><div class="arrow r left" style="grid-column:5/span 1;left:-50.0%"><code>Manifest</code></div></div>
-<div class="row"><div class="label"><span class="num">03</span>按依赖启动进程，连接 stdio</div><div class="arrow q " style="grid-column:5/span 2;left:-25.0%"><code>autostart</code></div></div>
-<div class="row"><div class="label"><span class="num">04</span>SDK 注册处理器与 Consumer</div><div class="arrow q left" style="grid-column:5/span 2;left:-25.0%"><code>register</code></div></div>
-<div class="row"><div class="label"><span class="num">05</span>获取挂载信息、设置与组件资源</div><div class="arrow q " style="grid-column:3/span 1;left:-50.0%"><code>bootstrap</code></div></div>
-<div class="row"><div class="label"><span class="num">06</span>浏览器提交能力、方法、载荷与 ID</div><div class="arrow q " style="grid-column:4/span 1;left:-50.0%"><code>Call</code></div></div>
-<div class="row"><div class="label"><span class="num">07</span>选择实例，注入来源并映射调用 ID</div><div class="arrow q " style="grid-column:5/span 2;left:-25.0%"><code>req</code></div></div>
-<div class="row"><div class="label"><span class="num">08</span>流式事件关联在途请求</div><div class="arrow e left" style="grid-column:5/span 2;left:-25.0%"><code>evt</code></div></div>
-<div class="row"><div class="label"><span class="num">09</span>终点响应关闭 pending</div><div class="arrow r left" style="grid-column:5/span 2;left:-25.0%"><code>res</code></div></div>
-<div class="row"><div class="label"><span class="num">10</span>恢复原始调用 ID</div><div class="arrow r left" style="grid-column:4/span 1;left:-50.0%"><code>route</code></div></div>
-<div class="row"><div class="label"><span class="num">11</span>页面收到结果或错误</div><div class="arrow r left" style="grid-column:3/span 1;left:-50.0%"><code>result</code></div></div></div><details><summary>实现说明与边界</summary><p>cmd/lite-harness-server 组装 internal/plugin、internal/host 与 internal/webui。protocol 使用 4 字节大端长度和 UTF-8 JSON。路由键为 capability 与 method。Execution Context 绑定实例。Consumer 用 Proceed 放行下一跳，最终响应经 Host 直达原调用方。</p></details></div></section>
-<section id="s2"><h2><b>02</b>会话与回合</h2><p>浏览器提交 workspace、session_id、user_input、model 和可选附件。</p><div class="card"><div class="lanes">
-<div class="row top"><span>数据与动作</span><span>Session-UI</span><span>agent</span><span>prompter</span><span>session</span><span>JSONL</span></div>
-<div class="row"><div class="label"><span class="num">01</span>获取工作区与选中项</div><div class="arrow q " style="grid-column:3/span 3;left:-16.666666666666668%"><code>workspace.list</code></div></div>
-<div class="row"><div class="label"><span class="num">02</span>按工作区加载会话树</div><div class="arrow q " style="grid-column:3/span 3;left:-16.666666666666668%"><code>session.list</code></div></div>
-<div class="row"><div class="label"><span class="num">03</span>开始回合，已有会话走第 07 行</div><div class="arrow q " style="grid-column:3/span 1;left:-50.0%"><code>loop.turn</code></div></div>
-<div class="row"><div class="label"><span class="num">04</span>新会话经 Consumer 补入基线</div><div class="arrow q " style="grid-column:4/span 1;left:-50.0%"><code>session.create</code></div></div>
-<div class="row"><div class="label"><span class="num">05</span>仅新建路径，转交带基线的请求</div><div class="arrow q " style="grid-column:5/span 1;left:-50.0%"><code>Proceed</code></div></div>
-<div class="row"><div class="label"><span class="num">06</span>新建日志，首行保存元数据</div><div class="arrow w " style="grid-column:6/span 1;left:-50.0%"><code>meta+facts</code></div></div>
-<div class="row"><div class="label"><span class="num">07</span>已有会话读取绑定工作区和模型</div><div class="arrow q " style="grid-column:4/span 2;left:-25.0%"><code>session.info</code></div></div>
-<div class="row"><div class="label"><span class="num">08</span>返回会话身份与模型</div><div class="arrow r left" style="grid-column:4/span 2;left:-25.0%"><code>session_id</code></div></div>
-<div class="row"><div class="label"><span class="num">09</span>可选切换模型，或回退到用户消息</div><div class="arrow q " style="grid-column:4/span 2;left:-25.0%"><code>update/truncate</code></div></div>
-<div class="row"><div class="label"><span class="num">10</span>绑定浏览器中的流式草稿</div><div class="arrow e left" style="grid-column:3/span 1;left:-50.0%"><code>started</code></div></div>
-<div class="row"><div class="label"><span class="num">11</span>追加 turn_start 和用户消息</div><div class="arrow w " style="grid-column:4/span 2;left:-25.0%"><code>session.append</code></div></div>
-<div class="row"><div class="label"><span class="num">12</span>写入后更新偏移、计数与用量</div><div class="arrow w " style="grid-column:6/span 1;left:-50.0%"><code>append</code></div></div></div><details><summary>实现说明与边界</summary><p>新建与恢复是互斥分支。Agent 防止同会话并发回合。省略工作区时使用 Session 返回值。回退保留边界及之前的事实。分支复制到新会话。</p></details></div></section>
-<section id="s3"><h2><b>03</b>模型与上下文</h2><p>每个模型步骤重复此路径。步骤预算和提示随请求传入。</p><div class="card"><div class="lanes">
-<div class="row top"><span>数据与动作</span><span>agent</span><span>prompter</span><span>session</span><span>tools</span><span>llm-openai</span></div>
-<div class="row"><div class="label"><span class="num">01</span>按会话装配模型请求</div><div class="arrow q " style="grid-column:3/span 1;left:-50.0%"><code>llm.stream</code></div></div>
-<div class="row"><div class="label"><span class="num">02</span>倒序分页取摘要与未覆盖的历史</div><div class="arrow q " style="grid-column:4/span 1;left:-50.0%"><code>info/facts</code></div></div>
-<div class="row"><div class="label"><span class="num">03</span>读取模型窗口和视觉能力</div><div class="arrow q " style="grid-column:4/span 3;left:-16.666666666666668%"><code>models.list</code></div></div>
-<div class="row"><div class="label"><span class="num">04</span>更新发生变化的提示基线</div><div class="arrow w " style="grid-column:4/span 1;left:-50.0%"><code>append</code></div></div>
-<div class="row"><div class="label"><span class="num">05</span>获取工具定义，最终步骤省略</div><div class="arrow q " style="grid-column:4/span 2;left:-25.0%"><code>tool.list</code></div></div>
-<div class="row"><div class="label"><span class="num">06</span>返回工具、代次和名称</div><div class="arrow r left" style="grid-column:4/span 2;left:-25.0%"><code>catalog</code></div></div>
-<div class="row"><div class="label"><span class="num">07</span>可选摘要调用，透传避免递归</div><div class="arrow q " style="grid-column:4/span 3;left:-16.666666666666668%"><code>compaction</code></div></div>
-<div class="row"><div class="label"><span class="num">08</span>返回摘要文本及真实用量</div><div class="arrow r left" style="grid-column:4/span 3;left:-16.666666666666668%"><code>summary</code></div></div>
-<div class="row"><div class="label"><span class="num">09</span>记录摘要消耗，校验后保存检查点</div><div class="arrow w " style="grid-column:4/span 1;left:-50.0%"><code>compaction_usage</code></div></div>
-<div class="row"><div class="label"><span class="num">10</span>记录最终消息序号与哈希</div><div class="arrow w " style="grid-column:4/span 1;left:-50.0%"><code>context_snapshot</code></div></div>
-<div class="row"><div class="label"><span class="num">11</span>交付模型、消息、工具与参数</div><div class="arrow q " style="grid-column:4/span 3;left:-16.666666666666668%"><code>Proceed</code></div></div>
-<div class="row"><div class="label"><span class="num">12</span>返回内容和推理增量</div><div class="arrow e left" style="grid-column:3/span 4;left:-12.5%"><code>llm.chunk</code></div></div>
-<div class="row"><div class="label"><span class="num">13</span>返回回答或工具调用及用量</div><div class="arrow r left" style="grid-column:3/span 4;left:-12.5%"><code>messages+usage</code></div></div>
-<div class="row"><div class="label"><span class="num">14</span>保存助手消息与常规 usage</div><div class="arrow w " style="grid-column:3/span 2;left:-25.0%"><code>session.append</code></div></div></div><details><summary>实现说明与边界</summary><p>llm-openai 向兼容端点发送 Chat Completions 请求，读取 SSE 至流末的 usage。投影顺序为静态提示、运行时上下文、检查点、历史、计划、步骤提示。配对工具结果并去重，裁剪旧图。窗口已知时按最近有效输入与估算的较大值检查预算。摘要仅覆盖完整历史回合。</p></details></div></section>
-<section id="s4"><h2><b>04</b>工具与子代理</h2><p>工具调用按目录派发。sandbox 是可选 Consumer。</p><div class="card"><div class="lanes">
-<div class="row top"><span>数据与动作</span><span>agent</span><span>sandbox</span><span>tools</span><span>Provider</span><span>session</span></div>
-<div class="row"><div class="label"><span class="num">01</span>根据 tool_providers 声明发现能力</div><div class="arrow q " style="grid-column:5/span 1;left:-50.0%"><code>info</code></div></div>
-<div class="row"><div class="label"><span class="num">02</span>返回工具名、描述与参数约束</div><div class="arrow r left" style="grid-column:5/span 1;left:-50.0%"><code>schema</code></div></div>
-<div class="row"><div class="label"><span class="num">03</span>启用沙箱时先检查规则</div><div class="arrow q " style="grid-column:3/span 1;left:-50.0%"><code>tool.call</code></div></div>
-<div class="row"><div class="label"><span class="num">04</span>允许后放行，未启用时直接路由</div><div class="arrow q " style="grid-column:4/span 1;left:-50.0%"><code>Proceed</code></div></div>
-<div class="row"><div class="label"><span class="num">05</span>校验参数，按能力和方法转发</div><div class="arrow q " style="grid-column:5/span 1;left:-50.0%"><code>dispatch</code></div></div>
-<div class="row"><div class="label"><span class="num">06</span>仅子代理路径，创建关联子会话</div><div class="arrow q " style="grid-column:6/span 1;left:-50.0%"><code>session.create</code></div></div>
-<div class="row"><div class="label"><span class="num">07</span>子代理在子会话内执行独立循环</div><div class="arrow q left" style="grid-column:3/span 3;left:-16.666666666666668%"><code>loop.turn</code></div></div>
-<div class="row"><div class="label"><span class="num">08</span>子回合返回最终回复</div><div class="arrow r " style="grid-column:3/span 3;left:-16.666666666666668%"><code>reply</code></div></div>
-<div class="row"><div class="label"><span class="num">09</span>工具返回文本、附件与状态</div><div class="arrow r left" style="grid-column:5/span 1;left:-50.0%"><code>result</code></div></div>
-<div class="row"><div class="label"><span class="num">10</span>汇总结果，保留调用标识</div><div class="arrow r left" style="grid-column:3/span 2;left:-25.0%"><code>tool.result</code></div></div>
-<div class="row"><div class="label"><span class="num">11</span>顺序写入 tool 消息，返回模型步骤</div><div class="arrow w " style="grid-column:3/span 4;left:-12.5%"><code>session.append</code></div></div></div><details><summary>实现说明与边界</summary><p>允许并行的连续工具可并发，写操作形成屏障。sandbox 默认拦截 tool.call、file.write、file.edit、shell.execute，可等待 sandbox.decide 或拒绝。subagent 记录父子关系和完成状态，子会话独立计量。</p></details></div></section>
-<section id="s5"><h2><b>05</b>用量与恢复</h2><p>输出完成、取消、页面重连均需与持久化事实对账。</p><div class="card"><div class="lanes">
-<div class="row top"><span>数据与动作</span><span>Browser</span><span>WebUI</span><span>agent</span><span>session</span><span>prompter</span></div>
-<div class="row"><div class="label"><span class="num">01</span>进度与增量进入调用记录</div><div class="arrow e left" style="grid-column:4/span 1;left:-50.0%"><code>progress/chunk</code></div></div>
-<div class="row"><div class="label"><span class="num">02</span>页面渲染草稿和插件状态</div><div class="arrow e left" style="grid-column:3/span 1;left:-50.0%"><code>events</code></div></div>
-<div class="row"><div class="label"><span class="num">03</span>可选取消，传播到在途调用</div><div class="arrow q " style="grid-column:3/span 2;left:-25.0%"><code>loop.cancel</code></div></div>
-<div class="row"><div class="label"><span class="num">04</span>记录最终状态，保留已完成结果</div><div class="arrow w " style="grid-column:5/span 1;left:-50.0%"><code>turn_end</code></div></div>
-<div class="row"><div class="label"><span class="num">05</span>结束回合，返回消息或错误</div><div class="arrow r left" style="grid-column:4/span 1;left:-50.0%"><code>loop.turn</code></div></div>
-<div class="row"><div class="label"><span class="num">06</span>刷新后列出并重新附着调用</div><div class="arrow q " style="grid-column:3/span 1;left:-50.0%"><code>calls/attach</code></div></div>
-<div class="row"><div class="label"><span class="num">07</span>重放缓冲事件和最终结果</div><div class="arrow e left" style="grid-column:3/span 1;left:-50.0%"><code>replay</code></div></div>
-<div class="row"><div class="label"><span class="num">08</span>拉取会话累计和增量消息</div><div class="arrow q " style="grid-column:3/span 3;left:-16.666666666666668%"><code>info/messages</code></div></div>
-<div class="row"><div class="label"><span class="num">09</span>按序号增量更新记录面板</div><div class="arrow q " style="grid-column:3/span 3;left:-16.666666666666668%"><code>session.facts</code></div></div>
-<div class="row"><div class="label"><span class="num">10</span>切换会话或回合结束后刷新</div><div class="arrow q " style="grid-column:3/span 4;left:-12.5%"><code>context.get</code></div></div>
-<div class="row"><div class="label"><span class="num">11</span>获取 latest_usage 和 session_usage</div><div class="arrow q left" style="grid-column:6/span 1;left:-50.0%"><code>session.info</code></div></div>
-<div class="row"><div class="label"><span class="num">12</span>返回最近常规用量及累计</div><div class="arrow r " style="grid-column:6/span 1;left:-50.0%"><code>usage</code></div></div>
-<div class="row"><div class="label"><span class="num">13</span>展示实时缓存或只读派生视图</div><div class="arrow r left" style="grid-column:3/span 4;left:-12.5%"><code>context</code></div></div></div><details><summary>实现说明与边界</summary><p>WebUI 的 Call Registry 保存有限的回放内容。断开浏览器不直接取消回合。缓存不足时从 Session 恢复。插件 UI 通过 setData 和 runCommand 接收状态与命令。累计命中率只统计上报有效缓存数据的输入。</p></details></div></section>
-<section id="providers"><h2><b>06</b>外部边界</h2><p>以下为当前发行插件的读写目标。安装与启用状态决定实际可用能力。</p><div class="card map"><div><strong>session</strong><p>workspace 注册表 ↔ workspaces.json。会话事实 ↔ sessions/*.jsonl。</p></div><div><strong>llm-openai</strong><p>请求 → 模型端点。SSE → 增量、工具调用与用量。</p></div><div><strong>prompter</strong><p>skill.read → 指令文件。mcp.call ↔ MCP 子进程。</p></div><div><strong>agent · subagent</strong><p>plan.update → 计划事实。子任务 → 子会话 → 父工具结果。</p></div><div><strong>tools · sandbox</strong><p>目录发现与派发。可选规则 → 审批、拒绝或放行。</p></div><div><strong>file-tools · git-tool</strong><p>文件读写、搜索 ↔ 工作区。Git 操作 ↔ 仓库。</p></div><div><strong>shell-tools · python</strong><p>执行参数 → 本地进程 → 输出、退出状态与错误。</p></div><div><strong>computer-tool</strong><p>浏览器与桌面操作 → 页面状态、截图及附件。</p></div></div></section>
-<footer><a href="../ARCHITECTURE.md">平台架构</a>　 /　 <a href="archive/progress/2026-12-13-session-usage-context.md">实现与验收记录</a></footer></main></body></html>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f7;color:#192b3d;font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;--mono:Consolas,"Courier New",monospace;--line:#dce4e9;--teal:#007b71}
+button,input,select,label{font:inherit;color:inherit}button,select,.upload{cursor:pointer;border:1px solid var(--line);background:white;border-radius:7px;padding:7px 12px}button:hover,.upload:hover{background:#edf5f6}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #61c6b9}
+header,nav,.tools,.flex,.tags,.summary{display:flex;align-items:center;gap:10px}header{height:64px;background:#102333;color:white;padding:0 3vw}header strong{font-size:18px;letter-spacing:-.5px}header small{color:#a0b6c6;font:13px var(--mono);border-left:1px solid #445563;padding-left:15px;margin-left:6px}.upload{margin-left:auto;background:#1c374a;border-color:#426074;font-size:13px}
+main{margin:auto;padding:24px 3vw;max-width:1860px}h1,h2,p{margin:0}h1{font-size:27px;letter-spacing:-1px}p{color:#586e7e}nav{margin:20px 0 14px;gap:4px;border-bottom:1px solid #cdd9e0;overflow:auto}nav button{border:none;background:none;border-radius:0;white-space:nowrap;padding:10px 17px;border-bottom:3px solid transparent;font-weight:600;color:#607484}nav .on{color:var(--teal);border-color:var(--teal)}
+.summary{justify-content:space-between;gap:24px}.metrics{display:flex;gap:28px}.metrics div{font-size:12px;color:#637687;white-space:nowrap}.metrics b{display:block;font:600 24px var(--mono);color:#183145}
+.tools{flex-wrap:wrap;margin:14px 0}input{border:1px solid #cedae2;border-radius:7px;padding:8px 12px;min-width:180px;flex:1}select{max-width:100%}.tags{gap:4px;flex-wrap:wrap}.tag,.pill{color:var(--c);font:bold 12px var(--mono);border-radius:5px;background:color-mix(in srgb,var(--c) 8%,white)}.tag{padding:9px;border-color:transparent}.tag.on{border-color:var(--c)}.pill{padding:4px 5px;display:inline-block;text-align:center;min-width:44px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,26vw,420px);gap:16px;align-items:start}.panel,aside{border-radius:12px;overflow:hidden;border:1px solid var(--line);background:white}.bar{padding:12px 16px;border-bottom:1px solid var(--line);justify-content:space-between}.bar small,#count{font:12px var(--mono);color:#637687}.scroll{overflow:auto;height:clamp(420px,calc(100vh - 365px),1000px)}#sheet{min-width:695px}.row,.head{display:grid;grid-template-columns:39px 56px minmax(170px,22%) 1fr;align-items:center}.head{position:sticky;z-index:2;top:0;background:#eaf0f4;font:600 11px var(--mono);color:#526779;height:46px}.head>span,.index{text-align:center}.head>span:nth-child(3){text-align:left}.actors{display:flex;text-align:center}.actors span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row{scroll-margin-top:48px;border:0;border-radius:0;border-bottom:1px solid #eef2f5;padding:0;width:100%;text-align:left;height:45px;font:13px var(--mono)}.index{color:#7c8d9b;font-size:11px}.name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:6px;font-weight:600}.path{height:100%;position:relative;background:linear-gradient(90deg,transparent calc(50% - .5px),#d6e0e7 calc(50% - .5px),#d6e0e7 calc(50% + .5px),transparent calc(50% + .5px)) repeat-x;background-size:var(--step) 100%}.path i{position:absolute;top:50%;border-top:2px solid var(--c);color:var(--c)}.path i:before,.path i:after{content:"";position:absolute;top:-5px;width:8px;height:8px;background:currentColor}.path i:before{border-radius:50%;left:-4px}.path i:after{right:-2px;clip-path:polygon(0 0,100% 50%,0 100%)}.path em{font:11px var(--mono);position:absolute;top:2px;transform:translateX(-50%);white-space:nowrap;color:#576a7c}#body .row.active{background:#e2f6f1;box-shadow:inset 4px 0 #008577}.row.related{background:#f2f8fb}.group{padding:6px 15px;font-size:12px;font-weight:600;color:#547180;background:#f5f8fa;border-bottom:1px solid var(--line)}.group b{color:#0b8677;margin-right:12px}
+aside{background:#102435;color:#f2f7fb;padding:18px;max-height:clamp(480px,calc(100vh - 300px),1060px);overflow:auto}aside button{color:#d4e6ef;background:#223e52;border-color:#385367;padding:3px 9px}aside button:hover{background:#32536a}aside h2{font:600 20px var(--mono);overflow-wrap:anywhere;margin:18px 0 8px}aside p{color:#bbcedb;margin:9px 0;overflow-wrap:anywhere}aside strong{color:#66dfc7}aside small{font:12px var(--mono);color:#9cb9cb}pre{padding:14px;background:#091a28;border:1px solid #233b4b;color:#bae3f8;line-height:1.6;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:7px}aside a{color:#70ddcc;word-break:break-all}aside hr{border:none;border-top:1px solid #324756;margin:16px 0}.foot{padding:10px 15px;font-size:12px;color:#627888;border-top:1px solid var(--line)}.empty{padding:36px;text-align:center}details{margin:14px 0;padding:13px 18px;background:white;border:1px solid var(--line);border-radius:9px}summary{cursor:pointer;font-weight:600}details p{margin-top:9px}a{color:var(--teal)}.hide{display:none!important}
+@media(max-width:1000px){.layout{grid-template-columns:1fr}.scroll{height:48vh}aside{max-height:none}.metrics{gap:14px}.summary{flex-wrap:wrap}.tools{gap:6px}header small{display:none}main{padding:16px 12px}.tag{padding:7px}h1{font-size:23px}}
+.compact{display:none}
+@media(max-width:760px){
+ nav button{flex:1;padding:9px 2px;font-size:13px}
+ .summary{gap:12px}.summary p{font-size:12px}.tools select{width:100%}
+ #sheet{min-width:0!important}.actors,.path{display:none}
+ .row,.head{grid-template-columns:34px 58px minmax(0,1fr)}
+ .row{height:auto;min-height:56px;padding:7px 0}.head{height:36px}
+ .compact{display:block;color:#506779;font:11px var(--mono);margin-top:5px;white-space:normal;overflow-wrap:anywhere}
+ .group,.name{white-space:normal;overflow-wrap:anywhere}
+ .bar{gap:8px}#count{white-space:nowrap}.scroll{height:50vh}
+}
+@media print{header,nav,.tools,aside,.foot{display:none}.layout{display:block}.scroll{height:auto;overflow:visible}.row{break-inside:avoid}.head{position:static}*{print-color-adjust:exact}}
+</style></head>
+<body>
+<header><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="#60e0c1" stroke-width="2.6"><path d="M5 6H17L27 16 17 26H5M5 16H27"/><circle cx="5" cy="6" r="3" fill="#102333"/><circle cx="5" cy="16" r="3" fill="#102333"/><circle cx="5" cy="26" r="3" fill="#102333"/></svg><strong>Lite Harness</strong><small>FRAME ATLAS　 /　 v2</small><button class="upload" id="upload">↑　导入 TRACE</button><input hidden id="file" type="file" accept=".log,.txt,.jsonl"></header>
+<main>
+<div class="summary"><div><h1>运行时数据流</h1><p>逐帧追踪调用、事件与返回路径　·　源码快照 2026-12-14</p></div><div class="metrics" id="metrics"></div></div>
+<nav id="tabs"></nav>
+<p id="desc"></p>
+<div class="tools"><select id="scenario" aria-label="场景"></select><input id="query" type="search" aria-label="搜索" placeholder="搜索方法、插件、ID 或字段　 /"><div id="filters" class="tags"></div><button id="reset">重置</button></div>
+<div class="layout"><div class="panel"><div class="flex bar"><strong id="title"></strong><span id="count"></span></div><div class="scroll" id="scroll"><div id="sheet"></div></div><div class="foot">● 发送端　⟶ 接收端　 ·　 单击查看字段，↑ ↓ 逐行切换，/ 搜索。浅色行表示关联调用。</div></div><aside id="inspect"></aside></div>
+<details><summary>读图指南 · 编码、路由与异常</summary>
+<p>每条横线是一跳。插件使用 stdio，4 字节大端长度后接 UTF-8 JSON，正文上限 16 MiB。浏览器使用 v1 信封，内部使用 v2 Frame。外部模型 SSE、界面信号与日志事实分别走独立路径。</p>
+<p>Host 用 capability + method 选路。插件调用先经过活动 Consumer，按 priority 递减，最后进入 Provider。上下文绑定决定目标实例。相同优先级冲突返回错误。WebUI 通过 CallWithEvents 直接请求属主。</p>
+<p>插件侧 ID 在 Host 映射到 fwd-N。host.proceed 有独立控制 ID，payload.call_id 指向原 pending。新跳复用 fwd-N。ACK 只确认交接，业务响应从终点经 Host 返回原调用方。旧跳事件或迟到响应会被丢弃。无 ID 的 evt 当前由 Host 丢弃。</p>
+<p>示例使用默认实例，非零 priority 取自 Manifest。省略可选字段，尖括号表示占位数据。展开流程展示一种合法顺序，异步 UI 状态、并发工具、分页和流式分片的次数与顺序以实际日志为准。</p>
+</details>
+<details><summary>如何检查一次真实运行</summary><p>把本地服务的 TRACE 日志拖入页面或点击右上角导入。支持标准 [in] / [out] 文本，也支持每行一个带 dir、plugin、frame 的 JSON 对象。只在当前浏览器内存中处理。日志可能含私有信息，请勿分享原文。</p><p>启动前设置 LITEHARNESS_TRACE=full 可记录分片。默认 summary 模式会跳过 chunk。文本日志只含部分字段，payload 超过 200 字节时会截断。导入按原顺序保留每条可辨认记录，不推断丢失字段。多个实例使用相同 ID 时，需结合实例与时间判断。</p></details>
+<a href="../ARCHITECTURE.md">平台架构</a>　 /　 <a href="archive/progress/2026-12-13-session-usage-context.md">用量与实测记录</a>
+</main><script>
+"use strict";
+const catalog=[["loop.turn", "agent", "plugins/agent/main.go:9"],
+["loop.cancel", "agent", "plugins/agent/main.go:10"],
+["agent.settings.get", "agent", "plugins/agent/main.go:11"],
+["agent.settings.save", "agent", "plugins/agent/main.go:12"],
+["plan.info", "agent", "plugins/agent/main.go:13"],
+["plan.update", "agent", "plugins/agent/main.go:14"],
+["plan.get", "agent", "plugins/agent/main.go:15"],
+["computer.info", "computer-tool", "plugins/computer-tool/plugin.go:38"],
+["computer.screenshot", "computer-tool", "plugins/computer-tool/plugin.go:40"],
+["computer.screen_info", "computer-tool", "plugins/computer-tool/plugin.go:41"],
+["computer.mouse", "computer-tool", "plugins/computer-tool/plugin.go:42"],
+["computer.keyboard", "computer-tool", "plugins/computer-tool/plugin.go:43"],
+["computer.window_list", "computer-tool", "plugins/computer-tool/plugin.go:44"],
+["computer.window_focus", "computer-tool", "plugins/computer-tool/plugin.go:45"],
+["computer.browser_launch", "computer-tool", "plugins/computer-tool/plugin.go:47"],
+["computer.browser_connect", "computer-tool", "plugins/computer-tool/plugin.go:48"],
+["computer.browser_navigate", "computer-tool", "plugins/computer-tool/plugin.go:49"],
+["computer.browser_snapshot", "computer-tool", "plugins/computer-tool/plugin.go:50"],
+["computer.browser_click", "computer-tool", "plugins/computer-tool/plugin.go:51"],
+["computer.browser_type", "computer-tool", "plugins/computer-tool/plugin.go:52"],
+["computer.browser_press", "computer-tool", "plugins/computer-tool/plugin.go:53"],
+["computer.browser_eval", "computer-tool", "plugins/computer-tool/plugin.go:54"],
+["computer.browser_screenshot", "computer-tool", "plugins/computer-tool/plugin.go:55"],
+["computer.browser_close", "computer-tool", "plugins/computer-tool/plugin.go:56"],
+["file.info", "file-tools", "plugins/file-tools/main.go:21"],
+["file.read", "file-tools", "plugins/file-tools/main.go:22"],
+["file.write", "file-tools", "plugins/file-tools/main.go:23"],
+["file.glob", "file-tools", "plugins/file-tools/main.go:24"],
+["file.grep", "file-tools", "plugins/file-tools/main.go:25"],
+["file.edit", "file-tools", "plugins/file-tools/main.go:26"],
+["git.status", "git-tool", "plugins/git-tool/main.go:10"],
+["git.branches", "git-tool", "plugins/git-tool/main.go:11"],
+["git.diff", "git-tool", "plugins/git-tool/main.go:12"],
+["git.checkout", "git-tool", "plugins/git-tool/main.go:13"],
+["git.branch.create", "git-tool", "plugins/git-tool/main.go:14"],
+["git.branch.delete", "git-tool", "plugins/git-tool/main.go:15"],
+["llm.stream", "llm-openai", "plugins/llm-openai/main.go:9"],
+["llm.settings.get", "llm-openai", "plugins/llm-openai/main.go:10"],
+["llm.settings.save", "llm-openai", "plugins/llm-openai/main.go:11"],
+["llm.models.list", "llm-openai", "plugins/llm-openai/main.go:12"],
+["llm.models.fetch", "llm-openai", "plugins/llm-openai/main.go:13"],
+["llm.probe", "llm-openai", "plugins/llm-openai/main.go:14"],
+["prompter.settings.get", "prompter", "plugins/prompter/main.go:12"],
+["prompter.settings.save", "prompter", "plugins/prompter/main.go:13"],
+["prompter.context.get", "prompter", "plugins/prompter/main.go:14"],
+["prompter.compact", "prompter", "plugins/prompter/main.go:15"],
+["prompter.resources.list", "prompter", "plugins/prompter/main.go:16"],
+["prompter.resources.refresh", "prompter", "plugins/prompter/main.go:17"],
+["skill.info", "prompter", "plugins/prompter/main.go:18"],
+["skill.read", "prompter", "plugins/prompter/main.go:19"],
+["mcp.info", "prompter", "plugins/prompter/main.go:20"],
+["mcp.call", "prompter", "plugins/prompter/main.go:21"],
+["prompter.mcp.config.get", "prompter", "plugins/prompter/main.go:22"],
+["prompter.mcp.config.save", "prompter", "plugins/prompter/main.go:23"],
+["python.info", "python", "plugins/python/main.go:40"],
+["python.execute", "python", "plugins/python/main.go:41"],
+["sandbox.check", "sandbox", "plugins/sandbox/main.go:26"],
+["sandbox.pending.list", "sandbox", "plugins/sandbox/main.go:27"],
+["sandbox.decide", "sandbox", "plugins/sandbox/main.go:28"],
+["sandbox.settings.get", "sandbox", "plugins/sandbox/main.go:29"],
+["sandbox.settings.save", "sandbox", "plugins/sandbox/main.go:30"],
+["session.create", "session", "plugins/session/main.go:9"],
+["session.info", "session", "plugins/session/main.go:14"],
+["session.append", "session", "plugins/session/main.go:19"],
+["session.update", "session", "plugins/session/main.go:24"],
+["session.delete", "session", "plugins/session/main.go:29"],
+["session.facts", "session", "plugins/session/main.go:34"],
+["session.list", "session", "plugins/session/main.go:39"],
+["workspace.list", "session", "plugins/session/main.go:45"],
+["workspace.create", "session", "plugins/session/main.go:50"],
+["workspace.update", "session", "plugins/session/main.go:55"],
+["workspace.select", "session", "plugins/session/main.go:60"],
+["workspace.delete", "session", "plugins/session/main.go:65"],
+["workspace.current", "session", "plugins/session/main.go:70"],
+["session.messages", "session", "plugins/session/main.go:75"],
+["session.truncate", "session", "plugins/session/main.go:76"],
+["session.fork", "session", "plugins/session/main.go:77"],
+["shell.info", "shell-tools", "plugins/shell-tools/main.go:21"],
+["shell.execute", "shell-tools", "plugins/shell-tools/main.go:22"],
+["subagent.info", "subagent", "plugins/subagent/main.go:19"],
+["subagent.run", "subagent", "plugins/subagent/main.go:20"],
+["subagent.runs", "subagent", "plugins/subagent/main.go:21"],
+["subagent.settings.get", "subagent", "plugins/subagent/main.go:22"],
+["subagent.settings.save", "subagent", "plugins/subagent/main.go:23"],
+["tool.list", "tools", "plugins/tools/main.go:9"],
+["tool.call", "tools", "plugins/tools/main.go:10"],
+["tool.settings.get", "tools", "plugins/tools/main.go:11"],
+["tool.settings.save", "tools", "plugins/tools/main.go:12"],
+["host.register", "Host", "internal/host/transport.go"],
+["host.proceed", "Host", "internal/host/transport.go"],
+["host.plugins", "Host", "internal/host/transport.go"],
+["host.ui.state", "Host", "internal/host/transport.go"],
+["host.ui.command", "Host", "internal/host/transport.go"],
+["host.context.create", "Host", "internal/host/transport.go"],
+["host.context.bind", "Host", "internal/host/transport.go"],
+["host.context.close", "Host", "internal/host/transport.go"],
+["host.instance.create", "Host", "internal/host/transport.go"],
+["host.instance.close", "Host", "internal/host/transport.go"],
+["host.instance.restart", "Host", "internal/host/transport.go"]],priority={"agent": 0, "computer-tool": 0, "file-tools": 0, "git-tool": 0, "llm-openai": 0, "prompter": 0, "python": 0, "sandbox": 500, "session": 1000, "shell-tools": 0, "subagent": 0, "tools": 0};
+const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const colors={req:'#225ec4',res:'#007865',evt:'#8543b9',cancel:'#c13a39',SSE:'#9c5216',WS:'#215fba',HTTP:'#186e8b',UI:'#007667',DOM:'#7052ac',Store:'#9b4a68',Bridge:'#386283'};
+const H='Host',A='agent',P='prompter',S='session',L='llm-openai',T='tools',U='subagent',B='sandbox';
+const owners=Object.fromEntries(catalog.map(x=>[x[0],x[1]])),sources=Object.fromEntries(catalog.map(x=>[x[0],x[2]]));
+const scenes={},events=[],routes={},seq={},sourcesEvt={'loop.started':'plugins/agent/functions.go','loop.progress':'plugins/agent/functions.go','loop.chunk':'plugins/agent/functions.go','llm.chunk':'plugins/llm-openai/functions.go'};
+let rows=[],phase='',serial=0;
+function scene(name){rows=scenes[name]=[];phase=name}
+function next(who){return who+'-'+(seq[who]=(seq[who]||0)+1)}
+function frame(a,b,type,key,id,payload,group,from,pr,extra={}){
+ const [capability,...m]=key.split('.'),method=m.join('.');
+ const data={version:2,id,type,from:from||undefined,capability,method,payload,priority:pr||undefined,error_code:'',error_msg:'',...extra};
+ rows.push({a,b,type,key,id,group,data,phase,src:sourcesEvt[key]||sources[key],note:notes[key]||''})
+}
+const notes={
+'host.proceed':'控制调用与业务调用使用不同 ID。先写下一跳请求，再回复 accepted。',
+'host.ui.state':'这是带响应的请求。WebUI 再把状态分发给对应 mount。',
+'loop.cancel':'主动停止回合的业务请求。底层 cancel 沿尚未完成的调用传播。',
+'loop.started':'注册回合后发送。浏览器据此将草稿绑定到会话。',
+'loop.progress':'每个模型步骤前发一次。包含耗时、步数与计划进度。',
+'llm.chunk':'上游 SSE 分片可合并。thinking 和 content 分别刷新。',
+'loop.chunk':'Agent 转发 llm.chunk 的载荷，改用外层 loop.turn 的 ID。',
+'session.append':'写入 JSONL 成功后更新索引。usage 与 compaction_usage 均计入累计。',
+'llm.stream':'普通请求由 Prompter 装配。purpose=compaction 时 Consumer 直接放行。',
+'tool.call':'Tools 校验工具名称与参数，按目录转发。可选 sandbox 在之前检查。',
+'session.create':'插件发起时，Prompter 尝试补充静态提示和运行时上下文。',
+'session.facts':'按序号和类型分页，limit 限制单页。历史装配从最新页向前查找。'
+};
+const sid={session_id:'s-1'},ws={workspace:'<workspace>'},model='model-A',turn_id='t-1',budget={step:1,max_steps:20,elapsed_ms:30},usage={prompt_tokens:1000,completion_tokens:80,total_tokens:1080,cached_tokens:768};
+const samples={
+'loop.turn':[{...sid,...ws,user_input:'读取项目说明',model},{...sid,model,messages:['<assistant>'],seqs:[4,7]}],
+'loop.cancel':[sid,{...sid,cancelled:true}],
+'session.info':[sid,{...sid,...ws,model,fact_count:8,message_count:2,next_seq:9}],
+'session.create':[{...ws,model,origin:'agent'},{...sid,...ws,model,origin:'agent'}],
+'session.facts':[{...sid,types:['message','system_prompt','runtime_context','plan','context_compaction','usage'],limit:200},{facts:['<fact>'],next_seq:9,total:8,has_more:false}],
+'llm.models.list':[{}, {models:[{id:model,context_window:128000}],default_model:model}],
+'tool.list':[{}, {tools:['<schema>'],catalog_generation:1,diagnostics:[]}],
+'llm.stream':[{model,meta:{...sid,turn_id,...ws,budget}},{model,messages:[{role:'assistant',text:'完成'}],usage}],
+'tool.call':[{...sid,...ws,name:'file_read',arguments:JSON.stringify({path:'README.md'}),call_id:'c1'},{content:'<text>',is_error:false,truncated:false}],
+'host.register':[{handlers:[{capability:'loop',method:'turn'}]}, {accepted:["<route>"],rejected:[]}],
+'host.ui.state':[{mount_id:'context',state:{...sid,turn_id,model,usage:'<contextUsage>'}},{}]
+};
+function control(a,k,input,output,g){
+ const id=next(a);g=g||++serial;
+ frame(a,H,'req',k,id,input,g);frame(H,a,'res',k,id,output,g,'host')
+}
+function open(a,k,input,consumer){
+ const b=owners[k],id=next(a),f=next('fwd'),g=++serial,t=consumer||b;
+ frame(a,H,'req',k,id,input,g);frame(H,t,'req',k,f,input,g,a,priority[t]);
+ return {a,b,k,id,f,g,consumer}
+}
+function proceed(x,input){
+ const {consumer:c,k,f,g,b}=x,id=next(c);
+ frame(c,H,'req','host.proceed',id,{call_id:f,payload:input},g);
+ frame(H,b,'req',k,f,input??rows.find(r=>r.group===g).data.payload,g,c,priority[b]);
+ frame(H,c,'res','host.proceed',id,{accepted:true},g,'host')
+}
+function close(x,result,err={}){
+ const {a,b,k,id,f,g}=x;
+ frame(b,H,'res',k,f,result,g,null,priority[b],err);
+ frame(H,a,'res',k,id,result,g,b,priority[b],err)
+}
+function call(a,k,input=samples[k]?.[0]??'<request>',output=samples[k]?.[1]??'<response>',consumer){
+ const x=open(a,k,input,consumer);if(consumer)proceed(x);close(x,output)
+}
+function web(k,input=samples[k]?.[0]??'<request>'){
+ const b=owners[k],id=next('host'),g=++serial;
+ frame(H,b,'req',k,id,input,g,'webui');return {b,id,g,k}
+}
+function done(x,result=samples[x.k]?.[1]??'<response>'){frame(x.b,H,'res',x.k,x.id,result,x.g)}
+function append(a,type,meta,role='host',fields={}){
+ call(a,'session.append',{...sid,facts:[{type,role,meta,...fields,text_content:role==='host'?undefined:'<text>'}]},{...sid,seqs:['<seq>'],next_seq:'<seq+1>'})
+}
+function event(x,key,payload){frame(x.b,H,'evt',key,x.id,payload,x.g)}
+function stream(x,y,channel){
+ const d={channel,delta:'<delta>'};
+ frame(x.b,H,'evt','llm.chunk',x.f,d,x.g);
+ frame(H,x.a,'evt','llm.chunk',x.id,d,x.g,L);
+ if(y)event(y,'loop.chunk',d)
+}
+function progress(y,step){event(y,'loop.progress',{...budget,step,plan_done:0,plan_total:0})}
+
+Object.assign(samples,{
+ 'host.proceed':[{call_id:'fwd-N',payload:'<replacement>'},{accepted:true}],
+ 'host.plugins':[{},'<plugin snapshots>'],
+ 'host.ui.command':[{mount_id:'<mount>',command:'<command>',payload:{}},{}],
+ 'host.context.create':[{parent_id:'<parent>',bindings:{llm:'<instance>'}},'<context>'],
+ 'host.context.bind':[{context_id:'<ctx>',capability:'llm',instance_id:'<instance>'},'<binding>'],
+ 'host.context.close':[{context_id:'<ctx>'},'<ack>'],
+ 'host.instance.create':[{plugin_name:L,instance_id:'<instance>',config_revision:'<revision>'},'<instance>'],
+ 'host.instance.close':[{instance_id:'<instance>'},'<ack>'],
+ 'host.instance.restart':[{instance_id:'<instance>'},'<instance>'],
+ 'session.append':[{...sid,facts:['<fact>']},{...sid,seqs:[9],next_seq:10}],
+ 'session.list':[ws,{...ws,sessions:['<summary>']}],
+ 'session.messages':[{...sid,limit:80},{messages:['<message>'],total:1,has_more:false}],
+ 'session.fork':[{...sid,after_seq:4},{session_id:'s-2',copied_facts:4}],
+ 'session.truncate':[{...sid,after_seq:4},{...sid,truncated:true,boundary:4,next_seq:5}],
+ 'prompter.context.get':[sid,{...sid,usage:'<current>',session_usage:'<total>'}],
+ 'prompter.compact':[sid,{...sid,compacted:false,reason:'no compactable range'}]
+});
+const seam={'session.create':P,'llm.stream':P,'tool.call':B,'shell.execute':B,'file.edit':B,'file.write':B};
+scene('01　完整回合 · 两步工具循环');
+const root=web('loop.turn',{...ws,user_input:'读取项目说明',model});
+phase='创建会话 · 基线写入';
+const create=open(A,'session.create',samples['session.create'][0],P);
+proceed(create,{...samples['session.create'][0],facts:[{type:'system_prompt'},{type:'runtime_context'}]});close(create,samples['session.create'][1]);
+event(root,'loop.started',{...sid,turn_id});append(A,'turn_start',{turn_id,...ws,model});append(A,'message',{turn_id},'user');
+for(let step of [1,2]){
+ phase='步骤 '+step+' · 上下文装配';
+ progress(root,step);
+ const x=open(A,'llm.stream',{model,meta:{...sid,turn_id,...ws,budget:{...budget,step}}},P);
+ call(P,'session.info');call(P,'session.facts');call(P,'llm.models.list');
+ if(step===1)append(P,'runtime_context',{source:P});
+ call(P,'tool.list');call(P,'llm.models.list');
+ append(P,'context_snapshot',{model,surface_seqs:['<seq>'],messages_hash:'<hash>'});
+ control(P,'host.ui.state',...samples['host.ui.state']);
+ phase='步骤 '+step+' · 交接与增量回传';
+ proceed(x,{model,meta:{...sid,turn_id,...ws,budget:{...budget,step}},messages:['<projection>'],tools:['<catalog>']});
+ stream(x,root,'thinking');stream(x,root,'content');
+ const reply=step===1?{role:'assistant',tool_calls:[{id:'c1',type:'function',function_call:{name:'file_read',arguments:{path:'README.md'}}}]}:{role:'assistant',text:'<final>'};
+ close(x,{model,messages:[reply],usage});
+ phase='步骤 '+step+' · 回答与真实用量';
+ append(A,'message',{turn_id,step},'assistant',{tool_calls:reply.tool_calls});append(A,'usage',{turn_id,step,model,...usage});
+ if(step===1){
+ phase='执行工具 · 目录已缓存，未挂载 sandbox';
+ const job=open(A,'tool.call',samples['tool.call'][0]);
+ const {name,...input}=samples['tool.call'][0];
+ call(T,'file.read',input,samples['tool.call'][1]);close(job,samples['tool.call'][1]);
+ append(A,'message',{is_error:false,truncated:false},'tool',{tool_call_id:'c1'})
+ }
+}
+phase='正常结束 · 持久化后响应';
+append(A,'turn_end',{turn_id,status:'ok',duration_ms:1200});done(root,{...sid,model,messages:['<assistant+tools>','<assistant>'],seqs:['<seq>']});
+scene('02　注册与工具发现');
+for(const who of Object.keys(priority)){
+ phase='注册 · '+who;
+ const handlers=catalog.filter(r=>r[1]===who||seam[r[0]]===who).map(([key,b])=>{const [capability,...m]=key.split('.');return {capability,method:m.join('.'),kind:b===who?undefined:'consume'}});
+ control(who,'host.register',{handlers},{accepted:handlers.map(({capability,method})=>({capability,method})),rejected:[]})
+}
+phase='目录刷新 · info 可并发';
+const list=open(P,'tool.list',{});control(T,'host.plugins',{},'<plugin snapshots>');
+for(const [k] of catalog.filter(([k])=>k.endsWith('.info')&&!k.startsWith('session.')))call(T,k,{}, {capability:k.split('.')[0],tools:['<schema>']});
+close(list,samples['tool.list'][1]);
+scene('03　压缩 · 摘要通过校验');
+const compact=web('prompter.compact',sid);
+call(P,'session.info');call(P,'session.facts');call(P,'tool.list');call(P,'llm.models.list');
+const summary=open(P,'llm.stream',{purpose:'compaction',model,messages:['<history>','<instruction>'],tools:['<schema>'],request_timeout_ms:1800000,stream_idle_timeout_ms:300000},P);
+proceed(summary);stream(summary,null,'content');close(summary,{model,messages:[{role:'assistant',text:'<summary>…</summary>'}],usage});
+append(P,'compaction_usage',{model,...usage});append(P,'context_compaction',{source:P,method:'model',covered_to_seq:42});call(P,'session.facts');append(P,'context_snapshot',{model});control(P,'host.ui.state',...samples['host.ui.state']);done(compact,{...sid,compacted:true,method:'model',covered_to_seq:42});
+scene('04　取消 · 模型请求在途');
+const run=web('loop.turn'),pend=open(A,'llm.stream',samples['llm.stream'][0],P);
+proceed(pend,{model,messages:['<projection>']});
+const stop=web('loop.cancel');done(stop);
+const why={reason:'cancelled'};
+frame(A,H,'cancel','llm.stream',pend.id,undefined,pend.g,null,0,why);
+frame(H,L,'cancel','llm.stream',pend.f,undefined,pend.g,A,0,why);
+const fail={error_code:'call_cancelled',error_msg:'context canceled'};
+close(pend,undefined,fail);append(A,'turn_end',{turn_id,status:'cancelled',error:fail.error_msg,error_code:fail.error_code});
+frame(A,H,'res','loop.turn',run.id,undefined,run.g,null,0,fail);
+scene('05　沙箱 · 人工确认后放行');
+const request={...sid,...ws,name:'shell_execute',arguments:{command:'go version'},call_id:'c2'};
+const job=open(A,'tool.call',request,B);
+control(B,'host.ui.state',{mount_id:'confirm',state:{revision:1,pending:['<approval>'],policy:'<policy>'}},{});
+done(web('sandbox.decide','<decision>'));
+control(B,'host.ui.state',{mount_id:'confirm',state:{revision:2,pending:[],policy:'<policy>'}},{});
+proceed(job);const {name:toolName,...shell}=request;call(T,'shell.execute',shell,'<toolResult>',B);close(job,'<toolResult>');
+scene('06　子会话 · 委派边界');
+const sub=open(T,'subagent.run',{...sid,arguments:{prompt:'<task>'},...ws});
+call(U,'session.info');call(U,'session.create',{...ws,origin:'subagent',parent_session_id:'s-1'},{session_id:'s-2'},P);
+append(U,'subagent_spawned',{child_session_id:'s-2'});
+control(U,'host.ui.state',{mount_id:'subagent',state:'<runs>'},{});
+phase='子回合内部复用场景 01 · 此处仅展示父子边界';
+const child=open(U,'loop.turn',{session_id:'s-2',user_input:'<task>',...ws});
+for(const [k,d] of [['loop.started',{session_id:'s-2',turn_id:'t-2'}],['loop.progress',{...budget,plan_done:0,plan_total:0}],['loop.chunk',{channel:'content',delta:'<delta>'}]]){
+ frame(A,H,'evt',k,child.f,d,child.g);frame(H,U,'evt',k,child.id,d,child.g,A)
+}
+close(child,{session_id:'s-2',messages:['<assistant>']});
+append(U,'subagent_finished',{child_session_id:'s-2'});control(U,'host.ui.state',{mount_id:'subagent',state:'<runs>'},{});close(sub,'<toolResult>');
+scene('07　历史恢复与面板刷新');
+for(const k of ['workspace.list','session.list','session.info','session.messages','session.facts'])done(web(k));
+const live=web('prompter.context.get',sid);call(P,'session.info');call(P,'llm.models.list');done(live,{...sid,source:'live',usage:'<current>',session_usage:'<total>',messages:['<projection>'],tools:['<tool>']});
+phase='缓存未命中 · 只读派生';
+const derived=web('prompter.context.get',sid);for(const k of ['session.info','session.facts','tool.list','llm.models.list'])call(P,k);
+done(derived,{...sid,source:'derived',usage:'<current>',session_usage:'<total>',messages:['<projection>'],tools:['<tool>']});
+scene('08　异常 · 无路由与交接失败');
+let miss=next(A);frame(A,H,'req','example.missing',miss,{},++serial);frame(H,A,'res','example.missing',miss,undefined,serial,'host',0,{error_code:'method_not_found',error_msg:'<route error>'});
+const bad=open(A,'llm.stream',samples['llm.stream'][0],P),ctrl=next(P);
+frame(P,H,'req','host.proceed',ctrl,{call_id:bad.f},bad.g);
+const denied={error_code:'plugin_down',error_msg:'<handoff failed>'};
+frame(H,P,'res','host.proceed',ctrl,undefined,bad.g,'host',0,denied);
+close({...bad,b:P},undefined,denied);
+for(const [k,b,src] of catalog){
+ rows=routes[k]=[];phase=b+' · '+src;
+ const [input,output]=samples[k]||['<request>','<response>'];
+ if(b===H)control(k==='host.proceed'?P:'Plugin',k,input,output);
+ else if(seam[k]||k.endsWith('.info')||['file','shell','computer','python','skill','mcp'].includes(k.split('.')[0])||['plan.update','subagent.run','session.append'].includes(k)){
+ const a=k==='llm.stream'||k==='session.create'||k==='tool.call'?A:T;
+ call(['session.info','session.append'].includes(k)?A:a,k,input,output,seam[k])
+ }else done(web(k,input),output)
+}
+
+function signal(type,key,a,b,fields,note,src){
+ events.push({type,key,a,b,phase:type+' · '+src,id:'',group:++serial,note,src,data:{名称:key,字段:fields||'无额外字段'}})
+}
+for(const k of Object.keys(sourcesEvt)){
+ const r=Object.values(scenes)[0].find(r=>r.key===k);
+ events.push({...r,phase:'evt · 插件实际发送点',note:r.note+(k.endsWith('chunk')?' 可多次发送，channel = thinking | content。':'')})
+}
+for(const [mount,who,fields] of [['context',P,'session_id, turn_id, model, usage, updated_at'],['subagent',U,'session_id, state, updated_at'],['confirm',B,'revision, pending, policy']])
+ signal('UI','ui.state / '+mount,who,'WebUI',fields,'通过 host.ui.state 请求发布。按 mount_id 定向更新。',({context:'plugins/prompter/context_view.go',subagent:'plugins/subagent/runs.go',confirm:'plugins/sandbox/confirm.go'})[mount]);
+const w='internal/webui/';
+for(const [k,fields,note] of [
+ ['hello','version, type','连接建立'],['ui.state','mount, payload','组件 setData'],['ui.command','mount, command, payload','组件 runCommand · SDK 支持，当前插件未发送'],
+ ['call.phase','call_id, phase, status, capability, method, started_at, finished_at','started / finished'],['diagnostic','Diagnostic','插件或调用诊断'],
+ ['call.delta','call_id, seq, frame','异步任务增量'],['call.result','call_id, status, frame','异步任务结束'],[': ping','','SSE 心跳注释，不触发 message']])
+ signal('SSE',k,'WebUI','Browser',fields,note,k==='call.delta'||k==='call.result'?w+'jobs.go':w+'events.go');
+for(const [k,fields] of [['subscribe','channel, after'],['unsubscribe','channel'],['ping',''],['hello','version'],['pong','version'],['subscribed','channel = ui'],['event / ui','channel, seq, name, data'],['error','channel, call_id, code, message']]){
+ const up=['subscribe','unsubscribe','ping'].includes(k);
+ signal('WS',k,up?'Browser':'WebUI',up?'WebUI':'Browser',fields,'/bridge/ws · ui 或 call:<id> 通道',w+'ws.go')
+}
+for(const [k,fields] of [['replay','call_id, capability, method, request, session_id, status, started_at, finished_at, first_seq, next_seq, truncated'],['event','call_id, seq, event'],['replay_end','call_id, truncated'],['result','call_id, status, response'],['ping','call_id']]){
+ for(const t of k==='ping'?['HTTP']:['HTTP','WS'])signal(t,k,'WebUI','Browser',fields+(t==='WS'?', channel':''),t==='WS'?'订阅 call:<id>':'GET /bridge/calls/{call} · NDJSON',w+(t==='WS'?'ws.go':'calls_http.go'))
+}
+signal('HTTP','accepted','WebUI','Browser','version, type, call_id, status','POST /bridge/calls · 异步受理',w+'jobs.go');
+for(const k of ['req','evt','res'])signal('HTTP',k,k==='req'?'Browser':'WebUI',k==='req'?'WebUI':'Browser','version, id, type, capability, method, payload','POST /bridge/call · 直接调用与流式返回',w+'bridge.go');
+for(const k of ['ui','call','diagnostic','status','resync'])signal('Bridge',k,'Bridge','Shell','handler','BridgeClient 本地订阅',w+'web/app/bridge/client.js');
+for(const k of ['state','progress','chunk','error'])signal('Store',k,'Store','Chat',({chunk:'key, channel, delta',error:'scope, error'})[k],'Session 本地订阅','plugins/session/ui/store.js');
+const details={'session-changed':'session_id, workspace','plan-state':'has_plan, completed, total','theme-changed':'theme','settings-saved':'plugin','turn-settled':'session_id, status','plan-changed':'session_id','la-select-plugin':'name','la-select-instance':'plugin, instanceId','la-settings-save':'values','la-resize':'side, width, persist'};
+for(const [key,src] of [["la-close-diagnostics", "internal/webui/web/app/shell/diagnostics.js"],
+["la-close-plugins", "internal/webui/web/app/shell/plugin-center.js"],
+["la-resize", "internal/webui/web/app/shell/resizer.js"],
+["la-select-instance", "internal/webui/web/app/shell/plugin-detail.js"],
+["la-select-plugin", "internal/webui/web/app/shell/plugin-graph.js"],
+["la-settings-save", "internal/webui/web/app/shell/settings-form.js"],
+["la-toggle-diagnostics", "internal/webui/web/app/shell/topbar.js"],
+["la-toggle-plugins", "internal/webui/web/app/shell/topbar.js"],
+["la-toggle-theme", "internal/webui/web/app/shell/topbar.js"],
+["liteharness:plan-changed", "plugins/session/ui/store.js"],
+["liteharness:plan-open", "internal/webui/web/app/shell/topbar.js"],
+["liteharness:plan-state", "plugins/agent/ui/main.js"],
+["liteharness:session-changed", "plugins/session/ui/store.js"],
+["liteharness:session-request", "plugins/agent/ui/main.js"],
+["liteharness:settings-saved", "internal/webui/web/app/shell/plugin-detail.js"],
+["liteharness:tab-hide", "internal/webui/web/app/shell/slot.js"],
+["liteharness:tab-show", "internal/webui/web/app/shell/slot.js"],
+["liteharness:theme-changed", "internal/webui/web/app/shell/theme.js"],
+["liteharness:turn-settled", "plugins/session/ui/store.js"]]){
+ const name=key.split(':').at(-1);
+ signal('DOM',key,src.split('/').at(-1),'DOM',details[name],name.startsWith('tab-')?'Slot 向组件发送 Event。':({'session-request':'Agent、Subagent 和 Prompter 请求 Session 重播活动会话。','settings-saved':'设置表单、Tools 和 LLM 面板保存后广播。','la-select-plugin':'插件图或详情页切换选择。'})[name]||'浏览器内 CustomEvent，不占用插件 Frame。',src)
+}
+let tab=0,selected=0,current=[],visible=[],kind='',trace=[],ignored=0;
+const tabs=['逐帧时序','路由目录','事件目录','日志回放'],desc=[
+'示例路径 · 一行对应一次 Host 边界读写。点击任意帧，查看同一调用的 ID 变化。',
+'静态注册清单 · 每个方法展开一条示例调用链。选中 Consumer 路径假设已启用对应插件。',
+'分层查看插件 evt、WebUI 状态、浏览器传输及页面信号。同名事件可能属于不同层。',
+'导入本地 TRACE 逐行检查实际时序。文本预览不包含完整 Frame，未记录的字段不会自动补齐。'];
+const allRoutes=Object.values(routes).flat(),types=[...new Set(events.map(x=>x.type))];
+$('metrics').innerHTML=[[Object.keys(priority).length,'插件'],[catalog.length,'路由'],[Object.keys(sourcesEvt).length,'插件 evt'],[Object.keys(scenes).length,'示例场景']].map(([n,name])=>'<div><b>'+n+'</b>'+name+'</div>').join('');
+function options(items){return items.map(k=>'<option>'+esc(k)+'</option>').join('')}
+function switchTab(n){
+ tab=n;kind='';$('query').value='';
+ $('tabs').innerHTML=tabs.map((t,i)=>'<button data-tab="'+i+'" class="'+(n===i?'on':'')+'">'+t+'</button>').join('');
+ $('desc').textContent=desc[n];
+ $('scenario').innerHTML=options([Object.keys(scenes),['全部路由',...Object.keys(routes)],['全部事件',...types],['全部实例',...new Set(trace.map(r=>r.a===H?r.b:r.a))]][n]);
+ refresh()
+}
+function refresh(){
+ const s=$('scenario').value;
+ current=tab===0?scenes[s]:tab===1?routes[s]||allRoutes:tab===2?events.filter(r=>s==='全部事件'||r.type===s):trace.filter(r=>s==='全部实例'||r.a===s||r.b===s);
+ $('title').textContent=s;
+ const keys=[...new Set(current.map(r=>r.type))];
+ if(!keys.includes(kind))kind='';
+ $('filters').innerHTML=keys.map(t=>'<button data-kind="'+esc(t)+'" class="tag '+(t===kind?'on':'')+'" style="--c:'+colors[t]+'">'+esc(t)+' '+current.filter(x=>x.type===t).length+'</button>').join('');
+ filter()
+}
+const pad=n=>String(n).padStart(3,'0');
+function filter(){
+ const q=$('query').value.trim().toLowerCase();
+ visible=current.map((r,i)=>({...r,index:i+1})).filter(r=>(!kind||r.type===kind)&&(!q||JSON.stringify(r).toLowerCase().includes(q)));
+ $('count').textContent=visible.length+' / '+current.length+(tab===3?' · 跳过 '+ignored+' 行':'');
+ $('scroll').scrollTop=0;
+ const actors=[...new Set(current.flatMap(r=>[r.a,r.b]))];
+ if(actors.includes(H)){actors.splice(actors.indexOf(H),1);actors.splice(Math.min(1,actors.length),0,H)}
+ const lanes=actors.length<=7&&tab!==2;
+ const titles=lanes?actors:['发送端','方向','接收端'];
+ $('sheet').style.minWidth=(lanes?Math.max(695,265+actors.length*76):720)+'px';
+ $('sheet').innerHTML='<div class="head"><span>#</span><span>TYPE</span><span>METHOD / EVENT</span><div class="actors">'+titles.map(a=>'<span>'+esc(a)+'</span>').join('')+'</div></div><div id="body"></div>';
+ $('scroll').onscroll=null;if(!visible.length){
+ $('body').innerHTML='<div class="empty">'+(tab===3&&!trace.length?'请导入 TRACE 日志或拖放到此处':'没有匹配记录')+'</div>';
+ $('inspect').innerHTML='<strong>等待选择</strong><p>支持按调用 ID、路由名、插件或载荷关键字搜索。</p>';return}
+ let cursor=0,last='',num=0;
+ function more(){
+ const end=Math.min(cursor+300,visible.length);
+ let html='';
+ for(;cursor<end;cursor++){
+ const r=visible[cursor],c=colors[r.type]||'#486478';
+ if(r.phase!==last){last=r.phase;html+='<div class="group"><b>'+pad(++num)+'</b>'+esc(last)+'</div>'}
+ let a=actors.indexOf(r.a),b=actors.indexOf(r.b),step=100/actors.length;
+ const path=lanes?'<div class="path" style="--step:'+step+'%"><i style="left:'+((Math.min(a,b)+.5)*step)+'%;width:'+Math.abs(a-b)*step+'%;transform:scaleX('+(a>b?-1:1)+');border-top-style:'+(r.type==='res'?'dashed':r.type==='evt'?'dotted':'solid')+'"></i><em style="left:'+((a+b+1)*step/2)+'%">'+esc(r.id)+'</em></div>':'<div class="actors"><span>'+esc(r.a)+'</span><span style="color:var(--c)">⟶</span><span>'+esc(r.b)+'</span></div>';
+ html+='<button class="row" data-row="'+cursor+'" data-group="'+r.group+'" style="--c:'+c+'" title="'+esc(r.a+' → '+r.b+' · '+r.key+' '+r.id)+'"><span class="index">'+pad(r.index)+'</span><span><span class="pill">'+esc(r.type)+'</span></span><span class="name">'+esc(r.key)+'<small class="compact">'+esc(r.a+' → '+r.b+(r.id?' · '+r.id:''))+'</small></span>'+path+'</button>'
+ }
+ $('body').insertAdjacentHTML('beforeend',html)
+ }
+ more();$('scroll').onscroll=()=>{let el=$('scroll');if(cursor<visible.length&&el.scrollTop+el.clientHeight>=el.scrollHeight-280)more()};
+ select(0,false)
+}
+function select(i,move=true){
+ if(!visible[i])return;
+ const el=document.querySelector('[data-row="'+i+'"]');if(!el)return;
+ const r=visible[i];selected=i;
+ document.querySelectorAll('.active,.related').forEach(e=>e.classList.remove('active','related'));
+ document.querySelectorAll('[data-group="'+r.group+'"]').forEach(e=>e.classList.add('related'));el.classList.add('active');
+ if(move)el.scrollIntoView({block:'nearest'});
+ const link=r.src?'<a href="../'+esc(r.src.split(':')[0])+'">'+esc(r.src)+'</a>':'';
+ $('inspect').innerHTML='<div class="flex"><small style="margin-right:auto">'+(tab===3?'TRACE':tab===2?'SIGNAL':'FRAME')+' / '+pad(r.index)+'</small><button id="prev" aria-label="上一帧">↑</button><button id="next" aria-label="下一帧">↓</button></div><h2>'+esc(r.key)+'</h2><strong>'+esc(r.a)+'　→　'+esc(r.b)+'</strong><p>'+esc(r.note||r.phase)+'</p><hr><small>'+(tab===3?'日志原始记录':r.data.version===2?'FRAME v2 · 示例字段':'事件字段')+'</small><pre>'+esc(typeof r.data==='string'?r.data:JSON.stringify(r.data,null,2))+'</pre>'+link;
+ $('prev').onclick=()=>select(i-1);$('next').onclick=()=>select(i+1);
+ $('inspect').scrollTop=0
+}
+$('tabs').onclick=e=>{if(e.target.dataset.tab)switchTab(+e.target.dataset.tab)};
+$('filters').onclick=e=>{const k=e.target.dataset.kind;if(k){kind=kind===k?'':k;refresh()}};
+$('sheet').onclick=e=>{const row=e.target.closest('[data-row]');if(row)select(+row.dataset.row,false)};
+$('query').oninput=filter;$('scenario').onchange=()=>{kind='';$('query').value='';refresh()};$('reset').onclick=()=>switchTab(tab);
+document.onkeydown=e=>{if(['INPUT','SELECT'].includes(e.target.tagName))return;if(e.key==='/'){e.preventDefault();$('query').focus()}if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();select(selected+(e.key==='ArrowDown'?1:-1))}};
+function parseLog(text){
+ trace=[];ignored=0;const groups=new Map();
+ for(const line of text.split(/\r?\n/)){
+ if(!line.trim())continue;
+ let m=line.match(/\[(in|out)\] (\S+) id=(\S*) type=(\S+) cap=(\S*) method=(\S*) from=(\S*) err=(\S*) payload=/);
+ let dir,plugin,id,type,cap,method,from,err,data=line;
+ if(m)[,dir,plugin,id,type,cap,method,from,err]=m;
+ else try{const o=JSON.parse(line);dir=o.dir;plugin=o.plugin;data=o.frame;({id,type,capability:cap,method,from,error_code:err}=data)}catch{}
+ if(!['in','out'].includes(dir)||!['req','res','evt','cancel'].includes(type)||typeof plugin!=='string'||typeof id!=='string'){ignored++;continue}
+ let k=/^(fwd|host)-\d+$/.test(id)?id:plugin+'/'+id;
+ if(!id||!groups.has(k))groups.set(k,++serial);
+ trace.push({a:dir==='in'?plugin:H,b:dir==='in'?H:plugin,type,key:[cap,method].filter(Boolean).join('.')||type,id,data,group:groups.get(k),phase:'TRACE · 按日志顺序',note:[id,from,err].filter(Boolean).join(' · ')})
+ }
+ switchTab(3)
+}
+async function load(file){if(!file)return;try{parseLog(await file.text())}catch(e){$('desc').textContent='日志读取失败：'+e.message}}
+$('upload').onclick=()=>$('file').click();$('file').onchange=e=>{load(e.target.files[0]);e.target.value=''};
+document.ondragover=e=>e.preventDefault();document.ondrop=e=>{e.preventDefault();load(e.dataTransfer.files[0])};
+switchTab(0);
+</script></body></html>
