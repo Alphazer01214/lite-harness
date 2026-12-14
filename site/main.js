@@ -219,3 +219,23 @@
     }
   }
 })();
+
+document.querySelectorAll(".demo-player").forEach(player => {
+  const video = player.querySelector("video");
+  document.querySelector('a[href="#demo"]')?.addEventListener("click", () => {
+    video.play().catch(() => video.focus());
+  });
+  const chapters = Array.from(player.querySelectorAll("[data-time]"));
+  chapters.forEach(button => button.addEventListener("click", () => {
+    player.scrollIntoView({ block: "start", behavior: "instant" });
+    video.currentTime = Number(button.dataset.time);
+    video.play().catch(() => video.focus());
+  }));
+  video.addEventListener("timeupdate", () => {
+    const current = chapters.filter(item => Number(item.dataset.time) <= video.currentTime).pop();
+    for (const item of chapters) {
+      if (item === current) item.setAttribute("aria-current", "true");
+      else item.removeAttribute("aria-current");
+    }
+  });
+});

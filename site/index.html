@@ -62,15 +62,28 @@
         <h1>轻量化、可扩展的<br><span class="grad">Harness 框架</span></h1>
         <p class="lead">在浏览器里对话、调用工具、派子代理、看 Git diff。<br class="desktop-break">工作区留在本机，能力来自 12 个原生插件。</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="#start">开始开发</a>
+          <a class="btn btn-primary" href="#demo">观看演示</a>
+          <a class="btn btn-ghost" href="#start">开始开发</a>
           <a class="btn btn-ghost" href="https://github.com/Alphazer01214/lite-harness" target="_blank" rel="noreferrer">GitHub</a>
         </div>
         <p class="hero-meta">Go 1.25.6+ · Windows / macOS / Linux</p>
-        <figure class="hero-shot">
-          <button class="shot-btn" type="button" data-full="assets/screenshots/app-session.png" data-caption="对话、工具调用和右侧记录面板。">
-            <img src="assets/screenshots/app-session.png" width="1186" height="855" alt="Lite Harness 界面：对话、工具调用和右侧记录面板">
-          </button>
-        </figure>
+        <div class="hero-demo">
+        <div id="demo" class="demo-player">
+          <video controls playsinline preload="metadata" width="1920" height="1080" poster="assets/demo/poster.jpg" aria-label="Lite Harness Host 是如何工作的（中文字幕）" src="assets/demo/lite-harness.mp4">
+            <a href="assets/demo/lite-harness.mp4">下载演示视频</a>
+          </video>
+          <div class="demo-chapters" role="group" aria-label="跳转到视频章节">
+            <button type="button" data-time="0" aria-current="true"><span>00:00</span>概览</button>
+            <button type="button" data-time="2.5"><span>00:02</span>构建</button>
+            <button type="button" data-time="6.5"><span>00:06</span>模型配置</button>
+            <button type="button" data-time="21"><span>00:21</span>提问</button>
+            <button type="button" data-time="26"><span>00:26</span>阅读源码</button>
+            <button type="button" data-time="34"><span>00:34</span>Host 实现</button>
+            <button type="button" data-time="46"><span>00:46</span>用量</button>
+          </div>
+        </div>
+        <p class="hero-meta">00:52 · DeepSeek V4.1 Flash · 含加速片段　<a href="assets/demo/lite-harness.mp4" download>下载演示视频 ↓</a></p>
+        </div>
       </div>
     </section>
 
@@ -231,12 +244,12 @@ func main() {
         <div class="preview reveal">
           <div class="preview-copy">
             <span class="preview-index">01</span>
-            <h3>模型看到什么，有账可查</h3>
-            <p>上下文面板列出每条消息、每个工具和 token 占用。长会话到阈值会自动压缩。</p>
+            <h3>让 Agent 介绍 Host</h3>
+            <p>Agent 阅读 7 个 Go 文件，梳理插件启动、请求路由和响应回传。</p>
           </div>
           <figure class="preview-shot">
-            <button class="shot-btn" type="button" data-full="assets/screenshots/app-context.png" data-caption="上下文面板：模型消息、工具和 token 用量。">
-              <img src="assets/screenshots/app-context.png" width="1186" height="855" loading="lazy" alt="Lite Harness 上下文面板，显示消息、工具和 token 用量">
+            <button class="shot-btn" type="button" data-full="assets/screenshots/app-session.png" data-caption="对话、工具调用和右侧记录面板。">
+              <img src="assets/screenshots/app-session.png" width="1440" height="810" alt="Lite Harness 界面：对话、工具调用和右侧记录面板">
             </button>
           </figure>
         </div>
@@ -244,12 +257,25 @@ func main() {
         <div class="preview reveal">
           <div class="preview-copy">
             <span class="preview-index">02</span>
+            <h3>模型看到什么，有账可查</h3>
+            <p>本次会话累计使用 67,931 tokens，输入缓存命中率为 59.9%。</p>
+          </div>
+          <figure class="preview-shot">
+            <button class="shot-btn" type="button" data-full="assets/screenshots/app-context.png" data-caption="上下文面板：模型消息、工具和 token 用量。">
+              <img src="assets/screenshots/app-context.png" width="1440" height="810" loading="lazy" alt="Lite Harness 上下文面板，显示消息、工具和 token 用量">
+            </button>
+          </figure>
+        </div>
+
+        <div class="preview reveal">
+          <div class="preview-copy">
+            <span class="preview-index">03</span>
             <h3>能力在运行时组网</h3>
             <p>Host 启动时扫描 manifest，画出插件依赖图。插件可启停、可替换；路由只看 capability.method。</p>
           </div>
           <figure class="preview-shot">
             <button class="shot-btn" type="button" data-full="assets/screenshots/app-plugins.png" data-caption="插件中心：Host 与 12 个原生插件的运行时依赖图。">
-              <img src="assets/screenshots/app-plugins.png" width="1418" height="902" loading="lazy" alt="Lite Harness 插件中心，显示 Host 与 12 个原生插件的依赖图">
+              <img src="assets/screenshots/app-plugins.png" width="1440" height="810" loading="lazy" alt="Lite Harness 插件中心，显示 Host 与 12 个原生插件的依赖图">
             </button>
           </figure>
         </div>
