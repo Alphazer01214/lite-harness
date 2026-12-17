@@ -183,15 +183,24 @@
     });
   }
 
-  const workbench = document.querySelector(".workbench-shell");
-  if (workbench) {
+  const desktop = window.matchMedia("(min-width: 821px)");
+
+  document.querySelectorAll(".workbench-shell").forEach((workbench) => {
     const chatScroll = workbench.querySelector(".chat-scroll");
+    const railBody = workbench.querySelector(".rail-body");
     const stages = Array.from(workbench.querySelectorAll(".stage[data-stage]"));
     const artifacts = Array.from(workbench.querySelectorAll(".artifact[data-stage]"));
-    const desktop = window.matchMedia("(min-width: 821px)");
 
     if (chatScroll && stages.length && artifacts.length && "IntersectionObserver" in window) {
       let activeStage = "";
+
+      const revealArtifact = (artifact) => {
+        if (!railBody) return;
+        const box = artifact.getBoundingClientRect();
+        const view = railBody.getBoundingClientRect();
+        if (box.top < view.top) railBody.scrollBy({ top: box.top - view.top - 10, behavior: "smooth" });
+        else if (box.bottom > view.bottom) railBody.scrollBy({ top: box.bottom - view.bottom + 10, behavior: "smooth" });
+      };
 
       const setActive = (key) => {
         if (!desktop.matches || key === activeStage) return;
@@ -199,9 +208,7 @@
         artifacts.forEach((artifact) => {
           const active = artifact.dataset.stage === key;
           artifact.classList.toggle("is-active", active);
-          if (active) {
-            artifact.scrollIntoView({ block: "nearest", behavior: "smooth" });
-          }
+          if (active) revealArtifact(artifact);
         });
       };
 
@@ -217,7 +224,7 @@
       stages.forEach((stage) => observer.observe(stage));
       setActive(stages[0].dataset.stage);
     }
-  }
+  });
 })();
 
 document.querySelectorAll(".demo-player").forEach(player => {

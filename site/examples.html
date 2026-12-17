@@ -3,19 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>案例：搭建钢琴音频自动转录工作流 — Lite Harness</title>
-  <meta name="description" content="Lite Harness 案例：从一段 4:51 的钢琴音频出发，从零搭一套 9 模块的自动转录工作流，输出 MIDI、9 页乐谱 PDF 和 PNG。">
+  <title>案例：钢琴转录工作流与 Code Context Vibe Coding — Lite Harness</title>
+  <meta name="description" content="Lite Harness 案例：从钢琴音频自动转录工作流，到借助 Code Context 在代码热力图上圈选修改范围、生成精确提示词进行 vibe coding。">
   <meta name="theme-color" content="#ffffff" id="themeColor">
   <meta name="color-scheme" content="light dark">
   <meta property="og:type" content="article">
-  <meta property="og:title" content="案例：搭建钢琴音频自动转录工作流 — Lite Harness">
-  <meta property="og:description" content="四引擎对比、9 模块流水线、MIDI/PDF/PNG 导出与全量校验，全部发生在一个会话里。">
+  <meta property="og:title" content="案例：钢琴转录工作流与 Code Context Vibe Coding — Lite Harness">
+  <meta property="og:description" content="两个 Lite Harness 案例：钢琴音频自动转录工作流，以及借助 code-context 在图上圈选并生成修改提示词。">
   <meta property="og:image" content="https://raw.githubusercontent.com/Alphazer01214/lite-harness/main/site/assets/cases/sirius/score-page-01.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/logo-l-core.svg" type="image/svg+xml">
   <script src="theme.js"></script>
   <link rel="stylesheet" href="styles.css">
   <script src="main.js" defer></script>
+  <script src="code-context.js" defer></script>
 </head>
 <body id="top" class="case-page">
   <header class="site-header">
@@ -55,7 +56,21 @@
   </header>
 
   <main>
-    <section class="case-hero">
+    <section class="case-switch" id="case-switch" aria-label="案例列表">
+      <div class="container case-switch-grid">
+        <a class="case-switch-card is-active" href="#case-piano">
+          <span>CASE 01 · PIPELINE BUILD</span>
+          <strong>钢琴音频自动转录工作流</strong>
+          <small>从 4:51 录音到 MIDI、9 页乐谱 PDF 与 PNG，再从零搭一套可复用流水线。</small>
+        </a>
+        <a class="case-switch-card" href="#case-code-context">
+          <span>CASE 02 · CODE MAP × VIBE CODING</span>
+          <strong>借助 code-context 高效 vibe coding</strong>
+          <small>在代码热力图上定位、看关系、圈选范围，把修改想法变成精确提示词。</small>
+        </a>
+      </div>
+    </section>
+    <section class="case-hero" id="case-piano">
       <div class="container case-hero-inner">
         <div class="case-hero-copy reveal">
           <p class="eyebrow">CASE 01 · PIPELINE BUILD</p>
@@ -521,6 +536,516 @@
         </div>
       </div>
     </section>
+    <div class="case-divider">
+      <div class="container">
+        <span>CASE 02</span>
+        <strong>借助 code-context 进行高效 vibe coding</strong>
+        <a href="#case-switch">全部案例 ↑</a>
+      </div>
+    </div>
+
+<section class="case-hero" id="case-code-context">
+      <div class="container case-hero-inner">
+        <div class="case-hero-copy reveal">
+          <p class="eyebrow">CASE 02 · CODE MAP × VIBE CODING</p>
+          <h1>先看地图，<br><span class="grad">再写提示词</span></h1>
+          <p class="lead">以前让 Agent 改代码，常见写法是「@某个文件，帮我改一下」。问题在于：文件选得对不对、上游谁在调用、改动会不会影响别的插件，全靠人脑记忆和一次次来回确认。</p>
+          <p class="lead">Code Context 把仓库摊成一张可交互的地图：中心热力图看结构，右栏看源码，关系图看依赖，图上直接圈选修改范围并写清要求。最后生成一份精确提示词，粘贴回会话即可。</p>
+          <div class="case-meta" aria-label="案例关键点">
+            <span>center 热力图</span>
+            <span>right 源码详情</span>
+            <span>图上圈选</span>
+            <span>注释审批</span>
+            <span>结构化提示词</span>
+          </div>
+        </div>
+        <aside class="case-hero-note reveal">
+          <span>WORKFLOW</span>
+          <p>先读图定位，再看源码和关系，然后在图上圈选「允许修改 / 仅供参考」，补充每个节点的要求与注释，生成提示词交给 Agent。</p>
+          <a class="btn btn-ghost" href="#cc-demo">体验图上圈选</a>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section" id="cc-demo">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">INTERACTIVE DEMO</p>
+          <h2>在图上选目标，提示词自动长出来</h2>
+          <p>下面是一张示意代码地图，操作方式与 Code Context 插件一致。单击图块看右侧详情与源码；点图块右上角 ＋ 加入范围，点铅笔直接描述如何修改；把关联节点设为「仅供参考」，提示词会实时重组。</p>
+        </div>
+
+        <div class="cc-demo reveal" data-cc-demo>
+          <div class="cc-demo-bar">
+            <div class="cc-demo-title">
+              <span class="cc-demo-dot" aria-hidden="true"></span>
+              <strong>代码地图</strong>
+              <span class="cc-demo-repo">my-go-lite-agent / plugins</span>
+            </div>
+            <div class="cc-demo-tools">
+              <span class="cc-demo-pill">快照：Go AST</span>
+              <span class="cc-demo-pill">悬停查看：开</span>
+              <button class="cc-demo-reset" type="button" data-cc-reset>重置示例</button>
+            </div>
+          </div>
+          <div class="cc-demo-body">
+            <div class="cc-map-wrap">
+              <div class="cc-map" id="ccMap" role="group" aria-label="示意代码热力图"></div>
+              <p class="cc-map-tip">面积代表行数，颜色越深关联越多。这里只演示交互，真实插件会从工作区实时分析。</p>
+            </div>
+            <aside class="cc-detail" aria-live="polite">
+              <div class="cc-detail-head">
+                <span class="cc-detail-kind" id="ccDetailKind">方法</span>
+                <h3 id="ccDetailName">callLLM</h3>
+                <code id="ccDetailPath">plugins/agent/functions.go#L355-L392</code>
+              </div>
+              <p class="cc-detail-note" id="ccDetailNote"></p>
+              <pre class="cc-source" id="ccSource" aria-label="节点源码示意"></pre>
+              <div class="cc-detail-actions">
+                <button type="button" data-cc-mode="edit" id="ccModeEdit">允许修改</button>
+                <button type="button" data-cc-mode="ref" id="ccModeRef">仅供参考</button>
+                <button type="button" data-cc-mode="remove" id="ccModeRemove">移出范围</button>
+              </div>
+              <label class="cc-field">
+                <span>描述如何修改（会作为该节点单项要求）</span>
+                <input id="ccRequirement" type="text" placeholder="例如：保留现有签名，只补充超时与重试" autocomplete="off">
+              </label>
+            </aside>
+          </div>
+          <div class="cc-compose">
+            <div class="cc-compose-row">
+              <label for="ccOverall">整体需求</label>
+              <input id="ccOverall" type="text" value="给 callLLM 增加可配置的超时与一次重试，保持现有调用签名和流式事件不变。" autocomplete="off">
+            </div>
+            <div class="cc-scope" id="ccScope" aria-live="polite"></div>
+            <div class="cc-prompt-head">
+              <span>提示词预览</span>
+              <div class="cc-prompt-actions">
+                <span class="cc-copy-state" id="ccCopyState" role="status"></span>
+                <button type="button" class="cc-copy" data-cc-copy>复制提示词</button>
+              </div>
+            </div>
+            <pre class="cc-prompt" id="ccPrompt" aria-label="生成的提示词预览"></pre>
+          </div>
+        </div>
+
+        <div class="callout cc-callout reveal">
+          <strong>这一步的本质是 prompt engineering。</strong>用户不用先想好怎么措辞，也不用背文件路径：地图给出候选节点，点击只是选中对象，光圈和连线表达修改范围，注释补充业务语义，最后统一组织成一份给模型的结构化提示词。提示词仍由用户复制到会话，插件不会自动改代码。
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">WHY IT WORKS</p>
+          <h2>把「找地方」和「说清楚」拆开</h2>
+          <p>传统对话里，定位、上下文、约束和需求都挤在一句话里。Code Context 把前两件事交给图，把后两件事交给结构和范围。</p>
+        </div>
+        <div class="case-note-grid reveal">
+          <article class="case-note-card">
+            <h3>不用记忆文件路径</h3>
+            <p>热力图按包、文件、符号展开，面积是行数，颜色是关联度；按 <code>Ctrl K</code> 搜 <code>callLLM</code> 直接落到方法。右侧「代码详情」默认展示带行号的源码，对应位置的上下文一眼可见。</p>
+          </article>
+          <article class="case-note-card">
+            <h3>先看影响面再决定</h3>
+            <p>关系图一次显示当前节点的一层上下游，调用、引用、拥有方法、导入和 SDK 字面量路由都能追踪；<code>llm.stream</code> 这类跨插件调用会直接连到 Prompter 与 LLM Provider。</p>
+          </article>
+          <article class="case-note-card">
+            <h3>把范围写进提示词</h3>
+            <p>允许修改、仅供参考、每个节点的单项要求和已确认注释分别成段。Agent 不需要猜「能不能动这里」，模型也不会把上游消费者误改掉。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="case-workbench" id="cc-workbench">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">SESSION REPLAY</p>
+          <h2>一次真实修改请求的五个阶段</h2>
+          <p>下面用一次「给 callLLM 增加超时与重试」的修改演练完整流程：读图、看关系、写注释、圈范围、生成提示词、交给 Agent 执行与验收。</p>
+        </div>
+
+        <div class="workbench-shell">
+          <aside class="workbench-side" aria-label="会话列表">
+            <div class="side-head">会话</div>
+            <div class="side-item is-active">
+              <span class="side-dot" aria-hidden="true"></span>
+              <span>callLLM 超时与重试</span>
+            </div>
+            <div class="side-item">
+              <span class="side-dot" aria-hidden="true"></span>
+              <span>关系图巡检</span>
+            </div>
+            <div class="side-item">
+              <span class="side-dot" aria-hidden="true"></span>
+              <span>注释审批</span>
+            </div>
+            <div class="side-foot">workspace / my-go-lite-agent</div>
+          </aside>
+
+          <div class="workbench-chat">
+            <div class="workbench-head">
+              <div class="workbench-title">
+                <h2>借助 code-context 修改 callLLM</h2>
+                <p>workspace: my-go-lite-agent · model: deepseek-flash · 1 turn</p>
+              </div>
+              <span class="session-state">已完成</span>
+            </div>
+
+            <div class="chat-scroll">
+              <div class="chat-column">
+                <section class="stage" id="cc-stage-explore" data-stage="explore">
+                  <span class="stage-tag">01 · 读图定位</span>
+
+                  <div class="msg user">
+                    <div class="bubble">先别急着改。我想给 Agent 的 <code>callLLM</code> 加超时和重试，帮我从代码地图看它在哪、周围有哪些关联。</div>
+                  </div>
+
+                  <div class="msg assistant">
+                    <details class="reasoning">
+                      <summary>思考 · 先建立结构，再读源码</summary>
+                      <div class="reasoning-body">插件中心启动 code-context，中心槽出现「代码地图」，右栏出现「代码详情」。快照由工作区 Go AST 生成：包 → 文件 → 方法，带行号与调用关系；先按名字找到 callLLM，再用右侧源码确认实际逻辑。</div>
+                    </details>
+
+                    <div class="body">
+                      <p>已经打开代码地图。在中心热力图按 <code>Ctrl K</code> 搜索 <code>callLLM</code>，命中 <code>plugins/agent/functions.go</code> 的 38 行方法；右栏同步切到源码页签，可以逐行确认。</p>
+                    </div>
+
+                    <details class="tool-card">
+                      <summary class="tool-head">
+                        <span class="tool-icon" aria-hidden="true">MAP</span>
+                        <span class="tool-name">code-context.snapshot</span>
+                        <span class="tool-summary">包 / 文件 / 符号快照 · backend=go</span>
+                        <span class="tool-meta">
+                          <span class="tool-duration">按需刷新</span>
+                          <span class="tool-status ok">已载入</span>
+                        </span>
+                      </summary>
+                      <div class="tool-body">
+                        <div class="tool-kv">
+                          <div><span>定位方式</span><strong>Ctrl K / 搜索节点 ID</strong></div>
+                          <div><span>命中</span><strong>callLLM · plugins/agent#plugin.callLLM</strong></div>
+                          <div><span>右栏详情</span><strong>源码 · 字段/方法/关联</strong></div>
+                        </div>
+                        <div class="tool-kv">
+                          <div><span>热力图</span><strong>面积=行数 · 颜色=关联数</strong></div>
+                          <div><span>悬停</span><strong>符号列表 / 源码片段</strong></div>
+                          <div><span>左键单击</span><strong>更新右侧源码与详情</strong></div>
+                        </div>
+                      </div>
+                    </details>
+
+                    <div class="body">
+                      <p>确认 <code>callLLM</code> 负责发起 <code>llm.stream</code>，并注册了 <code>CallWithCallback</code> 把模型事件转成 <code>loop.chunk</code>。下一步看它和谁相连。</p>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="stage" id="cc-stage-relate" data-stage="relate">
+                  <span class="stage-tag">02 · 关系图与注释</span>
+
+                  <div class="msg user">
+                    <div class="bubble">它上游是谁、下游会碰到哪些插件？超时重试会不会影响 Prompter 和 LLM Provider？</div>
+                  </div>
+
+                  <div class="msg assistant">
+                    <div class="body">
+                      <p>切到关系图后，一层关系很清楚：上游是 <code>turn</code> 调用与 <code>plugin</code> 持有方法；下游通过推断路由 <code>llm.stream</code> 连到 <code>prompter.handleStream</code>（Consumer）和 <code>llm-openai.handleStream</code>（Provider），另外还有 <code>callWithCallback</code> 等直接调用。</p>
+                    </div>
+
+                    <details class="tool-card">
+                      <summary class="tool-head">
+                        <span class="tool-icon" aria-hidden="true">NET</span>
+                        <span class="tool-name">关系图 · callLLM</span>
+                        <span class="tool-summary">上游 2 · 下游若干 · 路由为静态推断</span>
+                        <span class="tool-meta">
+                          <span class="tool-duration">1 层</span>
+                          <span class="tool-status info">已巡检</span>
+                        </span>
+                      </summary>
+                      <div class="tool-body">
+                        <div class="pass-grid">
+                          <span class="pass-chip">turn → callLLM</span>
+                          <span class="pass-chip">callLLM → llm.stream</span>
+                          <span class="pass-chip">prompter Consume</span>
+                          <span class="pass-chip">llm-openai Provide</span>
+                          <span class="pass-chip">loop.chunk 转发</span>
+                        </div>
+                        <div class="tool-kv">
+                          <div><span>推断依据</span><strong>pluginsdk 字面量调用键</strong></div>
+                          <div><span>边界</span><strong>动态分派 / 变量拼键不可见</strong></div>
+                          <div><span>操作</span><strong>点卡片继续追踪，可加入范围</strong></div>
+                        </div>
+                      </div>
+                    </details>
+
+                    <div class="body">
+                      <p>在详情面板给 <code>callLLM</code> 写注释，也可以点「Agent 起草」让模型只根据节点结构信息生成草稿；草稿要审批通过才会进入提示词。这里批准：「负责发起 llm.stream，并把 chunk 归因转发到 loop.turn」。</p>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="stage" id="cc-stage-scope" data-stage="scope">
+                  <span class="stage-tag">03 · 图上圈选与描述</span>
+
+                  <div class="msg user">
+                    <div class="bubble">我只想改 Agent 的 callLLM，把 Prompter 和 LLM Provider 标成仅供参考；重试只在 Agent 侧做。</div>
+                  </div>
+
+                  <div class="msg assistant">
+                    <div class="body">
+                      <p>在图上把 <code>callLLM</code> 设为「允许修改」，点它的铅笔按钮写单项要求；再把 <code>prompter.handleStream</code> 和 <code>llm-openai.handleStream</code> 加入范围并改为「仅供参考」。框选时如果框到已选节点会取消选择，避免重复。</p>
+                    </div>
+
+                    <div class="plan-card">
+                      <div class="plan-head">
+                        <span>修改范围</span>
+                        <span>3 个节点</span>
+                      </div>
+                      <ol class="plan-list">
+                        <li class="done"><strong>callLLM</strong>（允许修改）· 保留签名；超时与重试在 Agent 侧实现；错误码保持可读</li>
+                        <li class="done"><strong>prompter.handleStream</strong>（仅供参考）· 确认 Consumer 不解包 Agent 传入的 timeout 字段</li>
+                        <li class="done"><strong>llm-openai.handleStream</strong>（仅供参考）· 只依赖现有 per-request timeout 覆盖，不改 Provider</li>
+                      </ol>
+                    </div>
+
+                    <details class="tool-card">
+                      <summary class="tool-head">
+                        <span class="tool-icon" aria-hidden="true">PR</span>
+                        <span class="tool-name">生成提示词</span>
+                        <span class="tool-summary">范围 + 单项要求 + 已确认注释</span>
+                        <span class="tool-meta">
+                          <span class="tool-duration">可编辑</span>
+                          <span class="tool-status ok">已复制</span>
+                        </span>
+                      </summary>
+                      <div class="tool-body">
+                        <pre class="tool-pre">## 希望修改的范围
+- 方法 callLLM（plugins/agent/functions.go#L355-L392）
+  保留现有签名，在 Agent 侧增加可配置超时与一次重试；继续转发 loop.chunk。
+  已确认注释：负责发起 llm.stream，并把 chunk 归因转发到 loop.turn
+
+## 仅供参考，不要修改
+- 方法 prompter.handleStream（plugins/prompter/handlers.go#L18-L23）
+- 方法 llm-openai.handleStream（plugins/llm-openai/functions.go#L64-L214）
+
+## 整体需求
+给 callLLM 增加可配置的超时与一次重试，保持现有调用签名和流式事件不变。
+
+请根据当前工作区核对符号和位置，不修改范围外文件。</pre>
+                      </div>
+                    </details>
+
+                    <div class="body">
+                      <p>提示词在预览框里还能继续改；确认后复制，粘贴回会话输入框发送。插件本身不写文件，也不直接触发 Agent。</p>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="stage" id="cc-stage-execute" data-stage="execute">
+                  <span class="stage-tag">04 · Agent 执行</span>
+
+                  <div class="msg user">
+                    <div class="bubble">按这份提示词修改。注意保留流式行为和错误码，不要动 Prompter 和 LLM Provider。</div>
+                  </div>
+
+                  <div class="msg assistant">
+                    <details class="reasoning">
+                      <summary>思考 · 先用结构查询复核，再动文件</summary>
+                      <div class="reasoning-body">启动 code-context 后，<code>code_explore</code> 与 <code>code_impact</code> 工具会出现在工具目录里。先用 code_explore 查 callLLM 的定义与直接依赖，再用 code_impact 确认直接上游仍只有 turn 和 plugin 持有关系，然后只改 functions.go。</div>
+                    </details>
+
+                    <div class="body">
+                      <p>先调用 <code>code_explore</code> 复核 <code>callLLM</code> 的决策范围，再读取当前文件片段后修改；测试只验证 Agent 的流式与取消路径。</p>
+                    </div>
+
+                    <details class="tool-card">
+                      <summary class="tool-head">
+                        <span class="tool-icon" aria-hidden="true">CC</span>
+                        <span class="tool-name">code_explore · callLLM</span>
+                        <span class="tool-summary">定义 / 签名 / 直接上下游</span>
+                        <span class="tool-meta">
+                          <span class="tool-duration">只读快照</span>
+                          <span class="tool-status ok">完成</span>
+                        </span>
+                      </summary>
+                      <div class="tool-body">
+                        <div class="tool-kv">
+                          <div><span>节点</span><strong>plugins/agent#plugin.callLLM</strong></div>
+                          <div><span>位置</span><strong>functions.go L355–L392</strong></div>
+                          <div><span>路由推断</span><strong>llm.stream（Agent 侧 call）</strong></div>
+                        </div>
+                        <div class="tool-kv">
+                          <div><span>参数约束</span><strong>query 必填 · 最多 512 字节</strong></div>
+                          <div><span>提示</span><strong>路由为静态推断，结论以源码为准</strong></div>
+                          <div><span>副作用</span><strong>无，仅查询快照</strong></div>
+                        </div>
+                      </div>
+                    </details>
+
+                    <details class="tool-card">
+                      <summary class="tool-head">
+                        <span class="tool-icon" aria-hidden="true">ED</span>
+                        <span class="tool-name">file_edit · functions.go</span>
+                        <span class="tool-summary">仅 L355–L392 所在方法与相关测试</span>
+                        <span class="tool-meta">
+                          <span class="tool-duration">2 个文件</span>
+                          <span class="tool-status ok">完成</span>
+                        </span>
+                      </summary>
+                      <div class="tool-body">
+                        <div class="tool-kv">
+                          <div><span>改动</span><strong>超时透传 + 单次重试 + 取消不重试</strong></div>
+                          <div><span>未改</span><strong>Prompter / llm-openai / 路由表</strong></div>
+                          <div><span>验证</span><strong>go test ./plugins/agent</strong></div>
+                        </div>
+                      </div>
+                    </details>
+
+                    <div class="body">
+                      <p>修改完成后，右栏详情的源码页签重新读取当前文件；如果文件已经变化，旧 revision 的源码请求会返回 <code>code_snapshot_expired</code>，提醒先刷新地图。</p>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="stage" id="cc-stage-verify" data-stage="verify">
+                  <span class="stage-tag">05 · 验收与刷新</span>
+
+                  <div class="msg assistant">
+                    <div class="body">
+                      <p>回合结束后，Code Context 会收到 <code>liteharness:turn-settled</code> 并标记快照过期；点击刷新重新分析，范围里失效的目标会单独提示并排除。</p>
+                    </div>
+
+                    <details class="tool-card">
+                      <summary class="tool-head">
+                        <span class="tool-icon" aria-hidden="true">QC</span>
+                        <span class="tool-name">go test ./plugins/agent</span>
+                        <span class="tool-summary">流式事件 / 取消 / 工具循环全部通过</span>
+                        <span class="tool-meta">
+                          <span class="tool-duration">全部通过</span>
+                          <span class="tool-status ok">完成</span>
+                        </span>
+                      </summary>
+                      <div class="tool-body">
+                        <div class="pass-grid">
+                          <span class="pass-chip">保留签名</span>
+                          <span class="pass-chip">loop.chunk 不变</span>
+                          <span class="pass-chip">取消不重试</span>
+                          <span class="pass-chip">仅改范围内节点</span>
+                          <span class="pass-chip">刷新地图确认</span>
+                        </div>
+                      </div>
+                    </details>
+
+                    <div class="final-card">
+                      <div class="final-head">完成</div>
+                      <ul>
+                        <li>范围：只修改 <code>plugins/agent/functions.go</code> 中 <code>callLLM</code> 及其单元测试。</li>
+                        <li>提示词中显式列出「允许修改」与「仅供参考」，避免了误改 Prompter 与 LLM Provider。</li>
+                        <li>Code Context 全程只读工作区；提示词由用户复制发送，注释与范围保存在浏览器本地。</li>
+                        <li>刷新地图后，<code>callLLM</code> 已被复用为下一轮任务的新位置。</li>
+                      </ul>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+
+          <aside class="workbench-rail" aria-label="阶段产物与指标">
+            <div class="rail-head">
+              <span>阶段产物</span>
+              <span class="rail-live">滚动联动</span>
+            </div>
+            <div class="rail-body">
+              <div class="rail-metrics">
+                <div><strong>2</strong><span>slot</span></div>
+                <div><strong>5</strong><span>步流程</span></div>
+                <div><strong>1</strong><span>份提示词</span></div>
+                <div><strong>0</strong><span>插件写文件</span></div>
+              </div>
+
+              <article class="artifact is-active" data-stage="explore">
+                <span class="artifact-kicker">01 · 定位</span>
+                <h3>先看结构，再看源码</h3>
+                <p>搜索 <code>callLLM</code>，中心热力图与右栏「代码详情」同步定位。</p>
+                <div class="artifact-kv"><span>入口</span><strong>center 热力图</strong></div>
+                <div class="artifact-kv"><span>详情</span><strong>right 源码页签</strong></div>
+                <div class="artifact-kv"><span>悬停</span><strong>符号列表 / 源码片段</strong></div>
+                <a class="artifact-jump" href="#cc-stage-explore">定位对话</a>
+              </article>
+
+              <article class="artifact" data-stage="relate">
+                <span class="artifact-kicker">02 · 关系</span>
+                <h3>一层上下游 + 推断路由</h3>
+                <div class="artifact-kv"><span>上游</span><strong>turn · plugin</strong></div>
+                <div class="artifact-kv"><span>下游</span><strong>callWithCallback · llm.stream</strong></div>
+                <div class="artifact-kv"><span>注释</span><strong>Agent 起草 → 用户批准</strong></div>
+                <div class="artifact-note">路由来自 SDK 字面量键，动态分派可能缺失。</div>
+                <a class="artifact-jump" href="#cc-stage-relate">定位对话</a>
+              </article>
+
+              <article class="artifact" data-stage="scope">
+                <span class="artifact-kicker">03 · 提示词</span>
+                <h3>范围比措辞更重要</h3>
+                <div class="artifact-kv"><span>允许修改</span><strong>callLLM</strong></div>
+                <div class="artifact-kv"><span>仅供参考</span><strong>Prompter / LLM Provider</strong></div>
+                <div class="artifact-kv"><span>单项要求</span><strong>保留签名 · 单次重试</strong></div>
+                <div class="artifact-kv"><span>已确认注释</span><strong>1 条</strong></div>
+                <a class="artifact-jump" href="#cc-stage-scope">定位对话</a>
+              </article>
+
+              <article class="artifact" data-stage="execute">
+                <span class="artifact-kicker">04 · 执行</span>
+                <h3>Agent 复用结构工具</h3>
+                <div class="artifact-kv"><span>结构查询</span><strong>code_explore</strong></div>
+                <div class="artifact-kv"><span>影响面</span><strong>code_impact</strong></div>
+                <div class="artifact-kv"><span>改动</span><strong>functions.go + 测试</strong></div>
+                <div class="artifact-kv"><span>范围外</span><strong>未修改</strong></div>
+                <a class="artifact-jump" href="#cc-stage-execute">定位对话</a>
+              </article>
+
+              <article class="artifact" data-stage="verify">
+                <span class="artifact-kicker">05 · 验收</span>
+                <h3>刷新地图，确认结果</h3>
+                <div class="artifact-kv"><span>测试</span><strong>go test ./plugins/agent</strong></div>
+                <div class="artifact-kv"><span>快照</span><strong>turn-settled → 刷新</strong></div>
+                <div class="artifact-kv"><span>失效项</span><strong>提示并排除</strong></div>
+                <div class="artifact-note">提示词可复制或导出 .md，不会自动注入会话。</div>
+                <a class="artifact-jump" href="#cc-stage-verify">定位对话</a>
+              </article>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="section case-notes">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">BOUNDARIES</p>
+          <h2>它的边界，也是它的用法</h2>
+          <p>Code Context 让「选哪里、改什么、哪些别碰」变快，但它不是自动驾驶式的代码修改器。</p>
+        </div>
+        <div class="case-note-grid reveal">
+          <article class="case-note-card">
+            <h3>静态快照会过期</h3>
+            <p>地图来自当前工作区的静态分析（Go AST，或工作区自己的 CodeGraph 索引）。文件改动后点击刷新；源码预览会校验文件是否变化，过期时提示 <code>code_snapshot_expired</code>。</p>
+          </article>
+          <article class="case-note-card">
+            <h3>提示词仍需你确认</h3>
+            <p>生成的是可编辑的 Markdown 提示词，需要用户复制到会话或导出保存。插件不会自动调用 Agent，也不写源文件；图上选择只表达意图，不授予修改权限。</p>
+          </article>
+          <article class="case-note-card">
+            <h3>动态行为看不到</h3>
+            <p>调用、引用和 SDK 字面量路由可以被追踪；反射、动态拼 key 和运行期顺序不在静态图里。把图当导航，而不是替代测试与代码阅读。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <footer class="site-footer">
@@ -537,8 +1062,8 @@
       </div>
       <div class="footer-links">
         <h4>案例</h4>
-        <a href="examples.html">钢琴转录工作流</a>
-        <a href="code-context.html">Code Context Vibe Coding</a>
+        <a href="#case-piano">钢琴转录工作流</a>
+        <a href="#case-code-context">Code Context Vibe Coding</a>
         <a href="index.html#plugin-sdk">插件 SDK</a>
         <a href="architecture.html">架构</a>
         <a href="https://github.com/Alphazer01214/lite-harness/tree/main/plugins" target="_blank" rel="noreferrer">插件契约</a>
