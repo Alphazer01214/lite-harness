@@ -245,3 +245,10 @@ test("preset matching and search", () => {
 	assert.ok(searchPresets("localhost").some((preset) => preset.id === "ollama"));
 	assert.equal(searchPresets("").length, 9);
 });
+
+test("endpoint concurrency survives export and import", () => {
+	const values = sampleValues();
+	assert.equal(values.max_concurrent_requests, 16);
+	values.max_concurrent_requests = 5;
+	assert.equal(normalizeValues(exportPayload(values)).max_concurrent_requests, 5);
+});

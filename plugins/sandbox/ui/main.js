@@ -98,7 +98,7 @@ export class SandboxConfirm extends PluginElement {
 	`;
 
 	#tick = 0;
-	#nameTimer = 0;
+	#loadingNames = new Set();
 	#busy = new Set();
 	#names = new Map();
 
@@ -111,16 +111,12 @@ export class SandboxConfirm extends PluginElement {
 
 	connectedCallback() {
 		super.connectedCallback();
-		this.#tick = globalThis.setInterval(() => this.requestUpdate(), 1000);
-		this.#nameTimer = globalThis.setInterval(() => this.#refreshNames(), 15000);
 		void this.refresh();
 	}
 
 	disconnectedCallback() {
 		globalThis.clearInterval(this.#tick);
-		globalThis.clearInterval(this.#nameTimer);
 		this.#tick = 0;
-		this.#nameTimer = 0;
 		super.disconnectedCallback();
 	}
 
@@ -129,12 +125,15 @@ export class SandboxConfirm extends PluginElement {
 		return this.bridge.call("sandbox", method, payload);
 	}
 
+	resync() {
+		return this.refresh();
+	}
+
 	async refresh() {
 		try {
 			const out = await this.call("pending.list", {});
 			this.error = "";
 			this.setData({ revision: this.state.revision, pending: out?.pending || [] });
-			await this.#refreshNames();
 		} catch (error) {
 			this.error = describeError(error);
 			this.requestUpdate();
@@ -146,12 +145,15 @@ export class SandboxConfirm extends PluginElement {
 		if (ids.size === 0) return;
 		let changed = false;
 		for (const id of ids) {
-			if (this.#names.has(id)) continue;
+			if (this.#names.has(id) || this.#loadingNames.has(id)) continue;
+			this.#loadingNames.add(id);
 			try {
 				const info = await this.bridge.call("session", "info", { session_id: id });
 				this.#names.set(id, String(info?.title || "").trim() || id);
 			} catch {
 				this.#names.set(id, id);
+			} finally {
+				this.#loadingNames.delete(id);
 			}
 			changed = true;
 		}
@@ -171,6 +173,12 @@ export class SandboxConfirm extends PluginElement {
 
 	updated() {
 		this.hidden = this.#live().length === 0;
+		if (this.hidden || !this.isConnected) {
+			globalThis.clearInterval(this.#tick);
+			this.#tick = 0;
+		} else if (!this.#tick) {
+			this.#tick = globalThis.setInterval(() => this.requestUpdate(), 1000);
+		}
 	}
 
 	#live() {

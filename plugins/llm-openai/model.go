@@ -28,9 +28,10 @@ type legacyModel struct {
 const codeLLMConfigInvalid = "llm_config_invalid"
 
 const (
-	defaultRequestTimeoutMS  = 15 * 60 * 1000
-	defaultStreamIdleTimeout = 2 * 60 * 1000
-	defaultMaxResponseBytes  = 4 * 1024 * 1024
+	defaultRequestTimeoutMS   = 15 * 60 * 1000
+	defaultStreamIdleTimeout  = 2 * 60 * 1000
+	defaultConcurrentRequests = 16
+	defaultMaxResponseBytes   = 4 * 1024 * 1024
 )
 
 // ProviderConfig 是一个 OpenAI-compatible 端点：base_url 与 api_key 归它管，
@@ -58,12 +59,13 @@ type ModelCapabilities struct {
 }
 
 type config struct {
-	Providers           []ProviderConfig `json:"providers"`
-	Models              []ModelConfig    `json:"models"`
-	DefaultModel        string           `json:"default_model"`
-	RequestTimeoutMS    int              `json:"request_timeout_ms,omitempty"`
-	StreamIdleTimeoutMS int              `json:"stream_idle_timeout_ms,omitempty"`
-	MaxResponseBytes    int              `json:"max_response_bytes,omitempty"`
+	Providers             []ProviderConfig `json:"providers"`
+	Models                []ModelConfig    `json:"models"`
+	DefaultModel          string           `json:"default_model"`
+	RequestTimeoutMS      int              `json:"request_timeout_ms,omitempty"`
+	StreamIdleTimeoutMS   int              `json:"stream_idle_timeout_ms,omitempty"`
+	MaxConcurrentRequests int              `json:"max_concurrent_requests,omitempty"`
+	MaxResponseBytes      int              `json:"max_response_bytes,omitempty"`
 }
 
 func (c config) requestTimeout() time.Duration {
@@ -143,6 +145,9 @@ func (c config) validate() error {
 	}
 	if c.StreamIdleTimeoutMS < 0 {
 		return pluginsdk.ErrCode(codeLLMConfigInvalid, "stream_idle_timeout_ms must be non-negative")
+	}
+	if c.MaxConcurrentRequests < 0 {
+		return pluginsdk.ErrCode(codeLLMConfigInvalid, "max_concurrent_requests must be non-negative")
 	}
 	if c.MaxResponseBytes < 0 {
 		return pluginsdk.ErrCode(codeLLMConfigInvalid, "max_response_bytes must be non-negative")

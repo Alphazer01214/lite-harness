@@ -22,14 +22,16 @@ const (
 )
 
 type Fact struct {
-	Seq         int                  `json:"seq"`
-	Type        string               `json:"type"`
-	Role        string               `json:"role,omitempty"`
-	TextContent string               `json:"text_content,omitempty"`
-	Reasoning   string               `json:"reasoning,omitempty"`
-	Files       []pluginsdk.File     `json:"files,omitempty"`
-	ToolCalls   []pluginsdk.ToolCall `json:"tool_calls,omitempty"`
-	ToolCallID  string               `json:"tool_call_id,omitempty"`
+	Inherit          bool                 `json:"inherit_on_branch,omitempty"`
+	InheritedThrough int                  `json:"inherited_through,omitempty"`
+	Seq              int                  `json:"seq"`
+	Type             string               `json:"type"`
+	Role             string               `json:"role,omitempty"`
+	TextContent      string               `json:"text_content,omitempty"`
+	Reasoning        string               `json:"reasoning,omitempty"`
+	Files            []pluginsdk.File     `json:"files,omitempty"`
+	ToolCalls        []pluginsdk.ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string               `json:"tool_call_id,omitempty"`
 	// Meta 自定义的描述字段
 	Meta      json.RawMessage `json:"meta,omitempty"`
 	Timestamp int64           `json:"timestamp"`
@@ -113,20 +115,28 @@ type createReq struct {
 	Facts []factIn `json:"facts,omitempty"`
 }
 
+type historyVersion struct {
+	HistoryID string `json:"history_id"`
+	Revision  uint64 `json:"revision"`
+}
+
 type appendReq struct {
-	SessionId string   `json:"session_id"`
-	Facts     []factIn `json:"facts"`
+	Expected  *historyVersion `json:"expected,omitempty"`
+	SessionId string          `json:"session_id"`
+	Facts     []factIn        `json:"facts"`
 }
 
 type factIn struct {
-	Type        string               `json:"type"`
-	Role        string               `json:"role,omitempty"`
-	TextContent string               `json:"text_content,omitempty"`
-	Reasoning   string               `json:"reasoning,omitempty"`
-	Files       []pluginsdk.File     `json:"files,omitempty"`
-	ToolCalls   []pluginsdk.ToolCall `json:"tool_calls,omitempty"`
-	ToolCallID  string               `json:"tool_call_id,omitempty"`
-	Meta        json.RawMessage      `json:"meta,omitempty"`
+	Inherit          bool                 `json:"inherit_on_branch,omitempty"`
+	InheritedThrough int                  `json:"inherited_through,omitempty"`
+	Type             string               `json:"type"`
+	Role             string               `json:"role,omitempty"`
+	TextContent      string               `json:"text_content,omitempty"`
+	Reasoning        string               `json:"reasoning,omitempty"`
+	Files            []pluginsdk.File     `json:"files,omitempty"`
+	ToolCalls        []pluginsdk.ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string               `json:"tool_call_id,omitempty"`
+	Meta             json.RawMessage      `json:"meta,omitempty"`
 	// Timestamp 可选；为 0 时使用追加时的当前时间。
 	Timestamp int64 `json:"timestamp,omitempty"`
 }
@@ -195,10 +205,11 @@ type factsReq struct {
 }
 
 type factsResp struct {
-	Facts   []Fact `json:"facts"`
-	NextSeq int    `json:"next_seq"`
-	Total   int    `json:"total"`
-	HasMore bool   `json:"has_more"`
+	HistoryID string `json:"history_id"`
+	Facts     []Fact `json:"facts"`
+	NextSeq   int    `json:"next_seq"`
+	Total     int    `json:"total"`
+	HasMore   bool   `json:"has_more"`
 }
 
 // workspaceReq 是 workspace capability 的统一输入；各 method 只读取自己用到的字段。
@@ -248,6 +259,8 @@ type listResp struct {
 }
 
 type sessionSummary struct {
+	HistoryID    string        `json:"history_id"`
+	Revision     uint64        `json:"revision"`
 	SessionUsage *sessionUsage `json:"session_usage,omitempty"`
 	Meta
 	FactCnt    int   `json:"fact_count"`

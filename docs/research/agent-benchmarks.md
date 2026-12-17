@@ -499,7 +499,7 @@ SWE-bench 家族：
 - [Tools 插件](../../plugins/tools/README.md)
 - [Prompter 插件](../../plugins/prompter/README.md)
 - [Sandbox 插件](../../plugins/sandbox/README.md)
-- [Browser Bridge](../platform/webui.md)
+- [WebUI 与 Web Bridge](../../ARCHITECTURE.md)
 - [BENCHMARK](../../BENCHMARK.md)
 
 ## 8. 未确认项

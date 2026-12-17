@@ -1,0 +1,31 @@
+{
+  "cases": [
+    {
+      "status": 200,
+      "ms": 495
+    },
+    {
+      "status": 400,
+      "ms": 78
+    },
+    {
+      "status": 400,
+      "ms": 1
+    },
+    {
+      "status": 400,
+      "ms": 0
+    },
+    {
+      "status": 400,
+      "ms": 0
+    },
+    {
+      "status": 400,
+      "ms": 1
+    }
+  ],
+  "healthyAfter": true,
+  "serverAlive": true,
+  "scratchFacts": 2
+}

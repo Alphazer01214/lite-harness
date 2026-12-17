@@ -109,6 +109,7 @@ export class LaPluginDetail extends LitElement {
 		}
 		.header {
 			display: flex;
+			flex-wrap: wrap;
 			align-items: flex-start;
 			justify-content: space-between;
 			gap: 12px;
@@ -127,6 +128,7 @@ export class LaPluginDetail extends LitElement {
 			min-width: 0;
 		}
 		.name {
+			overflow-wrap: anywhere;
 			font-size: 17px;
 			letter-spacing: -0.01em;
 		}

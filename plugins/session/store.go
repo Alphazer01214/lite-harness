@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Alphazer01214/lite-harness/pluginsdk"
@@ -20,6 +21,13 @@ var (
 	errBoundaryNotUserMessage = errors.New("boundary fact is not a user message")
 )
 
+// A rollback can reuse sequence numbers. Invalidate readers even when the
+// resulting log grows back to its original length before the next read.
+var historySerial atomic.Uint64
+var historyBoot = time.Now().UnixNano()
+
+func newHistoryID() string { return fmt.Sprintf("%x-%x", historyBoot, historySerial.Add(1)) }
+
 // store 活跃的 session（即已加载到内存的会话日志）。
 // 文件是 append-only JSONL：首行 meta，其余为 fact；meta 修订行也允许追加。
 type store struct {
@@ -27,7 +35,11 @@ type store struct {
 	path string
 
 	mu         sync.Mutex
+	historyID  string
+	revision   uint64
 	f          *os.File
+	closed     bool
+	idle       *time.Timer
 	meta       Meta
 	index      []factOffset
 	factCnt    int
@@ -54,7 +66,7 @@ func createStore(path, id string, meta Meta) (*store, error) {
 		_ = os.Remove(path)
 		return nil, err
 	}
-	return &store{id: id, path: path, f: f, meta: meta, nextSeq: 1}, nil
+	return &store{id: id, path: path, f: f, meta: meta, historyID: newHistoryID(), nextSeq: 1}, nil
 }
 
 // openStore 以 O_APPEND 打开已有日志并恢复计数。
@@ -64,7 +76,7 @@ func openStore(path, id string) (*store, error) {
 	if err != nil {
 		return nil, err
 	}
-	st := &store{id: id, path: path, f: f, nextSeq: 1}
+	st := &store{id: id, path: path, f: f, historyID: newHistoryID(), nextSeq: 1}
 	if err := st.recover(); err != nil {
 		_ = f.Close()
 		return nil, err
@@ -182,10 +194,23 @@ func isMetaLine(line string) (bool, error) {
 
 // appendBatch 追加一批事实。整批序列化后一次写入；写入失败不推进序号。
 func (s *store) appendBatch(ins []factIn) ([]int, int, error) {
+	return s.appendAt(ins, nil)
+}
+
+var errHistoryConflict = errors.New("会话已更新，请刷新后重试")
+
+func (s *store) matches(v *historyVersion) bool {
+	return v == nil || v.HistoryID == s.historyID && v.Revision == s.revision
+}
+
+func (s *store) appendAt(ins []factIn, expected *historyVersion) ([]int, int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.f == nil {
-		return nil, s.nextSeq, fmt.Errorf("session is closed")
+	if !s.matches(expected) {
+		return nil, s.nextSeq, errHistoryConflict
+	}
+	if err := s.ensureOpen(); err != nil {
+		return nil, s.nextSeq, err
 	}
 
 	batchTS := time.Now().UnixMilli()
@@ -202,6 +227,7 @@ func (s *store) appendBatch(ins []factIn) ([]int, int, error) {
 			ts = batchTS
 		}
 		f := Fact{
+			Inherit: in.Inherit, InheritedThrough: in.InheritedThrough,
 			Seq:         first + i,
 			Type:        in.Type,
 			Role:        in.Role,
@@ -249,6 +275,7 @@ func (s *store) appendBatch(ins []factIn) ([]int, int, error) {
 	s.messageCnt += addedMessages
 	s.lastTS = lastTS
 	s.usage = usage
+	s.revision++
 	return seqs, s.nextSeq, nil
 }
 
@@ -256,8 +283,8 @@ func (s *store) appendBatch(ins []factIn) ([]int, int, error) {
 func (s *store) reviseMeta(mutate func(Meta) Meta) (Meta, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.f == nil {
-		return Meta{}, fmt.Errorf("session is closed")
+	if err := s.ensureOpen(); err != nil {
+		return Meta{}, err
 	}
 	meta := mutate(s.meta)
 	line, err := json.Marshal(metaRecord{Kind: RecordKindMeta, Meta: meta})
@@ -274,6 +301,7 @@ func (s *store) reviseMeta(mutate func(Meta) Meta) (Meta, error) {
 		return Meta{}, err
 	}
 	s.meta = meta
+	s.revision++
 	return meta, nil
 }
 
@@ -313,8 +341,9 @@ func (s *store) addChild(childID string) (Meta, error) {
 func (s *store) truncateAfter(boundary int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.f == nil {
-		return fmt.Errorf("session is closed")
+	var tail inheritedFacts
+	if err := s.ensureOpen(); err != nil {
+		return err
 	}
 
 	data, err := os.ReadFile(s.path)
@@ -364,6 +393,7 @@ func (s *store) truncateAfter(boundary int) error {
 			boundaryOK = true
 		}
 		if fact.Seq > boundary {
+			tail.record(fact, boundary)
 			continue
 		}
 		kept = append(kept, line)
@@ -386,6 +416,24 @@ func (s *store) truncateAfter(boundary int) error {
 	if !boundaryOK {
 		return errBoundaryNotFound
 	}
+	// 附加记录与回退一起替换，避免暴露缺少继承状态的中间历史。
+	for _, in := range tail {
+		f := Fact{Seq: nextSeq, Inherit: in.Inherit, InheritedThrough: in.InheritedThrough, Type: in.Type, Role: in.Role, Meta: in.Meta, TextContent: in.TextContent,
+			Reasoning: in.Reasoning, Files: in.Files, ToolCalls: in.ToolCalls, ToolCallID: in.ToolCallID, Timestamp: time.Now().UnixMilli()}
+		line, err := json.Marshal(factRecord{Kind: RecordKindFact, Fact: f})
+		if err != nil {
+			return err
+		}
+		kept = append(kept, string(line))
+		entries = append(entries, indexFact(f, 0, len(line)))
+		usage.add(f)
+		lastTS = max(lastTS, f.Timestamp)
+		nextSeq++
+		factCnt++
+		if isMessageFact(f) {
+			messageCnt++
+		}
+	}
 
 	metaLine, err := json.Marshal(metaRecord{Kind: RecordKindMeta, Meta: meta})
 	if err != nil {
@@ -405,6 +453,8 @@ func (s *store) truncateAfter(boundary int) error {
 		return err
 	}
 	s.meta = meta
+	s.historyID = newHistoryID()
+	s.revision++
 	s.index = entries
 	s.factCnt = factCnt
 	s.messageCnt = messageCnt
@@ -475,17 +525,76 @@ func (s *store) snapshot() infoResp {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return infoResp{
-		sessionSummary: sessionSummary{Meta: s.meta, FactCnt: s.factCnt, MessageCnt: s.messageCnt,
+		sessionSummary: sessionSummary{HistoryID: s.historyID, Revision: s.revision, Meta: s.meta, FactCnt: s.factCnt, MessageCnt: s.messageCnt,
 			NextSeq: s.nextSeq, LastTs: s.lastTS, SessionUsage: s.usage.summary()},
 		LatestUsage: s.usage.latest,
+	}
+}
+
+// All file IO, idle release and final close are serialized by s.mu.
+// An idle file can be reopened without rescanning its append-only log.
+const idleFileTimeout = time.Minute
+
+func (s *store) ensureOpen() error {
+	if s.closed {
+		return fmt.Errorf("session is closed")
+	}
+	if s.f == nil {
+		f, err := os.OpenFile(s.path, os.O_RDWR|os.O_APPEND, 0)
+		if err != nil {
+			return err
+		}
+		s.f = f
+	}
+	if s.idle == nil {
+		s.idle = time.AfterFunc(idleFileTimeout, s.releaseFile)
+	} else {
+		s.idle.Reset(idleFileTimeout)
+	}
+	return nil
+}
+
+func (s *store) releaseFile() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closeFileLocked()
+}
+
+func (s *store) closeFileLocked() {
+	if s.idle != nil {
+		s.idle.Stop()
+		s.idle = nil
+	}
+	if s.f != nil {
+		_ = s.f.Close()
+		s.f = nil
 	}
 }
 
 func (s *store) close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.f != nil {
-		_ = s.f.Close()
-		s.f = nil
+	s.closed = true
+	s.closeFileLocked()
+}
+
+// Only opt-in host state can cross the boundary. Its owner must ignore
+// references past InheritedThrough, including after another rollback.
+type inheritedFacts []factIn
+
+func (tail *inheritedFacts) record(f Fact, boundary int) {
+	if !f.Inherit || f.Role != "host" || f.Type == TypeMessage {
+		return
 	}
+	if f.InheritedThrough > 0 {
+		boundary = min(f.InheritedThrough, boundary)
+	}
+	entry := factIn{Type: f.Type, Role: f.Role, Meta: f.Meta, TextContent: f.TextContent, Inherit: true, InheritedThrough: boundary}
+	for i, prev := range *tail {
+		if prev.Type == f.Type {
+			(*tail)[i] = entry
+			return
+		}
+	}
+	*tail = append(*tail, entry)
 }

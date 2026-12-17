@@ -17,6 +17,13 @@ Agent 接收 WebUI 输入，并驱动 Session、Prompter、LLM 与 Tools。
 | `plan.get` | 读取当前会话的最新计划 |
 
 `loop.turn` 接收 `workspace`、`session_id`、`user_input` 和 `model`。
+`compact_result` 保留流式事件，只返回末步答复。
+`final_only` 用于仅消费最终文本的调用方。
+此模式省略启动、进度和文本事件。
+两种模式均返回 `assistant_count`，并照常写入完整历史。
+`max_concurrent_tools` 限制同一实例的普通工具并发，默认 32。
+该额度与单步并行度同时生效。
+委派不占普通工具额度，防止父子互相等待。
 未传 `workspace` 时，模型和工具沿用 Session 返回的工作区。
 已有会话沿用当前模型，也可在发送时切换。
 忙碌会话拒绝新回合时保留原模型。
@@ -69,7 +76,7 @@ Agent 在每个模型步把 `budget` 放进 `llm.stream` 的 `meta`：
 
 同一检查点在一个 turn 内只触发一次。Agent 只产出原因字符串，Prompter 把它作为一次性消息附加到本次模型请求，不写 runtime context。
 计划存在未完成项时，检查点会附带“计划已 N 步未更新”的提醒，要求调用 `update_plan`。
-每个模型步开始时发出 `loop.progress` 事件。
+默认在每个模型步开始时发出 `loop.progress` 事件。
 事件携带 `step`、`max_steps`、`elapsed_ms` 和计划完成数。
 Session UI 在聊天状态中显示“第 N/M 步 · 计划 x/y”。
 
@@ -92,7 +99,7 @@ Agent UI 提供 `agent-plan` 组件，挂载在 bottom slot。
 - bottom dock 同样显示「任务计划」按钮。
 - 点击任一按钮都会展开同一个原生 dialog。
 
-组件通过 `liteharness:session-changed` 跟随活动会话，并轮询 `plan.get` 刷新，不依赖 Session UI 的内部 store。
+组件通过 `liteharness:session-changed` 跟随活动会话，收到计划变更或回合结束信号时调用 `plan.get`，不依赖 Session UI 的内部 store。
 组件发布 `liteharness:plan-state` 供 Host 顶栏显示进度，并监听 `liteharness:plan-open` 打开 dialog。
 top slot 由 Host 保留，插件组件不能挂载。
 

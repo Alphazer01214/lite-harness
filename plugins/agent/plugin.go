@@ -16,13 +16,14 @@ type activeTurn struct {
 }
 
 type plugin struct {
-	sdk      *pluginsdk.Plugin
-	mu       sync.Mutex
-	configMu sync.Mutex
-	cfg      config
-	turns    map[string]*activeTurn
-	plans    map[string]planSnapshot
-	seq      atomic.Int64
+	sdk       *pluginsdk.Plugin
+	mu        sync.Mutex
+	configMu  sync.Mutex
+	cfg       config
+	turns     map[string]*activeTurn
+	plans     map[string]planSnapshot
+	seq       atomic.Int64
+	toolSlots pluginsdk.Limiter[string]
 }
 
 func createPlugin() *plugin {

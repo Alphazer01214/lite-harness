@@ -110,6 +110,8 @@ type streamBudget struct {
 }
 
 type sessionInfo struct {
+	HistoryID    string          `json:"history_id"`
+	Revision     uint64          `json:"revision"`
 	SessionUsage json.RawMessage `json:"session_usage,omitempty"`
 	LatestUsage  *usageMeta      `json:"latest_usage,omitempty"`
 	SessionID    string          `json:"session_id"`
@@ -118,6 +120,7 @@ type sessionInfo struct {
 }
 
 type factIn struct {
+	Inherit     bool                 `json:"inherit_on_branch,omitempty"`
 	Type        string               `json:"type"`
 	Role        string               `json:"role,omitempty"`
 	TextContent string               `json:"text_content,omitempty"`
@@ -129,19 +132,22 @@ type factIn struct {
 }
 
 type sessionFact struct {
-	Seq         int                  `json:"seq"`
-	Type        string               `json:"type"`
-	Role        string               `json:"role,omitempty"`
-	TextContent string               `json:"text_content,omitempty"`
-	Reasoning   string               `json:"reasoning,omitempty"`
-	Files       []pluginsdk.File     `json:"files,omitempty"`
-	ToolCalls   []pluginsdk.ToolCall `json:"tool_calls,omitempty"`
-	ToolCallID  string               `json:"tool_call_id,omitempty"`
-	Meta        json.RawMessage      `json:"meta,omitempty"`
-	Timestamp   int64                `json:"timestamp"`
+	InheritedThrough int                  `json:"inherited_through,omitempty"`
+	CustomID         string               `json:"-"`
+	Seq              int                  `json:"seq"`
+	Type             string               `json:"type"`
+	Role             string               `json:"role,omitempty"`
+	TextContent      string               `json:"text_content,omitempty"`
+	Reasoning        string               `json:"reasoning,omitempty"`
+	Files            []pluginsdk.File     `json:"files,omitempty"`
+	ToolCalls        []pluginsdk.ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string               `json:"tool_call_id,omitempty"`
+	Meta             json.RawMessage      `json:"meta,omitempty"`
+	Timestamp        int64                `json:"timestamp"`
 }
 
 type factsReq struct {
+	AfterSeq  int      `json:"after_seq,omitempty"`
 	SessionID string   `json:"session_id"`
 	Types     []string `json:"types,omitempty"`
 	BeforeSeq int      `json:"before_seq,omitempty"`
@@ -149,15 +155,17 @@ type factsReq struct {
 }
 
 type factsResp struct {
-	HasMore bool          `json:"has_more"`
-	Facts   []sessionFact `json:"facts"`
-	NextSeq int           `json:"next_seq"`
-	Total   int           `json:"total"`
+	HistoryID string        `json:"history_id"`
+	HasMore   bool          `json:"has_more"`
+	Facts     []sessionFact `json:"facts"`
+	NextSeq   int           `json:"next_seq"`
+	Total     int           `json:"total"`
 }
 
 type appendReq struct {
-	SessionID string   `json:"session_id"`
-	Facts     []factIn `json:"facts"`
+	Expected  *historyVersion `json:"expected,omitempty"`
+	SessionID string          `json:"session_id"`
+	Facts     []factIn        `json:"facts"`
 }
 
 type appendResp struct {

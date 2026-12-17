@@ -4,7 +4,7 @@
 
 本文是 Agent 评测与性能评测的唯一入口。
 本文取代 PRESSURE.md；原体验套件 E 系列不再维护。
-历史压测与测试报告保留在 `docs/testing/`。
+历史结果见 [测试批次](docs/testing/)。先读对应目录的 report.md，再按需核对证据。
 执行评测需要用户明确授权；修改本文档不算授权。
 
 ## 1. 范围
@@ -199,12 +199,14 @@ Host 未公开 Goroutine 与队列深度；本版不以它们判定。
 ## 5. 执行与记录
 
 1. 授权并冻结代码；干净构建 `dist/`，记录版本。
-2. 静态检查：`go test ./... -count=1`、`go vet ./...`、`node --test internal/webui/static/*.test.mjs plugins/session/*.test.mjs`。
+2. 静态检查：`go test ./... -count=1`、`go vet ./...`、`node --test "internal/webui/**/*.test.mjs" "plugins/**/*.test.mjs" "plugins/**/*.test.js"`。
 3. 记录环境、端口、模型与数据档位。
 4. A 线按题集顺序执行；B 线先采 L0 基线，再按档升。
 5. 档位之间重置状态；每轮只改一个变量。
 6. 恢复配置、清理夹具与子进程。
-7. 报告写入 `docs/testing/YYYY-MM-DD-<scope>-report.md`，含范围、环境、结果、缺陷、复现、性能、未执行、建议与证据。
+7. 报告写入 `docs/testing/YYYY-MM-DD-<scope>/report.md`。说明版本、环境、方法、结果和局限，链接同目录下的证据。
+
+运行输出留在 `.tmp-e2e/`。仅归档核对结论需要的脱敏摘要、采样、基线或截图。注明筛选方式、单位与缺失项。不要提交工作区副本、第三方仓库、会话或配置备份。
 
 结果分类：通过、部分通过、失败、阻塞、未执行。
 最小回归：B 线跑 L0、L-C3、L-D1、L-R1、L-R2；A 线跑固定小题集。

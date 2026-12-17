@@ -271,7 +271,9 @@ export class SessionTrace extends PluginElement {
 					</div>
 				</div>
 				<div class="preview">${factPreview(fact)}</div>
-				${open ? html`<pre class="raw">${JSON.stringify(fact, null, 2)}</pre>` : nothing}
+				${open ? html`<pre class="raw">${JSON.stringify(fact.files?.length ? {
+					...fact, files: fact.files.map(({ data, ...file }) => data ? { ...file, omitted: true } : file),
+				} : fact, null, 2)}</pre>` : nothing}
 			</div>
 		`;
 	}

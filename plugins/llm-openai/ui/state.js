@@ -1,5 +1,5 @@
 // settings.values 的纯函数变换。面板与编辑器共享同一内存模型：
-// { providers, models, default_model, request_timeout_ms, stream_idle_timeout_ms, max_response_bytes }。
+// { providers, models, default_model, request_timeout_ms, stream_idle_timeout_ms, max_concurrent_requests, max_response_bytes }。
 // 模型额外保存 thinking_effort 与供应商返回的 thinking_efforts 选项。
 
 export function normalizeValues(payload) {
@@ -32,6 +32,7 @@ export function normalizeValues(payload) {
 		default_model: String(values.default_model ?? ""),
 		request_timeout_ms: positive(values.request_timeout_ms, 900000),
 		stream_idle_timeout_ms: positive(values.stream_idle_timeout_ms, 120000),
+		max_concurrent_requests: positive(values.max_concurrent_requests, 16),
 		max_response_bytes: positive(values.max_response_bytes, 4194304),
 	};
 }
@@ -199,6 +200,7 @@ export function exportPayload(values, { includeKeys = false } = {}) {
 		default_model: values.default_model,
 		request_timeout_ms: values.request_timeout_ms,
 		stream_idle_timeout_ms: values.stream_idle_timeout_ms,
+		max_concurrent_requests: values.max_concurrent_requests,
 		max_response_bytes: values.max_response_bytes,
 	};
 	return payload;
@@ -289,6 +291,7 @@ function migrateLegacyValues(payload) {
 		default_model: String(payload.default_model ?? ""),
 		request_timeout_ms: Number(payload.request_timeout_ms) || 0,
 		stream_idle_timeout_ms: Number(payload.stream_idle_timeout_ms) || 0,
+		max_concurrent_requests: positive(payload.max_concurrent_requests, 16),
 		max_response_bytes: Number(payload.max_response_bytes) || 0,
 	};
 }

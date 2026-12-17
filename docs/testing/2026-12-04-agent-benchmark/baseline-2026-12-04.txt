@@ -1,0 +1,36 @@
+# Go 微基准基线（BENCHMARK.md 4.1）
+# 2026-12-04 12:20 Asia/Shanghai
+# goos: windows / goarch: amd64
+# cpu: AMD Ryzen 9 8940HX with Radeon Graphics (32 logical)
+# 命令: go test -run=NONE -bench=. -benchmem -count=1 ./protocol ./internal/host ./internal/webui ./plugins/session
+
+## protocol
+BenchmarkWriteFrame/payload=1KB-32          270474    4529 ns/op   226.08 MB/s    1288 B/op     2 allocs/op
+BenchmarkWriteFrame/payload=16KB-32          19543   62457 ns/op   262.32 MB/s   18496 B/op     2 allocs/op
+BenchmarkWriteFrame/payload=1024KB-32          238 4860586 ns/op   215.73 MB/s 1095249 B/op     3 allocs/op
+BenchmarkReadFrame/payload=1KB-32           122612    8203 ns/op   124.83 MB/s    2904 B/op    15 allocs/op
+BenchmarkReadFrame/payload=16KB-32           13167   93569 ns/op   175.10 MB/s   37336 B/op    15 allocs/op
+BenchmarkReadFrame/payload=1024KB-32           228 5418267 ns/op   193.53 MB/s 2114017 B/op    15 allocs/op
+
+## internal/host
+BenchmarkNextHop/consumers=2-32           17405859     70.72 ns/op      0 B/op     0 allocs/op
+BenchmarkNextHop/consumers=8-32            7510048    153.7  ns/op      0 B/op     0 allocs/op
+BenchmarkNextHop/consumers=32-32           2537889    541.0  ns/op      0 B/op     0 allocs/op
+BenchmarkCallRoundTrip-32                   87504   14414   ns/op   1742 B/op    24 allocs/op
+
+## internal/webui
+BenchmarkSSEBroadcast/subs=2-32           4998554    244.5 ns/op      0 B/op     0 allocs/op   missed/op=0.0039
+BenchmarkSSEBroadcast/subs=16-32          1695964    886.4 ns/op    128 B/op     1 allocs/op   missed/op=0.0002
+BenchmarkSSEBroadcast/subs=64-32           158476   7620   ns/op    512 B/op     1 allocs/op   missed/op=0
+BenchmarkEnqueueUI-32                       85798  13911   ns/op   1331 B/op     3 allocs/op   missed/op=0
+
+## plugins/session
+BenchmarkAppendBatch/batch=1-32            211194    5499 ns/op   0.18 MB/s     969 B/op     4 allocs/op
+BenchmarkAppendBatch/batch=50-32            21877   56489 ns/op   0.89 MB/s  111755 B/op   112 allocs/op
+BenchmarkReadFacts-32                         217 5609097 ns/op           2646599 B/op 19015 allocs/op
+BenchmarkOpenStoreRecover-32                  228 5312647 ns/op           2475859 B/op 19022 allocs/op
+
+# 备注
+# - missed/op 是合成紧循环下广播快于消费协程的未投递比例，详见 BENCHMARK.md 4.4。
+# - ReadFacts 口径：单会话 1000 条 Facts 整读；OpenStoreRecover 口径：重开同规模日志。
+# - AppendBatch 口径：单条 Fact 约 256 字节正文。

@@ -10,14 +10,23 @@ import (
 	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
 
+func historyRequest(sessionID string) factsReq {
+	return factsReq{SessionID: sessionID, Limit: 200, Types: []string{
+		factTypeMessage, factTypeSystemPrompt, factTypeRuntimeContext, factTypePlan, factTypeContextCompaction, factTypeUsage, factOverrides,
+	}}
+}
+
 // 按最新页向前查找。每种非消息记录只需最新一条，摘要之前的消息不再传输。
 func loadContextFacts(sessionID string, read func(factsReq) (factsResp, error)) ([]sessionFact, error) {
-	req := factsReq{SessionID: sessionID, Limit: 200, Types: []string{
-		factTypeMessage, factTypeSystemPrompt, factTypeRuntimeContext, factTypePlan, factTypeContextCompaction, factTypeUsage,
-	}}
+	return readContextFacts(sessionID, read, false)
+}
+
+func readContextFacts(sessionID string, read func(factsReq) (factsResp, error), expanded bool) ([]sessionFact, error) {
+	req := historyRequest(sessionID)
 	found := map[string]bool{}
 	covered, remaining := 0, 8<<20
 	var facts []sessionFact
+	retired := 0
 	for {
 		page, err := read(req)
 		if err != nil {
@@ -54,7 +63,17 @@ func loadContextFacts(sessionID string, read func(factsReq) (factsResp, error)) 
 				}
 			} else {
 				found[f.Type] = true
-				if f.Type == factTypeContextCompaction {
+				if f.Type == factOverrides {
+					o, err := overridesFrom([]sessionFact{f})
+					if err != nil {
+						return nil, err
+					}
+					retired = o.RetiredThrough
+				}
+				if f.Type == factTypeContextCompaction && f.Seq <= retired {
+					continue
+				}
+				if !expanded && f.Type == factTypeContextCompaction {
 					covered = compactionCoveredTo([]sessionFact{f})
 				}
 			}

@@ -11,8 +11,8 @@ Subagent 把一段自足任务交给子会话执行，并把子代理的最终�
 | `subagent.info` | 返回 `subagent` 工具定义，供 `tools` 目录拉取 |
 | `subagent.run` | 创建子会话并执行一次 `loop.turn` |
 | `subagent.runs` | 返回指定父会话的派出记录 |
-| `subagent.settings.get` | 读取最大委派深度 |
-| `subagent.settings.save` | 保存最大委派深度 |
+| `subagent.settings.get` | 读取委派深度和并发上限 |
+| `subagent.settings.save` | 保存委派深度和并发上限 |
 
 `subagent` 不注册到 `tools` 之外；模型只通过工具名 `subagent` 调用它。
 
@@ -95,9 +95,18 @@ Subagent 把一段自足任务交给子会话执行，并把子代理的最终�
 面板消费 Session UI 的 `liteharness:session-changed` 信号。
 面板挂载时广播 `liteharness:session-request`，获取当前活动会话。
 运行中的记录每秒更新已用时间。
-有运行中的记录时每 3 秒重新读取一次，dock 计数在弹层关闭时也保持更新。
+面板收到状态推送后合并刷新请求。
+关闭弹层时用 `summary_only` 跳过逐个子会话查询。
+打开弹层时加载详情，并按子会话摘要更新计数。
 `subagent_spawned` 与 `subagent_finished` 写入后，插件向该 Mount 推送一次轻量 State。
 写入失败只记日志，不阻断委派任务。
+
+## 并发和输出
+
+`max_concurrent_runs` 限制同一实例每层委派的并发数。
+默认每层 8 个，排队期间可取消。
+各层单独计数，父任务不会占用下一层额度。
+子回合使用 `final_only`，只读取最终文本和助手消息数。
 
 ## 深度
 

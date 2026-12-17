@@ -1,0 +1,18 @@
+{
+  "ops": 200,
+  "errors": 0,
+  "upstream_429": 0,
+  "stats": {
+    "count": 200,
+    "p50_ms": 13.9449,
+    "p95_ms": 16.0451,
+    "p99_ms": 17.069,
+    "max_ms": 17.198,
+    "avg_ms": 13.844364999999993
+  },
+  "checks": {
+    "healthy_events": 1,
+    "reconnect_events": 1,
+    "slow_retired": false
+  }
+}

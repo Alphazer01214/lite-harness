@@ -452,3 +452,17 @@ func TestTurnUsesSessionWorkspaceWhenOmitted(t *testing.T) {
 		}
 	}
 }
+
+func TestFinalOnlyKeepsDurableSteps(t *testing.T) {
+	p, h := newToolLoopPlugin(t, 3)
+	resp, err := p.turn(context.Background(), &pluginsdk.Request{ID: "child"}, &fromWebUI{Workspace: "/tmp", UserInput: "work", FinalOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Messages) != 1 || resp.Messages[0].Text != "done" || resp.AssistantCount != 2 || h.count("loop.progress") != 0 {
+		t.Fatalf("response %+v", resp)
+	}
+	if !h.hasAppend(`"role":"tool"`) || !strings.Contains(string(h.llmRequest(0)), `"final_only":true`) {
+		t.Fatal("missing durable tool result or upstream flag")
+	}
+}

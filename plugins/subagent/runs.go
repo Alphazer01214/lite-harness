@@ -27,7 +27,11 @@ type runAccumulator struct {
 }
 
 func (p *plugin) listRuns(ctx context.Context, contextID, sessionID string) (runsResp, error) {
-	sessionID = strings.TrimSpace(sessionID)
+	return p.loadRuns(ctx, contextID, runsReq{SessionID: sessionID})
+}
+
+func (p *plugin) loadRuns(ctx context.Context, contextID string, input runsReq) (runsResp, error) {
+	sessionID := strings.TrimSpace(input.SessionID)
 	if sessionID == "" {
 		return runsResp{}, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "session_id is required")
 	}
@@ -102,8 +106,10 @@ func (p *plugin) listRuns(ctx context.Context, contextID, sessionID string) (run
 		}
 		return byChild[runs[i].ChildSessionID].firstSeq < byChild[runs[j].ChildSessionID].firstSeq
 	})
-	for index := range runs {
-		p.enrichRun(ctx, contextID, &runs[index])
+	if !input.SummaryOnly {
+		for index := range runs {
+			p.enrichRun(ctx, contextID, &runs[index])
+		}
 	}
 	return runsResp{SessionID: sessionID, Runs: runs}, nil
 }

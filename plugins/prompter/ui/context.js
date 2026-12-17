@@ -1,6 +1,5 @@
-// Context panel: shows the exact model-visible context of the active session.
-// The component only reads (prompter.context.get) and re-syncs on push state,
-// tab activation, session switches and settled turns; it never mutates context.
+// Keep the last assembly and the next editable projection separate.
+import "./editor.js";
 import { PluginElement } from "/platform/ui/base.js";
 import { css, html, repeat, when, classMap } from "/platform/ui/lit.js";
 import { errorMessage, stringify } from "./client.js";
@@ -23,6 +22,8 @@ const CONTEXT_CSS = css`
 	padding: 0;
 	gap: 0;
 }
+prompter-editor { flex: 1; min-height: 0; }
+[hidden] { display: none !important; }
 .head {
 	flex: none;
 	display: flex;
@@ -400,6 +401,8 @@ export class PrompterContext extends PluginElement {
 		error: { state: true },
 		loading: { state: true },
 		sessionId: { state: true },
+		model: { state: true },
+		workspace: { state: true },
 		section: { state: true },
 		expanded: { state: true },
 		messageWindow: { state: true },
@@ -408,7 +411,11 @@ export class PrompterContext extends PluginElement {
 	static styles = [panelStyles, CONTEXT_CSS];
 
 	#onTabShow = () => this.resync();
-	#onSessionChanged = (event) => this.applySession(event?.detail?.session_id);
+	#onSessionChanged = (event) => {
+		this.model = event.detail?.model || "";
+		this.workspace = event.detail?.workspace || "";
+		this.applySession(event?.detail?.session_id);
+	};
 	#onTurnSettled = (event) => {
 		if (this.hidden) return;
 		const sessionId = String(event?.detail?.session_id || "");
@@ -426,7 +433,7 @@ export class PrompterContext extends PluginElement {
 		this.refreshTimer = 0;
 		this.sessionId = "";
 		this.loadSeq = 0;
-		this.section = "messages";
+		this.section = "edit";
 		this.expanded = new Set();
 		this.messageWindow = 40;
 		this.state = null;
@@ -438,7 +445,7 @@ export class PrompterContext extends PluginElement {
 		globalThis.addEventListener?.("liteharness:session-changed", this.#onSessionChanged);
 		globalThis.addEventListener?.("liteharness:turn-settled", this.#onTurnSettled);
 		this.requestActiveSession();
-		if (!this.loading) this.resync();
+		if (!this.loading && !this.sessionId) this.resync();
 	}
 
 	disconnectedCallback() {
@@ -469,11 +476,14 @@ export class PrompterContext extends PluginElement {
 		this.messageWindow = 40;
 		this.loadSeq += 1;
 		clearTimeout(this.refreshTimer);
-		if (!this.hidden) this.resync();
+		// 快速切换时优先加载聊天记录，只请求最终停留的会话。
+		if (!this.hidden) this.refreshTimer = setTimeout(() => this.resync(), 200);
 	}
 
 	async resync() {
-		if (!this.isConnected) return undefined;
+		clearTimeout(this.refreshTimer);
+		if (!this.isConnected || this.hidden) return undefined;
+		this.renderRoot?.querySelector("prompter-editor")?.refresh();
 		if (this.loading) {
 			this.pending = true;
 			return this.loadingPromise;
@@ -484,6 +494,7 @@ export class PrompterContext extends PluginElement {
 		this.loadingPromise = this.load(sessionId)
 			.then((data) => {
 				if (seq !== this.loadSeq) return;
+				if (this.data?.assembled_at !== data?.assembled_at) this.expanded = new Set([...this.expanded].filter(Number.isInteger));
 				this.data = data;
 				this.error = "";
 			})
@@ -549,18 +560,17 @@ export class PrompterContext extends PluginElement {
 	}
 
 	#tabs(data) {
-		const messages = Array.isArray(data?.messages) ? data.messages.length : 0;
-		const tools = Array.isArray(data?.tools) ? data.tools.length : 0;
 		return [
-			["messages", "消息", messages],
-			["tools", "工具", tools],
+			["edit", "上下文", null],
+			["tools", "工具", null],
+			["messages", data?.source === "derived" ? "推导结果" : "上次装配", null],
 			["snapshot", "快照", null],
 		];
 	}
 
 	#emptyText(data, messages, tools, hasData) {
 		if (!this.sessionId) return "选择一个会话后，这里会显示它最近一次模型可见的上下文。";
-		if (this.loading && !data) return "加载中…";
+		if (!data && !this.error) return "加载中…";
 		if (!hasData) return "还没有模型可见的上下文。运行一轮对话后再查看。";
 		if (this.section === "tools" && tools.length === 0) return "本轮没有暴露工具。";
 		if (this.section === "snapshot" && !data?.snapshot) return "本次请求没有快照。";
@@ -638,9 +648,11 @@ export class PrompterContext extends PluginElement {
 
 	#renderBody(data, messages, tools, hasData) {
 		if (!this.sessionId || (this.loading && !data) || !hasData) return null;
-		if (this.section === "tools") return this.#renderTools(tools);
+		if (this.section === "messages") return html`
+			${messages.length > 0 ? this.#renderMessages(messages) : null}
+			${tools.length ? html`<div class="section-title">本次装配的工具</div>${this.#renderTools(tools)}` : null}`;
 		if (this.section === "snapshot") return data?.snapshot ? this.#renderSnapshot(data) : null;
-		return messages.length > 0 ? this.#renderMessages(messages) : null;
+		return null;
 	}
 
 	#renderMessages(messages) {
@@ -666,7 +678,8 @@ export class PrompterContext extends PluginElement {
 	#renderMessage(message) {
 		const seq = Number(message?.seq) || 0;
 		const role = String(message?.role || "unknown");
-		const open = this.expanded.has(seq);
+		const key = seq || message;
+		const open = this.expanded.has(key);
 		const text = String(message?.text || "");
 		const note = [];
 		if (message?.truncated) note.push("正文已截断");
@@ -679,14 +692,14 @@ export class PrompterContext extends PluginElement {
 					type="button"
 					class="msg-head"
 					aria-expanded=${String(open)}
-					@click=${() => this.#toggleMessage(seq)}
+					@click=${() => this.#toggleMessage(key)}
 				>
 					<span class=${`role role-${role.replace(/[^a-z0-9_-]/gi, "")}`}>${role}</span>
 					<span class="msg-seq">${seq ? `#${seq}` : ""}</span>
 					<span class="msg-preview">${oneLine(messagePreview(message))}</span>
 					<span class="chevron">›</span>
 				</button>
-				<div class="msg-body" ?hidden=${!open}>
+				${open ? html`<div class="msg-body">
 					${text ? html`<pre class="msg-text">${text}</pre>` : null}
 					${note.length ? html`<div class="msg-note">${note.join(" · ")}</div>` : null}
 					${message?.reasoning
@@ -709,11 +722,11 @@ export class PrompterContext extends PluginElement {
 						? html`
 							<details class="msg-sub">
 								<summary>文件 · ${files.length}</summary>
-								<pre>${stringify(files)}</pre>
+								<pre>${stringify(files.map(({ data, ...file }) => data ? { ...file, omitted: true } : file))}</pre>
 							</details>
 						`
 						: null}
-				</div>
+				</div>` : null}
 			</div>
 		`;
 	}
@@ -772,7 +785,7 @@ export class PrompterContext extends PluginElement {
 				<header class="head">
 					<div class="head-line">
 						<span class="title">上下文</span>
-						<span class="badge" data-kind=${source} title=${source}>${sourceLabel(source)}</span>
+						<span class="badge" data-kind=${source} title=${source}>${source === "live" ? "上次装配" : sourceLabel(source)}</span>
 						<span class="spacer"></span>
 						<span class="updated">${data?.assembled_at ? clockTime(data.assembled_at) : ""}</span>
 						<button
@@ -799,7 +812,14 @@ export class PrompterContext extends PluginElement {
 					`)}
 				</div>
 				<div class="error" ?hidden=${!this.error}>${this.error}</div>
-				<div class="scroll">
+				${this.sessionId ? repeat([this.sessionId], id => id, id => html`
+					<prompter-editor .sessionId=${id} .model=${this.model} .section=${this.section}
+						?hidden=${this.section !== "edit" && this.section !== "tools"}></prompter-editor>`) : html`
+					<div class="ctx-empty">${this.workspace ? html`
+						<p>可以在首次发送前设置系统提示词、消息和工具。</p>
+						<button @click=${() => globalThis.dispatchEvent(new CustomEvent("liteharness:session-prepare"))}>创建会话并编辑</button>
+					` : "请先选择工作区。"}</div>`}
+				<div class="scroll" ?hidden=${!this.sessionId || this.section === "edit" || this.section === "tools"}>
 					<div class="ctx-body">${this.#renderBody(data, messages, tools, hasData)}</div>
 					<div class="ctx-empty" ?hidden=${!empty || Boolean(this.error)}>${empty}</div>
 				</div>

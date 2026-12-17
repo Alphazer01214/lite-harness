@@ -1,0 +1,68 @@
+{
+  "cycles": 20,
+  "cycleStats": {
+    "count": 20,
+    "ms": {
+      "n": 20,
+      "min": 27,
+      "max": 91,
+      "avg": 34.35,
+      "p50": 32,
+      "p95": 33,
+      "p99": 91
+    },
+    "samples": [
+      {
+        "cycle": 0,
+        "ms": 91,
+        "diagnostics": 5
+      },
+      {
+        "cycle": 1,
+        "ms": 32,
+        "diagnostics": 5
+      },
+      {
+        "cycle": 2,
+        "ms": 32,
+        "diagnostics": 5
+      }
+    ]
+  },
+  "errors": 0,
+  "finalPluginStates": [
+    {
+      "enabled": true
+    },
+    {
+      "enabled": true
+    },
+    {
+      "enabled": true
+    },
+    {
+      "enabled": true
+    },
+    {
+      "enabled": true
+    },
+    {
+      "enabled": true
+    },
+    {
+      "enabled": true
+    },
+    {
+      "enabled": true
+    },
+    {
+      "enabled": true
+    },
+    {
+      "enabled": true
+    }
+  ],
+  "diagnostics": 5,
+  "uiConnections": 4,
+  "uiClosed": 0
+}

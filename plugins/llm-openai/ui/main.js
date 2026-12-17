@@ -314,11 +314,12 @@ class LlmProvidersPanel extends PluginElement {
 		const timeouts = [
 			{ key: "request_timeout_ms", label: "请求总超时 (ms)" },
 			{ key: "stream_idle_timeout_ms", label: "流空闲超时 (ms)" },
+			{ key: "max_concurrent_requests", label: "单端点并发上限" },
 			{ key: "max_response_bytes", label: "单次响应上限 (bytes)" },
 		];
 		return html`
 			<details class="advanced">
-				<summary>高级设置（超时与响应上限）</summary>
+				<summary>高级设置（并发、超时与响应上限）</summary>
 				<div class="advanced-grid">
 					${timeouts.map((field) => html`
 						<div class="advanced-field">

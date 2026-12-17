@@ -591,3 +591,25 @@ func TestCacheUsageCompatibility(t *testing.T) {
 		}
 	}
 }
+
+func TestFinalOnlyStreamHasNoChunkPublisher(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"answer","reasoning":"thought"}}]}
+
+data: [DONE]
+
+`)
+	}))
+	defer server.Close()
+	// No SDK is attached. A single attempt to emit a chunk fails this test.
+	p := &plugin{cfg: config{DefaultModel: "m", Providers: []ProviderConfig{{ID: "p", BaseURL: server.URL}}, Models: []ModelConfig{{ID: "m", ProviderID: "p"}}}, client: server.Client()}
+	var req streamReq
+	if err := json.Unmarshal([]byte(`{"model":"m","meta":{"final_only":true},"messages":[{"role":"user","text":"question"}]}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	out, err := p.stream(context.Background(), &pluginsdk.Request{ID: "test"}, &req)
+	if err != nil || len(out.Messages) != 1 || out.Messages[0].Text != "answer" || out.Messages[0].Reasoning != "thought" {
+		t.Fatalf("output %+v %v", out, err)
+	}
+}

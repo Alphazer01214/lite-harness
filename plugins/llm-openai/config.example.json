@@ -1,4 +1,5 @@
 {
+  "max_concurrent_requests": 16,
   "providers": [
     {
       "id": "api.deepseek.com",

@@ -104,7 +104,7 @@ func (s *Server) finishJob(request browserCall, record *callRecord, frame *proto
 	s.callHub.finish(record, out, failed)
 	s.broadcastSSE("call.result", map[string]any{
 		"call_id": request.ID,
-		"status":  record.summary().Status,
+		"status":  record.status,
 		"frame":   out,
 	})
 }

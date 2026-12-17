@@ -70,6 +70,12 @@ func (p *plugin) stream(ctx context.Context, req *pluginsdk.Request, in *streamR
 	if err != nil {
 		return nil, err
 	}
+	endpoint := strings.TrimRight(provider.BaseURL, "/")
+	release, err := p.slots.Acquire(ctx, endpoint, positiveOrDefault(cfg.MaxConcurrentRequests, defaultConcurrentRequests))
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	messages := in.Messages
 	if !model.Capabilities.Vision {
 		// Tool results may carry screenshots. Drop them so a non-vision model
@@ -115,7 +121,7 @@ func (p *plugin) stream(ctx context.Context, req *pluginsdk.Request, in *streamR
 	defer idleTimer.Stop()
 	touch := func() { idleTimer.Reset(idleTimeout) }
 
-	url := strings.TrimRight(provider.BaseURL, "/") + "/chat/completions"
+	url := endpoint + "/chat/completions"
 	httpReq, err := http.NewRequestWithContext(totalCtx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -170,12 +176,16 @@ func (p *plugin) stream(ctx context.Context, req *pluginsdk.Request, in *streamR
 	toolCalls, usage, err := readSSE(reader, func(channel, delta string) error {
 		if channel == "thinking" {
 			reasoning.WriteString(delta)
-			pendingThinking.WriteString(delta)
+			if !in.Meta.FinalOnly {
+				pendingThinking.WriteString(delta)
+			}
 		} else {
 			text.WriteString(delta)
-			pendingContent.WriteString(delta)
+			if !in.Meta.FinalOnly {
+				pendingContent.WriteString(delta)
+			}
 		}
-		if time.Since(lastFlush) < 25*time.Millisecond {
+		if in.Meta.FinalOnly || time.Since(lastFlush) < 25*time.Millisecond {
 			return nil
 		}
 		lastFlush = time.Now()

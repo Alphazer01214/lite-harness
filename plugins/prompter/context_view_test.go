@@ -23,6 +23,23 @@ func testToolCatalog() toolCatalog {
 	}
 }
 
+func TestContextPreviewDoesNotRetainOrMutateImageData(t *testing.T) {
+	files := []pluginsdk.File{
+		{Name: "photo.png", Mime: "image/png", Data: make([]byte, 5<<20)},
+		{URL: "data:image/png;base64,AAAA"},
+		{URL: "https://example.org/photo.png"},
+	}
+	view := buildContextView("live", "s", "t", "m", []pluginsdk.ChatMessage{{Files: files}}, toolCatalog{}, snapshotMeta{})
+	got := view.Messages[0].Files
+	if len(got) != 3 || !got[0].Omitted || got[0].Data != nil || got[0].Name != files[0].Name ||
+		!got[1].Omitted || got[1].URL != "" || got[2].URL != files[2].URL || got[2].Omitted {
+		t.Fatal("unexpected file previews")
+	}
+	if len(files[0].Data) != 5<<20 || files[0].Omitted || files[1].URL == "" {
+		t.Fatal("model attachments were mutated")
+	}
+}
+
 func TestBuildContextViewTruncatesMessages(t *testing.T) {
 	long := strings.Repeat("x", maxContextMessageBytes+128)
 	messages := []pluginsdk.ChatMessage{

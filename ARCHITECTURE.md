@@ -92,6 +92,21 @@ Plugin Web Component
 
 Component 由插件拥有。Host 只负责装载和连接。Component 的业务状态契约写在插件文档中。
 
+窗口宽度不超过 900 像素时，Host Shell 默认显示主视图。
+顶部按钮可切换左右侧栏和主视图。切换时保留已挂载的组件。
+窗口宽度不超过 850 像素时，插件中心分开展示列表、依赖图和详情。
+依赖图支持适应宽度和原始大小两种显示方式。
+
+Web Bridge 在每个页面复用一条 WebSocket。
+`ui` 通道接收 State、Command 和调用生命周期。
+`call:<id>` 通道通过 `after` 恢复增量。
+订阅时设置 `result_only` 可只接收终态。
+改变订阅不会取消执行中的 Call。
+普通请求和任务启动仍走 HTTP。
+已完成的回放最多保留 10 分钟。
+超过 1024 条记录或估算 64 MiB 时先淘汰旧记录。
+执行中的 Call 不参与该淘汰。
+
 ## 6. 消息边界
 
 Host 只理解平台字段：
@@ -119,5 +134,6 @@ error_msg
 | Host 路由 | `internal/host/` |
 | WebUI | `internal/webui/` |
 | Manifest | `internal/plugin/` |
-| 平台文档 | `docs/` |
+| 平台规范 | 根目录 Markdown 文档 |
+| 历史记录、测试与调研 | `docs/progress/`、`docs/testing/`、`docs/research/` |
 | 插件契约 | `plugins/<name>/` |

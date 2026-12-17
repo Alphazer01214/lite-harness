@@ -44,7 +44,7 @@ func (p *plugin) handleRuns(ctx context.Context, req *pluginsdk.Request) (json.R
 	if err := pluginsdk.Decode(req, &input); err != nil {
 		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, err.Error())
 	}
-	result, err := p.listRuns(ctx, req.ContextID, input.SessionID)
+	result, err := p.loadRuns(ctx, req.ContextID, input)
 	if err != nil {
 		return nil, err
 	}
@@ -52,8 +52,9 @@ func (p *plugin) handleRuns(ctx context.Context, req *pluginsdk.Request) (json.R
 }
 
 func (p *plugin) handleSettingsGet(_ context.Context, _ *pluginsdk.Request) (json.RawMessage, error) {
+	cfg := p.currentConfig()
 	return json.Marshal(settingsGetResp{
-		Values: settingsValues{MaxDepth: p.currentConfig().MaxDepth},
+		Values: settingsValues{MaxDepth: cfg.MaxDepth, MaxConcurrentRuns: cfg.concurrentRuns()},
 	})
 }
 
@@ -62,7 +63,11 @@ func (p *plugin) handleSettingsSave(_ context.Context, req *pluginsdk.Request) (
 	if err := pluginsdk.Decode(req, &input); err != nil {
 		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadPayload, err.Error())
 	}
-	cfg := config{MaxDepth: input.Values.MaxDepth}
+	cfg := p.currentConfig()
+	cfg.MaxDepth = input.Values.MaxDepth
+	if input.Values.MaxConcurrentRuns != 0 {
+		cfg.MaxConcurrentRuns = input.Values.MaxConcurrentRuns
+	}
 	if err := cfg.validate(); err != nil {
 		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, err.Error())
 	}

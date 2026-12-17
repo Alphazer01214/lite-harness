@@ -1,0 +1,22 @@
+{
+  "partial": true,
+  "durationMin": 49,
+  "appends": 4907,
+  "nextSeq": 4909,
+  "turnEndFacts": 20,
+  "uiReconnects": 16,
+  "resources": {
+    "samples": 293,
+    "rssFirstMb": 17.3,
+    "rssLastMb": 21.04,
+    "rssMinMb": 17.3,
+    "rssMaxMb": 31.83,
+    "rssSlopeMbPerHour": 6.88,
+    "handlesFirst": 361,
+    "handlesLast": 443,
+    "threadsFirst": 33,
+    "threadsLast": 41,
+    "logBytesFirst": 126334,
+    "logBytesLast": 2841684
+  }
+}

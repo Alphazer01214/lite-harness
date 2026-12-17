@@ -1,0 +1,1812 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lite Harness · 全链路数据流转与帧协议</title>
+<style>
+:root{
+  --bg:#f5f7fb; --panel:#ffffff; --panel-2:#f8fafc; --ink:#0f172a; --muted:#5d687a; --faint:#7f8a9c;
+  --line:#dde4ee; --line-2:#e9eef5; --accent:#2f6fed; --accent-soft:#eaf1ff; --accent-line:#b9cdf7;
+  --code-bg:#0f1b2d; --code-ink:#dbeafe; --code-muted:#8ba6c8;
+  --req:#2563eb; --res:#0f8a72; --evt:#7c3aed; --cancel:#dc2626; --ui:#c2410c; --http:#0369a1;
+  --ws:#4f46e5; --sse:#b45309; --fact:#be185d; --ext:#475569; --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  --shadow:0 10px 30px rgba(15,23,42,.06);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#101216; --panel:#181b20; --panel-2:#1d2128; --ink:#e9edf5; --muted:#a5afbf; --faint:#7e8a9c;
+    --line:#2a303a; --line-2:#232932; --accent:#6f9bff; --accent-soft:#1b2a49; --accent-line:#34518a;
+    --code-bg:#0b1220; --code-ink:#dbeafe; --code-muted:#8ba6c8; --shadow:0 12px 32px rgba(0,0,0,.35);
+    --req:#6f9bff; --res:#34c7a4; --evt:#b794ff; --cancel:#ff7b7b; --ui:#ffab70; --http:#63b3ed;
+    --ws:#9ba7ff; --sse:#ffc16b; --fact:#ff8ab8; --ext:#a9b6c9;
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.65 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+code,.mono{font-family:var(--mono)}
+h1,h2,h3,p{margin:0}
+.topbar{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:18px;padding:0 28px;height:58px;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.2px;white-space:nowrap;color:var(--ink)}
+.brand svg{width:26px;height:26px;color:var(--accent)}
+.brand small{font:500 11px var(--mono);color:var(--muted);border-left:1px solid var(--line);padding-left:10px;margin-left:4px}
+.topnav{display:flex;align-items:center;gap:2px;overflow-x:auto;scrollbar-width:none;margin-left:auto}
+.topnav::-webkit-scrollbar{display:none}
+.topnav a{padding:6px 10px;border-radius:8px;color:var(--muted);font-size:12.5px;white-space:nowrap}
+.topnav a:hover{background:var(--accent-soft);color:var(--accent);text-decoration:none}
+main{max-width:1360px;margin:0 auto;padding:34px 28px 80px}
+.hero{padding:16px 0 26px}
+.eyebrow{font:600 11px var(--mono);letter-spacing:1.4px;text-transform:uppercase;color:var(--accent);margin-bottom:10px}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.15;letter-spacing:-1.4px}
+.lead{max-width:820px;color:var(--muted);font-size:15px;margin-top:14px}
+.hero-meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--line);background:var(--panel);border-radius:999px;font:500 11.5px var(--mono);color:var(--muted)}
+.pill b{color:var(--ink)}
+.section{margin-top:38px}
+.sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:16px;flex-wrap:wrap}
+.sec-head h2{font-size:23px;letter-spacing:-.5px}
+.sec-head p{color:var(--muted);font-size:13px;max-width:840px;margin-top:5px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.pad{padding:20px}
+.grid{display:grid;gap:14px}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.mini h3{font-size:13.5px;margin-bottom:6px}
+.mini p{font-size:12.5px;color:var(--muted);line-height:1.7}
+.mini .tag{display:inline-block;font:600 10px var(--mono);letter-spacing:.8px;color:var(--accent);margin-bottom:8px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin:10px 0 0;color:var(--muted);font-size:12px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--c)}
+.diagram-wrap{margin-top:16px;padding:14px;overflow-x:auto}
+.diagram-wrap svg{display:block;min-width:1080px;width:100%;height:auto}
+.svg-box{fill:var(--panel-2);stroke:var(--line);stroke-width:1.2}
+.svg-box-accent{fill:var(--accent-soft);stroke:var(--accent-line);stroke-width:1.3}
+.svg-title{font:600 13px var(--sans);fill:var(--ink)}
+.svg-sub{font:11px var(--mono);fill:var(--muted)}
+.svg-label{font:600 10px var(--mono);fill:var(--muted)}
+.svg-head{font:700 12px var(--mono);fill:var(--accent);letter-spacing:.6px}
+.svg-line{fill:none;stroke:var(--muted);stroke-width:1.5;opacity:.72}
+.svg-line-accent{fill:none;stroke:var(--accent);stroke-width:1.7;opacity:.9}
+.svg-line-dash{stroke-dasharray:5 4}
+.svg-arrow{fill:var(--muted);opacity:.85}
+.svg-arrow-accent{fill:var(--accent)}
+.svg-note{font:10px var(--mono);fill:var(--faint)}
+.two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.code{background:var(--code-bg);color:var(--code-ink);border-radius:11px;padding:13px 14px;font:11.5px/1.65 var(--mono);overflow:auto;white-space:pre;border:1px solid color-mix(in srgb,var(--accent) 16%,transparent)}
+.code.compact{max-height:300px}
+.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:13px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line-2);vertical-align:top}
+th{background:var(--panel-2);font:600 11px var(--mono);color:var(--muted);white-space:nowrap;position:sticky;top:0;z-index:1}
+tr:last-child td{border-bottom:0}
+td code,p code,li code{font-size:11.5px;background:var(--panel-2);border:1px solid var(--line-2);padding:1px 5px;border-radius:5px;white-space:nowrap}
+.type-badge{display:inline-flex;align-items:center;justify-content:center;min-width:54px;padding:1px 7px;border-radius:6px;font:600 10.5px var(--mono);color:var(--c);background:color-mix(in srgb,var(--c) 11%,transparent);border:1px solid color-mix(in srgb,var(--c) 26%,transparent);white-space:nowrap}
+.k-req{--c:var(--req)}.k-res{--c:var(--res)}.k-evt{--c:var(--evt)}.k-cancel{--c:var(--cancel)}
+.k-ui{--c:var(--ui)}.k-http{--c:var(--http)}.k-ws{--c:var(--ws)}.k-sse{--c:var(--sse)}
+.k-fact{--c:var(--fact)}.k-ext{--c:var(--ext)}
+.field-grid{display:grid;grid-template-columns:150px minmax(0,1fr);gap:0}
+.field-grid > div{padding:8px 12px;border-bottom:1px solid var(--line-2)}
+.field-grid > div:nth-child(odd){font:600 11.5px var(--mono);color:var(--accent);background:var(--panel-2)}
+details{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+summary{cursor:pointer;font-weight:600;font-size:13px}
+details p{margin-top:8px;color:var(--muted);font-size:12.5px}
+details ul{margin:8px 0 0;padding-left:20px;color:var(--muted);font-size:12.5px}
+details li{margin:4px 0}
+
+/* trace explorer */
+.trace-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.scenes{display:flex;flex-wrap:wrap;gap:6px}
+.scene-btn{padding:6px 11px;border-radius:8px;border:1px solid var(--line);background:var(--panel-2);color:var(--muted);font-size:12px;white-space:nowrap}
+.scene-btn:hover{border-color:var(--accent-line);color:var(--ink)}
+.scene-btn.is-active{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line);font-weight:600}
+.trace-tools{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap}
+.trace-tools input[type=search]{width:190px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel-2);font-size:12px}
+.filters{display:flex;flex-wrap:wrap;gap:4px}
+.filter-btn{padding:4px 8px;border-radius:6px;border:1px solid transparent;background:none;font:600 10.5px var(--mono);color:var(--muted)}
+.filter-btn:hover{background:var(--panel-2)}
+.filter-btn.is-active{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line)}
+.trace-desc{padding:12px 16px;color:var(--muted);font-size:12.5px;border-bottom:1px solid var(--line);background:var(--panel-2);border-radius:0}
+.trace-layout{display:grid;grid-template-columns:minmax(0,1fr) 400px;min-height:560px}
+.trace-table-wrap{overflow:auto;max-height:720px;border-right:1px solid var(--line)}
+.trace-head,.trace-row{display:grid;grid-template-columns:40px 68px minmax(130px,170px) minmax(140px,1fr) 128px;gap:8px;align-items:center;padding:0 12px;text-align:left;width:100%}
+.trace-head{position:sticky;top:0;z-index:3;height:36px;background:var(--panel-2);border-bottom:1px solid var(--line);font:600 10.5px var(--mono);color:var(--muted)}
+.trace-group{position:sticky;top:36px;z-index:2;padding:6px 12px;background:color-mix(in srgb,var(--accent-soft) 64%,var(--panel));border-bottom:1px solid var(--line);font:600 11px var(--mono);color:var(--accent);letter-spacing:.2px}
+.trace-row{min-height:34px;border:0;border-bottom:1px solid var(--line-2);background:transparent;font-size:11.8px;line-height:1.4}
+.trace-row:hover{background:var(--panel-2)}
+.trace-row.is-active{background:var(--accent-soft);box-shadow:inset 3px 0 var(--accent)}
+.trace-row.is-related:not(.is-active){background:color-mix(in srgb,var(--accent-soft) 42%,transparent)}
+.trace-idx{font:10.5px var(--mono);color:var(--faint);text-align:center}
+.trace-lane{display:flex;flex-direction:column;gap:1px;min-width:0}
+.trace-lane b{font:600 11px var(--mono);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trace-lane small{font:10px var(--mono);color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trace-key{min-width:0}
+.trace-key b{display:block;font:600 11.5px var(--mono);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trace-key small{display:block;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trace-id{font:10.5px var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trace-detail{padding:15px 16px;overflow:auto;max-height:720px;background:var(--panel)}
+.trace-detail .empty{color:var(--muted);font-size:12.5px;line-height:1.8;padding-top:10px}
+.trace-detail h3{font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.trace-detail .meta-line{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 10px}
+.trace-detail .note{color:var(--muted);font-size:12px;line-height:1.75;margin:8px 0}
+.trace-detail .code{max-height:300px;margin-top:8px}
+.kv-list{display:grid;grid-template-columns:88px minmax(0,1fr);gap:3px 10px;font-size:11.5px;margin-top:8px}
+.kv-list dt{color:var(--muted);font-family:var(--mono);font-size:10.5px}
+.kv-list dd{margin:0;font-family:var(--mono);overflow-wrap:anywhere}
+.trace-empty{padding:36px;text-align:center;color:var(--muted)}
+
+/* capability filter */
+.cap-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.cap-toolbar input{width:min(340px,100%);padding:7px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font-size:12.5px}
+.cap-toolbar span{color:var(--muted);font-size:12px}
+.cap-group td:first-child{font:600 11.5px var(--mono);color:var(--accent)}
+.callout{border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 10px 10px 0;padding:11px 14px;color:var(--muted);font-size:12.5px;line-height:1.75;margin-top:12px}
+.callout b{color:var(--ink)}
+footer{margin-top:48px;padding-top:18px;border-top:1px solid var(--line);color:var(--faint);font-size:12px;display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:space-between}
+@media(max-width:1060px){
+  .trace-layout{grid-template-columns:1fr}
+  .trace-table-wrap{border-right:0;border-bottom:1px solid var(--line);max-height:560px}
+  .trace-detail{max-height:none}
+  .two-col,.g3{grid-template-columns:1fr}
+  .trace-head,.trace-row{grid-template-columns:36px 68px minmax(120px,160px) minmax(120px,1fr)}
+  .trace-row .trace-id,.trace-head span:last-child{display:none}
+}
+@media(max-width:720px){
+  .topbar{padding:0 14px;gap:8px}
+  .brand small{display:none}
+  main{padding:22px 14px 60px}
+  .trace-tools{margin-left:0;width:100%}
+  .trace-tools input[type=search]{flex:1;width:auto}
+  .trace-head,.trace-row{grid-template-columns:32px 64px minmax(0,1fr)}
+  .trace-row .trace-key,.trace-head span:nth-child(4){display:none}
+  .trace-lane small{display:none}
+  .field-grid{grid-template-columns:110px minmax(0,1fr)}
+}
+@media print{
+  .topbar,.trace-toolbar,.scene-btn,.trace-detail{display:none!important}
+  body{background:#fff}
+  .trace-layout{display:block}
+  .trace-table-wrap{border:0;max-height:none;overflow:visible}
+  .card{box-shadow:none}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#top" aria-label="顶部">
+    <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M5 6H17L27 16 17 26H5M5 16H27"/><circle cx="5" cy="6" r="2.8" fill="currentColor"/><circle cx="5" cy="16" r="2.8" fill="currentColor"/><circle cx="5" cy="26" r="2.8" fill="currentColor"/></svg>
+    <span>Lite Harness</span><small>DATA FLOW ATLAS</small>
+  </a>
+  <nav class="topnav" aria-label="章节导航">
+    <a href="#overview">全景</a>
+    <a href="#frames">帧协议</a>
+    <a href="#trace">交互轨迹</a>
+    <a href="#events">事件目录</a>
+    <a href="#facts">Facts 与持久化</a>
+    <a href="#capabilities">能力目录</a>
+    <a href="#recovery">恢复与背压</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <p class="eyebrow">Runtime Data Flow · Source snapshot 2026-12-17</p>
+    <h1>一条消息如何穿过<br>Browser、Host 与进程外插件</h1>
+    <p class="lead">从浏览器点击发送，到 Host 的 Frame 路由、Consumer 流水线、Prompter 装配、LLM 流式事件、Session JSONL 落盘，再回到 WebSocket / SSE / NDJSON 触点。本页覆盖项目 v2 Frame、浏览器 v1 信封、全部插件事件、Session Fact 类型、UI 状态推送与刷新恢复路径。</p>
+    <div class="hero-meta" id="heroMeta">
+      <span class="pill"><b>v2</b> Host↔Plugin Frame</span>
+      <span class="pill"><b>v1</b> Browser Bridge</span>
+      <span class="pill"><b>4</b> Frame 类型</span>
+      <span class="pill"><b>11</b> Host L0 方法</span>
+      <span class="pill"><b>4</b> 插件事件</span>
+      <span class="pill"><b>18</b> Session Fact 类型</span>
+      <span class="pill"><b id="capCount">—</b> Capability 方法</span>
+    </div>
+  </section>
+
+  <section class="section" id="overview">
+    <div class="sec-head">
+      <div>
+        <p class="eyebrow">01 · OVERVIEW</p>
+        <h2>全链路全景图</h2>
+        <p>四层清晰分工：浏览器只持有视图状态与桥接客户端；WebUI Bridge 负责 HTTP / WS / SSE 传输与恢复缓冲；Host 负责 Frame 路由、Consumer 流水线、pending 与实例上下文；插件进程之间不直连，全部经 Host 中转。</p>
+      </div>
+    </div>
+    <div class="card diagram-wrap">
+      <svg viewBox="0 0 1240 752" role="img" aria-label="Lite Harness 全链路数据流转图：Browser、WebUI Bridge、Host、插件进程与外部存储/模型端点">
+        <defs>
+          <marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1 L7 4 L1 7 Z" class="svg-arrow"/></marker>
+          <marker id="aa" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1 L7 4 L1 7 Z" class="svg-arrow-accent"/></marker>
+        </defs>
+
+        <!-- Browser -->
+        <text x="24" y="24" class="svg-head">BROWSER</text>
+        <rect x="24" y="36" width="210" height="648" rx="16" fill="none" stroke="var(--line)" stroke-dasharray="4 4"/>
+        <rect x="38" y="58" width="182" height="62" rx="10" class="svg-box"/>
+        <text x="129" y="84" text-anchor="middle" class="svg-title">Shell + Slots</text>
+        <text x="129" y="102" text-anchor="middle" class="svg-sub">top / left / center / right / bottom</text>
+        <rect x="38" y="140" width="182" height="92" rx="10" class="svg-box"/>
+        <text x="129" y="166" text-anchor="middle" class="svg-title">Plugin Components</text>
+        <text x="129" y="184" text-anchor="middle" class="svg-sub">setData / runCommand</text>
+        <text x="129" y="202" text-anchor="middle" class="svg-sub">liteharness:* / la-* events</text>
+        <text x="129" y="220" text-anchor="middle" class="svg-sub">dialog · lightbox · workbench</text>
+        <rect x="38" y="252" width="182" height="102" rx="10" class="svg-box-accent"/>
+        <text x="129" y="278" text-anchor="middle" class="svg-title">BridgeClient</text>
+        <text x="129" y="297" text-anchor="middle" class="svg-sub">call() · callJob()</text>
+        <text x="129" y="315" text-anchor="middle" class="svg-sub">onUI / onCall / onDiagnostic</text>
+        <text x="129" y="333" text-anchor="middle" class="svg-sub">WS mux → SSE fallback</text>
+        <rect x="38" y="374" width="182" height="94" rx="10" class="svg-box"/>
+        <text x="129" y="400" text-anchor="middle" class="svg-title">Mounted State</text>
+        <text x="129" y="418" text-anchor="middle" class="svg-sub">chat · context · confirm</text>
+        <text x="129" y="436" text-anchor="middle" class="svg-sub">subagent · plan · code map</text>
+        <text x="129" y="454" text-anchor="middle" class="svg-sub">localStorage / sessionStorage</text>
+        <rect x="38" y="490" width="182" height="72" rx="10" class="svg-box"/>
+        <text x="129" y="518" text-anchor="middle" class="svg-title">Renderers</text>
+        <text x="129" y="536" text-anchor="middle" class="svg-sub">Chat · Trace · Context · Git</text>
+        <text x="129" y="552" text-anchor="middle" class="svg-sub">Code Map · Plan · Subagent</text>
+
+        <!-- Arrows Browser <-> WebUI -->
+        <path d="M210 302 H286" class="svg-line-accent" marker-end="url(#aa)"/>
+        <path d="M286 330 H210" class="svg-line-accent" marker-end="url(#aa)"/>
+        <text x="248" y="292" text-anchor="middle" class="svg-label">v1 call</text>
+        <text x="248" y="347" text-anchor="middle" class="svg-label">NDJSON / WS / SSE</text>
+
+        <!-- WebUI -->
+        <text x="300" y="24" class="svg-head">WEBUI BRIDGE · internal/webui</text>
+        <rect x="286" y="36" width="236" height="648" rx="16" fill="none" stroke="var(--line)" stroke-dasharray="4 4"/>
+        <rect x="300" y="58" width="208" height="108" rx="10" class="svg-box"/>
+        <text x="404" y="82" text-anchor="middle" class="svg-title">HTTP API</text>
+        <text x="404" y="100" text-anchor="middle" class="svg-sub">GET /bridge/bootstrap</text>
+        <text x="404" y="117" text-anchor="middle" class="svg-sub">POST /bridge/call  (NDJSON)</text>
+        <text x="404" y="134" text-anchor="middle" class="svg-sub">POST /bridge/calls  (202 job)</text>
+        <text x="404" y="151" text-anchor="middle" class="svg-sub">GET /bridge/calls/{id}</text>
+        <rect x="300" y="184" width="208" height="82" rx="10" class="svg-box"/>
+        <text x="404" y="208" text-anchor="middle" class="svg-title">UI Publisher</text>
+        <text x="404" y="226" text-anchor="middle" class="svg-sub">uiEnvelope (v2)</text>
+        <text x="404" y="243" text-anchor="middle" class="svg-sub">ui.state · ui.command</text>
+        <text x="404" y="258" text-anchor="middle" class="svg-sub">call.phase · diagnostic</text>
+        <rect x="300" y="284" width="208" height="84" rx="10" class="svg-box-accent"/>
+        <text x="404" y="308" text-anchor="middle" class="svg-title">callHub</text>
+        <text x="404" y="326" text-anchor="middle" class="svg-sub">8192 evt / 1 MiB / 10 min TTL</text>
+        <text x="404" y="343" text-anchor="middle" class="svg-sub">seq · replay · attach(after, result_only)</text>
+        <text x="404" y="358" text-anchor="middle" class="svg-sub">call list · truncation flag</text>
+        <rect x="300" y="386" width="208" height="92" rx="10" class="svg-box-accent"/>
+        <text x="404" y="410" text-anchor="middle" class="svg-title">WebSocket Mux</text>
+        <text x="404" y="428" text-anchor="middle" class="svg-sub">GET /bridge/ws</text>
+        <text x="404" y="445" text-anchor="middle" class="svg-sub">channel: ui  (UI envelope 广播)</text>
+        <text x="404" y="462" text-anchor="middle" class="svg-sub">channel: call:&lt;ui-call-id&gt;</text>
+        <rect x="300" y="496" width="208" height="78" rx="10" class="svg-box"/>
+        <text x="404" y="520" text-anchor="middle" class="svg-title">SSE Fallback</text>
+        <text x="404" y="538" text-anchor="middle" class="svg-sub">GET /bridge/events</text>
+        <text x="404" y="555" text-anchor="middle" class="svg-sub">hello · ui.state · call.delta · call.result</text>
+        <rect x="300" y="592" width="208" height="70" rx="10" class="svg-box"/>
+        <text x="404" y="616" text-anchor="middle" class="svg-title">Plugin Manager</text>
+        <text x="404" y="634" text-anchor="middle" class="svg-sub">start / stop / rescan / pick-dir</text>
+        <text x="404" y="651" text-anchor="middle" class="svg-sub">/plugins/{name}/{path} static</text>
+
+        <!-- WebUI <-> Host -->
+        <path d="M508 112 H572" class="svg-line-accent" marker-end="url(#aa)"/>
+        <path d="M572 138 H508" class="svg-line-accent" marker-end="url(#aa)"/>
+        <text x="540" y="102" text-anchor="middle" class="svg-label">CallWithEvents</text>
+        <text x="540" y="155" text-anchor="middle" class="svg-label">evt + res</text>
+        <path d="M508 220 H572" class="svg-line" marker-end="url(#a)"/>
+        <path d="M572 246 H508" class="svg-line" marker-end="url(#a)"/>
+        <text x="540" y="210" text-anchor="middle" class="svg-label">ui.state</text>
+        <text x="540" y="263" text-anchor="middle" class="svg-label">ui.command</text>
+        <path d="M508 428 H572" class="svg-line" marker-end="url(#a)"/>
+        <text x="540" y="418" text-anchor="middle" class="svg-label">uiEnvelope</text>
+
+        <!-- Host -->
+        <text x="572" y="24" class="svg-head">HOST · internal/host</text>
+        <rect x="572" y="36" width="266" height="648" rx="16" fill="none" stroke="var(--line)" stroke-dasharray="4 4"/>
+        <rect x="586" y="58" width="238" height="76" rx="10" class="svg-box-accent"/>
+        <text x="705" y="82" text-anchor="middle" class="svg-title">Frame Router</text>
+        <text x="705" y="100" text-anchor="middle" class="svg-sub">req → handleRequest</text>
+        <text x="705" y="116" text-anchor="middle" class="svg-sub">res / evt / cancel → pending</text>
+        <rect x="586" y="150" width="238" height="96" rx="10" class="svg-box-accent"/>
+        <text x="705" y="174" text-anchor="middle" class="svg-title">Pipeline · nextHop()</text>
+        <text x="705" y="192" text-anchor="middle" class="svg-sub">active consumer, priority ≤ below, max first</text>
+        <text x="705" y="209" text-anchor="middle" class="svg-sub">consume → owner (provider)</text>
+        <text x="705" y="226" text-anchor="middle" class="svg-sub">tie → consume_priority_conflict</text>
+        <text x="705" y="241" text-anchor="middle" class="svg-sub">host.proceed → priority − 1</text>
+        <rect x="586" y="262" width="238" height="92" rx="10" class="svg-box"/>
+        <text x="705" y="286" text-anchor="middle" class="svg-title">pending map</text>
+        <text x="705" y="304" text-anchor="middle" class="svg-sub">host-N (WaitHost) · fwd-N (WaitPlugin)</text>
+        <text x="705" y="321" text-anchor="middle" class="svg-sub">frameID ↔ fwd key · target generation check</text>
+        <text x="705" y="338" text-anchor="middle" class="svg-sub">late res/evt dropped · cancel grace 2s</text>
+        <rect x="586" y="370" width="238" height="94" rx="10" class="svg-box"/>
+        <text x="705" y="394" text-anchor="middle" class="svg-title">Runtime</text>
+        <text x="705" y="412" text-anchor="middle" class="svg-sub">plugin instances · generations</text>
+        <text x="705" y="429" text-anchor="middle" class="svg-sub">execution contexts · capability bindings</text>
+        <text x="705" y="446" text-anchor="middle" class="svg-sub">discovery · autostart · shutdown grace</text>
+        <rect x="586" y="480" width="238" height="128" rx="10" class="svg-box-accent"/>
+        <text x="705" y="504" text-anchor="middle" class="svg-title">Host L0 · capability=host</text>
+        <text x="705" y="523" text-anchor="middle" class="svg-sub">register · proceed · plugins</text>
+        <text x="705" y="540" text-anchor="middle" class="svg-sub">ui.state · ui.command</text>
+        <text x="705" y="557" text-anchor="middle" class="svg-sub">context.create/bind/close</text>
+        <text x="705" y="574" text-anchor="middle" class="svg-sub">instance.create/close/restart</text>
+        <text x="705" y="592" text-anchor="middle" class="svg-sub">from injected · errors normalized</text>
+        <rect x="586" y="624" width="238" height="44" rx="10" class="svg-box"/>
+        <text x="705" y="651" text-anchor="middle" class="svg-sub">tracef(in/out) · diagnostics · UI publisher seam</text>
+
+        <!-- Host <-> Plugins -->
+        <path d="M824 136 H884" class="svg-line-accent" marker-end="url(#aa)"/>
+        <path d="M884 166 H824" class="svg-line-accent" marker-end="url(#aa)"/>
+        <text x="854" y="126" text-anchor="middle" class="svg-label">Frame v2</text>
+        <text x="854" y="183" text-anchor="middle" class="svg-label">stdio</text>
+        <text x="854" y="286" text-anchor="middle" class="svg-label">req / res</text>
+        <text x="854" y="301" text-anchor="middle" class="svg-label">evt / cancel</text>
+
+        <!-- Plugins -->
+        <text x="890" y="24" class="svg-head">PLUGIN PROCESSES · stdio</text>
+        <rect x="884" y="36" width="332" height="368" rx="16" fill="none" stroke="var(--line)" stroke-dasharray="4 4"/>
+        <rect x="900" y="58" width="142" height="52" rx="9" class="svg-box-accent"/>
+        <text x="971" y="80" text-anchor="middle" class="svg-title">agent</text>
+        <text x="971" y="97" text-anchor="middle" class="svg-sub">loop.turn · plan</text>
+        <rect x="1056" y="58" width="142" height="52" rx="9" class="svg-box-accent"/>
+        <text x="1127" y="80" text-anchor="middle" class="svg-title">prompter</text>
+        <text x="1127" y="97" text-anchor="middle" class="svg-sub">consume llm.stream</text>
+        <rect x="900" y="120" width="142" height="52" rx="9" class="svg-box"/>
+        <text x="971" y="142" text-anchor="middle" class="svg-title">session</text>
+        <text x="971" y="159" text-anchor="middle" class="svg-sub">facts · workspace</text>
+        <rect x="1056" y="120" width="142" height="52" rx="9" class="svg-box"/>
+        <text x="1127" y="142" text-anchor="middle" class="svg-title">tools</text>
+        <text x="1127" y="159" text-anchor="middle" class="svg-sub">catalog · dispatch</text>
+        <rect x="900" y="182" width="142" height="52" rx="9" class="svg-box"/>
+        <text x="971" y="204" text-anchor="middle" class="svg-title">llm-openai</text>
+        <text x="971" y="221" text-anchor="middle" class="svg-sub">llm.chunk · SSE</text>
+        <rect x="1056" y="182" width="142" height="52" rx="9" class="svg-box"/>
+        <text x="1127" y="204" text-anchor="middle" class="svg-title">sandbox</text>
+        <text x="1127" y="221" text-anchor="middle" class="svg-sub">confirm · proceed</text>
+        <rect x="900" y="244" width="142" height="52" rx="9" class="svg-box"/>
+        <text x="971" y="266" text-anchor="middle" class="svg-title">subagent</text>
+        <text x="971" y="283" text-anchor="middle" class="svg-sub">child session</text>
+        <rect x="1056" y="244" width="142" height="52" rx="9" class="svg-box"/>
+        <text x="1127" y="266" text-anchor="middle" class="svg-title">code-context</text>
+        <text x="1127" y="283" text-anchor="middle" class="svg-sub">snapshot · source</text>
+        <rect x="900" y="306" width="298" height="42" rx="9" class="svg-box"/>
+        <text x="1049" y="325" text-anchor="middle" class="svg-sub">file-tools · shell-tools · python · git-tool · computer-tool</text>
+        <text x="1049" y="339" text-anchor="middle" class="svg-sub">MCP stdio servers · Skills · tool_providers → info</text>
+        <text x="1049" y="380" text-anchor="middle" class="svg-note">every plugin registers routes via host.register</text>
+
+        <!-- External -->
+        <rect x="884" y="424" width="332" height="260" rx="16" fill="none" stroke="var(--line)" stroke-dasharray="4 4"/>
+        <text x="900" y="448" class="svg-head">EXTERNAL / STORAGE</text>
+        <rect x="900" y="462" width="300" height="58" rx="9" class="svg-box"/>
+        <text x="1050" y="485" text-anchor="middle" class="svg-title">Session JSONL</text>
+        <text x="1050" y="503" text-anchor="middle" class="svg-sub">workspaces.json · sessions/s-*.jsonl · meta + facts</text>
+        <rect x="900" y="532" width="300" height="58" rx="9" class="svg-box"/>
+        <text x="1050" y="555" text-anchor="middle" class="svg-title">Workspace / OS</text>
+        <text x="1050" y="573" text-anchor="middle" class="svg-sub">files · git · shell · python · GUI browser</text>
+        <rect x="900" y="602" width="300" height="58" rx="9" class="svg-box"/>
+        <text x="1050" y="625" text-anchor="middle" class="svg-title">OpenAI-compatible endpoint</text>
+        <text x="1050" y="643" text-anchor="middle" class="svg-sub">POST /chat/completions · SSE delta + usage</text>
+        <rect x="900" y="672" width="142" height="42" rx="9" class="svg-box"/>
+        <text x="971" y="698" text-anchor="middle" class="svg-sub">SQLite3 · .cgr</text>
+        <rect x="1056" y="672" width="144" height="42" rx="9" class="svg-box"/>
+        <text x="1128" y="698" text-anchor="middle" class="svg-sub">MCP servers</text>
+
+        <path d="M971 310 V462" class="svg-line" marker-end="url(#a)"/>
+        <path d="M1127 310 V452 H1140 V462" class="svg-line" marker-end="url(#a)"/>
+        <path d="M1042 244 V462" class="svg-line" marker-end="url(#a)"/>
+        <path d="M1050 578 V602" class="svg-line" marker-end="url(#a)"/>
+      </svg>
+      <div class="legend">
+        <span><i class="dot" style="--c:var(--req)"></i>req</span>
+        <span><i class="dot" style="--c:var(--res)"></i>res</span>
+        <span><i class="dot" style="--c:var(--evt)"></i>evt</span>
+        <span><i class="dot" style="--c:var(--cancel)"></i>cancel</span>
+        <span><i class="dot" style="--c:var(--http)"></i>HTTP / NDJSON</span>
+        <span><i class="dot" style="--c:var(--ws)"></i>WebSocket</span>
+        <span><i class="dot" style="--c:var(--sse)"></i>SSE</span>
+        <span><i class="dot" style="--c:var(--ui)"></i>ui.state / call.phase</span>
+        <span><i class="dot" style="--c:var(--fact)"></i>Session Fact</span>
+      </div>
+    </div>
+
+    <div class="grid g3" style="margin-top:14px">
+      <article class="card pad mini">
+        <span class="tag">BROWSER</span>
+        <h3>视图与传输分离</h3>
+        <p>组件只通过 <code>BridgeClient</code> 发 v1 信封，不接触 Host 内部。UI 状态用 <code>ui.state</code> 推给 Mount；调用用 <code>POST /bridge/calls</code> 启动、WebSocket 订阅 <code>call:&lt;id&gt;</code>；断线时按 <code>seq</code> 续传并自动回退 SSE + NDJSON。</p>
+      </article>
+      <article class="card pad mini">
+        <span class="tag">HOST</span>
+        <h3>星型路由与流水线</h3>
+        <p>插件只认 <code>(capability, method)</code>。Host 用 <code>pending</code> 把调用方 ID 映射为 <code>fwd-N</code>，经 <code>Consume</code> 优先级链后到 Provider；<code>host.proceed</code> 只推进同一 <code>fwd-N</code>，响应与事件按来源校验后还原调用方 ID。</p>
+      </article>
+      <article class="card pad mini">
+        <span class="tag">STATE</span>
+        <h3>事实在 Session，装配在 Prompter</h3>
+        <p>Session 只把 Fact 追加到 JSONL；Prompter 消费 <code>session.create</code> 和 <code>llm.stream</code>，从 Facts 投影模型可见 messages、tools、压缩与检查点，再 <code>Proceed</code> 给 <code>llm-openai</code>。</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="frames">
+    <div class="sec-head">
+      <div>
+        <p class="eyebrow">02 · PROTOCOL</p>
+        <h2>帧协议与详细字段</h2>
+        <p>Host↔Plugin 使用 v2 长度前缀 Frame，Browser↔WebUI 使用 v1 JSON 信封。两套版本号互不混用：WebUI 把内部 Frame 规范化成 v1 后发给浏览器，响应时把 <code>id</code> 改回浏览器请求 ID。</p>
+      </div>
+    </div>
+
+    <div class="grid g2">
+      <div class="card pad">
+        <div class="eyebrow">Frame v2 · Host ↔ Plugin</div>
+        <div class="code" style="margin-bottom:12px">┌──────────────┬──────────────────────────────┐
+│ 4 bytes BE   │ UTF-8 JSON body              │
+│ length=N     │ max 16 MiB (16&lt;&lt;20)           │
+└──────────────┴──────────────────────────────┘
+FrameVersion = 2   FrameMaxSize = 16 MiB</div>
+        <div class="field-grid">
+          <div>version</div><div>固定 <code>2</code>；Browser 信封固定 <code>1</code>。</div>
+          <div>id</div><div>插件发起的 Call 为 <code>&lt;plugin&gt;-&lt;n&gt;</code>；Host 转发键为 <code>fwd-N</code>；Host 主动调用为 <code>host-N</code>；BFF/浏览器请求为 <code>ui-call-*</code>。</div>
+          <div>type</div><div><code>req</code> / <code>res</code> / <code>evt</code> / <code>cancel</code>。</div>
+          <div>from</div><div>插件发帧留空；Host 投递时注入插件名；Host 本地应答为 <code>host</code>；浏览器请求禁止携带 <code>from</code>。</div>
+          <div>context_id</div><div>可选执行上下文；Host 进入 <code>useExecutionContext</code>、加入参与者并回填到响应/事件。</div>
+          <div>capability</div><div>业务能力名；平台 L0 为 <code>host</code>。路由键只由 <code>capability + method</code> 构成。</div>
+          <div>method</div><div>能力内方法名，如 <code>loop.turn</code>、<code>llm.stream</code>、<code>ui.state</code>。</div>
+          <div>payload</div><div>方法自定义 JSON；返回值/事件/响应体都放在这里。</div>
+          <div>priority</div><div>链位置。入口从 <code>FramePriorityMax</code> 开始，转发时写入 Consumer/Provider 的 Manifest <code>priority</code>；Proceed 用当前实例 priority − 1。</div>
+          <div>reason</div><div>仅 <code>cancel</code>：<code>cancelled</code> 或 <code>deadline_exceeded</code>。</div>
+          <div>error_code</div><div>响应稳定错误码；成功为空字符串。映射见 <a href="#errors">错误码表</a>。</div>
+          <div>error_msg</div><div>可读错误信息；成功为空字符串。</div>
+        </div>
+      </div>
+
+      <div class="card pad">
+        <div class="eyebrow">Browser Bridge v1 · HTTP / WS / SSE</div>
+        <div class="code" style="margin-bottom:12px">// POST /bridge/call  或  POST /bridge/calls
+{
+  "version": 1,
+  "id": "ui-call-…",
+  "type": "req",
+  "capability": "loop",
+  "method": "turn",
+  "payload": { }
+}
+// 响应/事件经 browserFrame() 规范化
+{ "version": 1, "id": "ui-call-…", "type": "evt|res",
+  "from": "agent", "capability": "...", "method": "...",
+  "payload": { }, "error_code": "", "error_msg": "" }</div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>端点 / 通道</th><th>方向</th><th>消息与用途</th></tr></thead>
+            <tbody>
+              <tr><td><code>GET /bridge/bootstrap</code></td><td>S→B</td><td>启动快照：<code>{version, slots, plugins[], mounts[], diagnostics[]}</code>；Mount 含 <code>{mount:{plugin,id}, tag, slot, entry}</code>。</td></tr>
+              <tr><td><code>POST /bridge/call</code></td><td>B→S→B</td><td>同步/流式调用；请求为 v1 信封，响应为 <code>application/x-ndjson</code>，逐行 Frame（<code>evt</code>…最后 <code>res</code>）。禁止调用 <code>host</code> capability。</td></tr>
+              <tr><td><code>POST /bridge/calls</code></td><td>B→S</td><td>启动长任务，返回 <code>202 {version, type:"accepted", call_id, status:"running"}</code>；事件与结果进入 callHub 和 WS/SSE 广播。</td></tr>
+              <tr><td><code>GET /bridge/calls</code></td><td>B→S</td><td>可附着调用列表：<code>{version, calls:[{call_id,capability,method,request?,session_id?,status,started_at,finished_at?,event_count,first_seq,next_seq,truncated}]}</code>。</td></tr>
+              <tr><td><code>GET /bridge/calls/{id}?after=</code></td><td>S→B</td><td>NDJSON 附着流：<code>replay</code> → <code>event</code>* → <code>replay_end</code> → 实时 <code>event</code>* → <code>result</code>；心跳 <code>ping</code>。</td></tr>
+              <tr><td><code>GET /bridge/ws</code></td><td>双向</td><td>单连接多路复用：<code>hello</code>、<code>subscribe</code>（<code>ui</code> 或 <code>call:&lt;id&gt;</code>，可带 <code>after</code> / <code>result_only</code>）、<code>unsubscribe</code>、<code>ping/pong</code>、<code>subscribed</code>、<code>resync</code>、<code>error</code>。</td></tr>
+              <tr><td><code>GET /bridge/events</code></td><td>S→B</td><td>EventSource 回退：<code>hello</code>、<code>ui.state</code>、<code>ui.command</code>、<code>call.phase</code>、<code>call.delta</code>、<code>call.result</code>、<code>diagnostic</code>；事件 id 为单调 <code>seq</code>，慢订阅者直接断连。</td></tr>
+              <tr><td><code>POST /bridge/plugins/{name}/start|stop</code></td><td>B→S</td><td>插件生命周期操作，成功返回最新 Bootstrap；<code>rescan</code> 重新扫描目录。</td></tr>
+              <tr><td><code>POST /bridge/pick-directory</code></td><td>B→S</td><td>原生目录选择器，返回所选目录。</td></tr>
+              <tr><td><code>host.ui.state / ui.command</code></td><td>P→Host→B</td><td>插件向自有 Mount 推状态/瞬时命令；转换为 <code>ui.state</code> / <code>ui.command</code> 事件或 WS <code>channel=ui</code> 消息。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <h3 style="margin:22px 0 10px;font-size:16px" id="hostL0">Host L0 · capability = host</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>方法</th><th>请求 payload</th><th>响应 payload</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>host.register</code></td><td><code>{handlers:[{capability,method,kind?:"provide"|"consume",name?,description?}]}</code></td><td><code>{accepted:[{capability,method}],rejected:[{capability,method}]}</code></td><td>路由表唯一写入口；<code>provide</code> 认领路由（同插件重复 last-wins，跨插件冲突 rejected），<code>consume</code> 只参与流水线不占路由。SDK 在 <code>Serve()</code> 启动时调用一次。</td></tr>
+          <tr><td><code>host.proceed</code></td><td><code>{call_id:"fwd-N", payload?:&lt;替换后的请求体&gt;}</code></td><td><code>{accepted:true}</code></td><td>控制调用使用独立 ID；<code>pending[fwd-N]</code> 不变，只更新 <code>target</code> 与 <code>payload</code>。先给下一跳写 req，再回 accepted；失败时 ack 返回错误且 pending 保留。</td></tr>
+          <tr><td><code>host.plugins</code></td><td><code>{}</code></td><td><code>{plugins: PluginSnapshot[]}</code></td><td>插件状态快照；Tools 用它发现 <code>tool_providers</code>，管理面也用它。</td></tr>
+          <tr><td><code>host.ui.state</code></td><td><code>{mount_id, state}</code></td><td><code>{}</code></td><td><code>WebUI().SetState</code> 使用独立 10s 上下文；<code>resolveMount(from, mount_id)</code> 校验属主，无连接返回 <code>ui_not_mounted</code>。</td></tr>
+          <tr><td><code>host.ui.command</code></td><td><code>{mount_id, command, payload}</code></td><td><code>{}</code></td><td>瞬时 UI 指令（滚动/聚焦等）；与 state 共用 <code>uiEnvelope</code> 通道。</td></tr>
+          <tr><td><code>host.context.create</code></td><td><code>{parent_id, bindings:{capability:instance_id}}</code></td><td><code>{context}</code></td><td>创建执行上下文，绑定能力到插件实例。</td></tr>
+          <tr><td><code>host.context.bind</code></td><td><code>{context_id, capability, instance_id}</code></td><td><code>{bound:true}</code></td><td>更新能力绑定；调用解析 <code>resolveInstance</code> 时使用。</td></tr>
+          <tr><td><code>host.context.close</code></td><td><code>{context_id}</code></td><td><code>{closed:true}</code></td><td>关闭上下文；后续请求返回 <code>context_closed</code>。</td></tr>
+          <tr><td><code>host.instance.create</code></td><td><code>{plugin_name, instance_id, config_revision}</code></td><td><code>{instance}</code></td><td>启动命名插件实例；同一插件可有多个实例，ID 隔离进程、代号与 pending。</td></tr>
+          <tr><td><code>host.instance.close</code></td><td><code>{instance_id}</code></td><td><code>{closed:true}</code></td><td>关闭实例并清理 pending。</td></tr>
+          <tr><td><code>host.instance.restart</code></td><td><code>{instance_id}</code></td><td><code>{instance}</code></td><td>重建进程代号；旧代号的迟到帧会被 generation 校验丢弃。</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="two-col" style="margin-top:14px">
+      <div class="card pad mini">
+        <span class="tag">ID LIFECYCLE</span>
+        <h3>四类 ID 与改写规则</h3>
+        <div class="code compact">Browser  call      ui-call-8f21
+  ↓ WebUI CallWithEvents(from="webui")
+Host 入站            host-1     (pending[host-1] WaitHost)
+  ↓ 插件写 req
+Plugin outbound      agent-1    (插件 pending[agent-1])
+  ↓ Host forwardPipeline
+Host 转发 pending    fwd-1      (WaitPlugin, frameID=agent-1)
+  ↓ 目标处理中 emit evt id=agent-1
+Host handleEvent     命中 pending[agent-1] → 改写 ID=agent-1 写回 caller
+  ↓ 目标 res id=agent-1
+Host handleResponse  命中 pending[fwd-1] → 还原 ID=agent-1 写回 agent
+  ↓ agent res id=host-1
+Host WaitHost 回调 → WebUI browserFrame() → Browser ID=ui-call-8f21</div>
+        <p style="margin-top:10px">Consumer 场景下 <code>fwd-1</code> 在整条链上保持不变；旧跳迟到的 <code>res</code>/<code>evt</code> 因 <code>from != pending.target</code> 被丢弃。</p>
+      </div>
+      <div class="card pad mini" id="errors">
+        <span class="tag">ERROR CODES</span>
+        <h3>稳定错误码分组</h3>
+        <div class="table-wrap" style="margin-top:8px">
+          <table>
+            <thead><tr><th>分组</th><th>错误码</th></tr></thead>
+            <tbody>
+              <tr><td>路由/生命周期</td><td><code>host_closed</code> <code>route_failed</code> <code>method_not_found</code> <code>plugin_not_mounted</code> <code>plugin_down</code> <code>plugin_disabled</code> <code>plugin_not_ready</code> <code>capability_conflict</code> <code>server_closed</code></td></tr>
+              <tr><td>调用/超时</td><td><code>timeout</code> <code>call_cancelled</code> <code>call_deadline_exceeded</code> <code>handler_error</code> <code>bad_payload</code> <code>bad_arguments</code> <code>frame_too_large</code></td></tr>
+              <tr><td>流水线</td><td><code>consume_priority_conflict</code> <code>flow_already_proceeded</code></td></tr>
+              <tr><td>实例/上下文</td><td><code>instance_not_found</code> <code>instance_exists</code> <code>instance_closed</code> <code>context_not_found</code> <code>context_closed</code> <code>context_owner_mismatch</code> <code>context_participant_mismatch</code> <code>context_binding_invalid</code></td></tr>
+              <tr><td>UI 发布</td><td><code>ui_not_mounted</code> <code>ui_owner_mismatch</code></td></tr>
+              <tr><td>业务错误（示例）</td><td><code>llm_upstream_error</code> <code>llm_timeout</code> <code>llm_output_limit_exceeded</code> <code>llm_vision_unsupported</code> <code>turn_busy</code> <code>max_steps_exceeded</code> <code>tool_call_invalid</code> <code>tool_not_found</code> <code>tool_result_invalid</code> <code>session_not_found</code> <code>session_conflict</code> <code>sandbox_denied</code> <code>sandbox_confirm_expired</code> <code>code_snapshot_expired</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="trace">
+    <div class="sec-head">
+      <div>
+        <p class="eyebrow">03 · INTERACTIVE TRACE</p>
+        <h2>交互式数据流转轨迹</h2>
+        <p>选择场景查看每一跳的真实帧形状、ID 映射与载荷字段。单击任意一行查看完整 wire JSON；同一调用组内的行会联动高亮。可选类型过滤或搜索方法、插件名、ID。</p>
+      </div>
+    </div>
+    <div class="card">
+      <div class="trace-toolbar">
+        <div class="scenes" id="sceneTabs"></div>
+        <div class="trace-tools">
+          <div class="filters" id="typeFilters"></div>
+          <input id="traceSearch" type="search" placeholder="搜索方法 / 插件 / ID / payload…" aria-label="搜索轨迹">
+        </div>
+      </div>
+      <p class="trace-desc" id="sceneDesc"></p>
+      <div class="trace-layout">
+        <div class="trace-table-wrap" id="traceScroll">
+          <div class="trace-head">
+            <span>#</span><span>类型</span><span>跳线 (from → to)</span><span>方法 / 事件</span><span>ID</span>
+          </div>
+          <div id="traceTable"></div>
+        </div>
+        <aside class="trace-detail" id="traceDetail"><div class="empty">选择左侧任意一行，查看该帧的完整 JSON、字段说明与所在阶段。</div></aside>
+      </div>
+    </div>
+    <div class="callout"><b>读图提示：</b>表格中的每一行是一跳。插件发出的 <code>from</code> 字段留空，由 Host 投递时注入；WebUI 转给 Browser 时会把内部 Frame 规范化为 v1，并把 <code>id</code> 改回浏览器请求 ID。某些顺序（UI state 合并、并发工具、流式分片）在真实日志中可能交错，本页用代表顺序说明链路。</div>
+  </section>
+
+  <section class="section" id="events">
+    <div class="sec-head">
+      <div>
+        <p class="eyebrow">04 · EVENT CATALOG</p>
+        <h2>所有事件目录</h2>
+        <p>分成三层：Host↔Plugin 的 <code>evt</code> Frame（全部由 <code>EmitWithID</code> 归属到在途调用）、WebUI 的浏览器传输事件、以及插件 UI 之间的浏览器全局事件。</p>
+      </div>
+    </div>
+
+    <h3 style="margin:0 0 8px;font-size:15px">A. Host ↔ Plugin 事件（Frame type = evt）</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>事件</th><th>发送方</th><th>归属 ID</th><th>payload 字段</th><th>接收与转发</th></tr></thead>
+        <tbody>
+          <tr><td><code>llm.chunk</code></td><td>llm-openai</td><td><code>EmitWithID(req.ID)</code>（入站 fwd-N）</td><td><code>{channel:"thinking"|"content", delta:string}</code>；分片合并后发送（thinking 约 80ms / content 约 40ms）</td><td>Host <code>handleEvent</code> 命中 pending，<code>llm-openai → agent</code>（ID 还原为 agent-N），SDK 调用回调 <code>onEvent</code>。</td></tr>
+          <tr><td><code>loop.chunk</code></td><td>agent</td><td><code>EmitWithID(callerID)</code>（loop.turn 入站 host-N）</td><td>复用 <code>llm.chunk</code> 的 <code>{channel,delta}</code></td><td>Host 命中 WaitHost pending，回调 WebUI；WebUI <code>browserFrame</code> 改写为浏览器 <code>ui-call-id</code> 发往 call channel。</td></tr>
+          <tr><td><code>loop.started</code></td><td>agent</td><td><code>EmitWithID(r.ID)</code>（host-N）</td><td><code>{session_id, turn_id, request_id?}</code></td><td>同上；<code>final_only=true</code> 时不发。callHub 把它记为 <code>session_id</code> 来源。</td></tr>
+          <tr><td><code>loop.progress</code></td><td>agent</td><td><code>EmitWithID(r.ID)</code>（host-N）</td><td><code>{step, max_steps, elapsed_ms, plan_done, plan_total}</code></td><td>每个模型步前发送；<code>final_only</code> 时不发。Session UI 用于显示“第 N/M 步 · 计划 x/y”。</td></tr>
+          <tr><td>其他 <code>evt</code></td><td>任意插件</td><td>带 id：在途 Call；无 id：广播</td><td>任意</td><td>带 id 必须命中 pending 且 <code>from == target</code>，否则记录日志并丢弃；无 id 的广播目前由 Host <code>broadcast()</code> 丢弃（仅记录日志）。</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="margin:20px 0 8px;font-size:15px">B. WebUI ↔ Browser 传输事件与帧</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>传输/名称</th><th>方向</th><th>形状（关键字段）</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>WS <code>hello</code></td><td>S→B / B→S</td><td><code>{version:1, type:"hello"}</code></td><td>连接建立后服务端先发；客户端打开后发送 hello 与 <code>subscribe ui</code>。</td></tr>
+          <tr><td>WS <code>subscribe / unsubscribe</code></td><td>B→S</td><td><code>{type:"subscribe", channel:"ui"|"call:&lt;id&gt;", after?, result_only?}</code></td><td>重新订阅替换旧附着；<code>result_only</code> 只收终态 result。</td></tr>
+          <tr><td>WS <code>subscribed / pong / error</code></td><td>S→B</td><td><code>{version:1,type,channel?,code?,message?}</code></td><td>订阅确认、ping 应答、未知消息/频道错误。</td></tr>
+          <tr><td>WS <code>resync</code></td><td>S→B</td><td><code>{version:1,type:"resync"}</code></td><td>重放期间 ui 事件被丢弃时，客户端应重拉状态与已打开调用。</td></tr>
+          <tr><td>WS <code>event (channel=ui)</code></td><td>S→B</td><td><code>{version:1,type:"event",channel:"ui",seq,name,data}</code></td><td><code>name</code> 取 <code>ui.state</code>、<code>ui.command</code>、<code>call.phase</code>、<code>diagnostic</code>。</td></tr>
+          <tr><td>WS call channel</td><td>S→B</td><td><code>{version:1,type,channel:"call:&lt;id&gt;",...}</code></td><td><code>replay</code>（含 request/session_id/status/first_seq/next_seq/truncated）→ <code>event</code>（seq + Frame）→ <code>replay_end</code> → <code>error</code>（如 <code>call_not_found</code>/<code>call_stream_reset</code>）或 <code>result</code>（status + response Frame）。</td></tr>
+          <tr><td>SSE <code>hello</code></td><td>S→B</td><td><code>event: hello</code> / <code>data: {"version":1,"type":"hello"}</code></td><td>EventSource 连接回退建立。</td></tr>
+          <tr><td>SSE <code>ui.state</code></td><td>S→B</td><td><code>{mount:{plugin,id}, payload:&lt;state&gt;}</code></td><td>来自 <code>uiEnvelope type=ui kind=state</code>；WS 同名事件 <code>name=ui.state</code>。</td></tr>
+          <tr><td>SSE <code>ui.command</code></td><td>S→B</td><td><code>{mount, command, payload}</code></td><td>来自 <code>type=ui kind=command</code>。</td></tr>
+          <tr><td>SSE <code>call.phase</code></td><td>S→B</td><td><code>{call_id, phase:"started"|"finished", status, capability, method, started_at, finished_at?}</code></td><td>callHub 首次收到事件时发 started，结束时发 finished；无事件的 unary 调用不发。</td></tr>
+          <tr><td>SSE <code>call.delta</code></td><td>S→B</td><td><code>{call_id, seq, frame:&lt;v1 evt Frame&gt;}</code></td><td>来自 <code>runJob</code>；只用于 SSE 回退模式。</td></tr>
+          <tr><td>SSE <code>call.result</code></td><td>S→B</td><td><code>{call_id, status, frame:&lt;v1 res Frame&gt;}</code></td><td>任务终态；客户端结算 pending 调用。</td></tr>
+          <tr><td><code>diagnostic</code></td><td>S→B</td><td><code>{plugin, path?, code, message}</code></td><td>失败的浏览器调用或运行时诊断；最多保留 256 条，并随 bootstrap replay。</td></tr>
+          <tr><td>NDJSON <code>replay/event/replay_end/result/ping</code></td><td>S→B</td><td>同 WS call channel，HTTP attach 额外有 <code>ping</code>（心跳 15s）与 <code>truncated</code></td><td><code>GET /bridge/calls/{id}?after=seq</code>；兼容旧版/SSE 回退。</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="margin:20px 0 8px;font-size:15px">C. 浏览器内 UI 全局事件与 Shell 事件</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>事件</th><th>detail</th><th>发送方 → 消费方</th><th>作用</th></tr></thead>
+        <tbody>
+          <tr><td><code>liteharness:session-changed</code></td><td><code>{session_id, workspace, model}</code></td><td>Session store → prompter context / agent plan / subagent / git / code-context</td><td>活动会话、工作区或模型变化时广播；无变化时去重。</td></tr>
+          <tr><td><code>liteharness:session-request</code></td><td>无</td><td>任意晚挂载组件 → Session store</td><td>请求重播当前活动会话，避免挂载顺序丢状态。</td></tr>
+          <tr><td><code>liteharness:session-prepare</code></td><td>无</td><td>prompter context 等 → Session store</td><td>空白标签空闲时按当前工作区/模型提前创建并选中会话。</td></tr>
+          <tr><td><code>liteharness:turn-settled</code></td><td><code>{session_id, status}</code></td><td>Session Chat → prompter context / agent plan / git / code-context</td><td>回合结束（完成/失败/取消/恢复收尾）后刷新用量、计划、diff 与代码地图失效标记。</td></tr>
+          <tr><td><code>liteharness:plan-changed</code></td><td><code>{session_id}</code></td><td>Session store → agent plan UI</td><td>通知计划面板重新调用 <code>plan.get</code>。</td></tr>
+          <tr><td><code>liteharness:plan-state</code></td><td><code>{has_plan, completed, total}</code></td><td>agent plan UI → Host topbar</td><td>顶栏显示「任务计划」入口与进度。</td></tr>
+          <tr><td><code>liteharness:plan-open</code></td><td>无</td><td>Host topbar → agent plan UI</td><td>打开底部计划 dialog。</td></tr>
+          <tr><td><code>liteharness:settings-saved</code></td><td><code>{plugin}</code></td><td>plugin-detail / 各设置面板 → session chat / prompter resources 等</td><td>设置保存后提示相关组件刷新模型、资源与工具状态。</td></tr>
+          <tr><td><code>liteharness:theme-changed</code></td><td><code>{theme:"light"|"dark"}</code></td><td>theme.js → Shell / code-context / 组件</td><td>同步主题令牌切换。</td></tr>
+          <tr><td><code>liteharness:child-summary</code></td><td>子会话 <code>infoResp</code> 摘要</td><td>Session store → subagent 面板</td><td>子代理会话摘要变化时更新运行列表。</td></tr>
+          <tr><td><code>liteharness:tab-show</code> / <code>tab-hide</code></td><td>无（DOM 事件）</td><td>Slot → 插件组件</td><td>页签可见性切换；组件据此懒加载/暂停轮询。</td></tr>
+          <tr><td>Shell <code>la-*</code></td><td>各组件自定义</td><td>Shell 内部组件树</td><td><code>la-select-plugin</code>、<code>la-select-instance</code>、<code>la-close-plugins</code>、<code>la-resize</code>、<code>la-settings-save</code>、<code>la-show-center</code>、<code>la-toggle-*</code>、<code>la-close-diagnostics</code> 等事件均冒泡且 composed。</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section" id="facts">
+    <div class="sec-head">
+      <div>
+        <p class="eyebrow">05 · FACTS &amp; PERSISTENCE</p>
+        <h2>Session Facts、JSONL 与装配链</h2>
+        <p>Session 是唯一持久化事实的地方：每条事实追加到 <code>sessions/s-*.jsonl</code>，首行 meta，其后每行一个 fact。Prompter 不持有历史，只按 <code>history_id</code> 增量读取并投影模型可见消息。</p>
+      </div>
+    </div>
+
+    <div class="grid g2">
+      <div class="card pad">
+        <div class="eyebrow">Session 方法载荷</div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>方法</th><th>请求</th><th>响应</th></tr></thead>
+            <tbody>
+              <tr><td><code>session.create</code></td><td><code>{title, workspace, parent_session_id, origin, model?, depth?, facts?:factIn[]}</code></td><td><code>Meta</code>（含 <code>session_id</code>、<code>history_id</code>、<code>revision</code>）</td></tr>
+              <tr><td><code>session.info</code></td><td><code>{session_id}</code></td><td><code>{...Meta, fact_count, message_count, next_seq, history_id, revision, latest_usage?, session_usage?}</code></td></tr>
+              <tr><td><code>session.append</code></td><td><code>{session_id, expected?:{history_id,revision}, facts:factIn[]}</code></td><td><code>{session_id, seqs:[int], next_seq}</code></td></tr>
+              <tr><td><code>session.facts</code></td><td><code>{session_id, after_seq?, before_seq?, limit?, types?:string[]}</code></td><td><code>{history_id, facts:Fact[], next_seq, total, has_more}</code></td></tr>
+              <tr><td><code>session.messages</code></td><td><code>{session_id, after_seq?, before_seq?, limit?}</code></td><td><code>{messages:[{role,text,reasoning,files?,tool_calls?,tool_call_id?,meta?}], total, has_more}</code></td></tr>
+              <tr><td><code>session.update</code></td><td><code>{session_id, title?, pinned?, model?}</code></td><td><code>Meta</code></td></tr>
+              <tr><td><code>session.truncate</code></td><td><code>{session_id, after_seq}</code></td><td><code>{session_id, truncated, boundary, next_seq}</code></td></tr>
+              <tr><td><code>session.fork</code></td><td><code>{session_id, after_seq?, title?}</code></td><td><code>{...Meta, copied_facts}</code></td></tr>
+              <tr><td><code>session.list</code></td><td><code>{workspace?, include_subagents?}</code></td><td><code>{workspace, sessions:[sessionSummary]}</code></td></tr>
+              <tr><td><code>workspace.*</code></td><td><code>list / create / update / select / delete / current</code></td><td>工作区登记与选中状态</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="code" style="margin-top:12px">// sessions/s-1.jsonl
+{"kind":"meta","session_id":"s-1","workspace":"E:/project","origin":"agent","model":"model-A",...}
+{"kind":"fact","seq":1,"type":"system_prompt","role":"system","text_content":"...","meta":{"hash":"..."}}
+{"kind":"fact","seq":2,"type":"message","role":"user","text_content":"...","meta":{"turn_id":"t-1","request_id":"req-1"}}
+{"kind":"fact","seq":3,"type":"usage","role":"host","meta":{"prompt_tokens":1000,"completion_tokens":80,"total_tokens":1080,"cached_tokens":768}}
+{"kind":"fact","seq":4,"type":"turn_end","role":"host","meta":{"turn_id":"t-1","status":"ok","duration_ms":1200}}</div>
+      </div>
+
+      <div class="card pad">
+        <div class="eyebrow">Session Fact 类型目录</div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>type</th><th>role</th><th>写入方</th><th>内容 / meta</th></tr></thead>
+            <tbody>
+              <tr><td><code>session_start</code></td><td><code>host</code></td><td>session</td><td>会话开始基线标记。</td></tr>
+              <tr><td><code>turn_start</code></td><td><code>host</code></td><td>agent</td><td>meta: <code>turn_id, request_id?, workspace, model</code>。</td></tr>
+              <tr><td><code>turn_end</code></td><td><code>host</code></td><td>agent</td><td>meta: <code>turn_id, status(ok|error|cancelled), error?, error_code?, duration_ms</code>。</td></tr>
+              <tr><td><code>step_start</code> / <code>step_end</code></td><td><code>host</code></td><td>session/agent</td><td>模型步边界记录（常配合 <code>meta.step</code>）。</td></tr>
+              <tr><td><code>message</code></td><td><code>user</code>/<code>assistant</code>/<code>tool</code></td><td>agent / subagent</td><td>text_content、reasoning、files（图片）、tool_calls、tool_call_id、meta（turn_id, step, request_id, is_error, truncated）。</td></tr>
+              <tr><td><code>system_prompt</code></td><td><code>system</code></td><td>prompter</td><td>静态系统提示全文；meta.hash 记录哈希。</td></tr>
+              <tr><td><code>runtime_context</code></td><td><code>user</code></td><td>prompter</td><td><code>&lt;runtime_context&gt;</code> 环境、Skills、MCP、策略段；环境变化才重写。</td></tr>
+              <tr><td><code>plan</code></td><td><code>host</code></td><td>agent</td><td>meta: <code>items[{id,text,status}], note?, turn_id</code>；最新计划投影为模型用户消息。</td></tr>
+              <tr><td><code>usage</code></td><td><code>host</code></td><td>agent</td><td>meta: <code>turn_id, step, model, prompt_tokens, completion_tokens, total_tokens, cached_tokens?</code>。</td></tr>
+              <tr><td><code>context_snapshot</code></td><td><code>host</code></td><td>prompter</td><td>meta: <code>source, session_id, model, surface_seqs, system_prompt_hash, runtime_context_hash, messages_hash, message_count, tool_catalog_generation/hash/names</code>；不投影。</td></tr>
+              <tr><td><code>context_compaction</code></td><td><code>host</code></td><td>prompter</td><td>摘要正文 + meta <code>covered_from_seq, covered_to_seq, method, tokens_before/after, over_budget?</code>；投影为 user 检查点。</td></tr>
+              <tr><td><code>context_compaction_failed</code></td><td><code>host</code></td><td>prompter</td><td>压缩失败原因/错误码；同一 turn 跳过重试。</td></tr>
+              <tr><td><code>compaction_usage</code></td><td><code>host</code></td><td>prompter</td><td>摘要辅助调用用量，计入会话累计但不影响最新窗口用量。</td></tr>
+              <tr><td><code>context_overrides</code></td><td><code>host</code></td><td>prompter</td><td>上下文编辑覆盖项（消息/角色/工具/模板等），<code>inherit_on_branch=true</code>，取最新一条。</td></tr>
+              <tr><td><code>subagent_spawned</code></td><td><code>host</code></td><td>subagent</td><td>父会话记录 meta: <code>child_session_id, state, parent_session_id, delegation_depth, started_ts</code>。</td></tr>
+              <tr><td><code>subagent_finished</code></td><td><code>host</code></td><td>subagent</td><td>父会话记录 meta: 同上 + <code>duration_ms, turn_count, error?</code>。</td></tr>
+              <tr><td><code>sandbox_decision</code></td><td><code>host</code></td><td>sandbox</td><td>meta: <code>call_id, tool, target_capability, target_method, decision, rule_id, reason, arguments_digest, session_id, confirm_token?, expires_at?, ts</code>。</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout" style="margin-top:12px"><b>Session 变更推送：</b>写入成功后 Session 把 session id 标脏，100ms 合并一批；超过 256 个会话或 payload 超过 1 MiB 时退化为 <code>{"resync":true}</code>。通过 <code>host.ui.state</code> 推给 <code>chat</code> Mount：<code>{sessions?:infoResp[], deleted?:string[], resync?:bool}</code>。Session Chat 收到后按 <code>after_seq</code> 增量读取，或用 <code>session.list</code> 重新同步。</div>
+      </div>
+    </div>
+
+    <div class="card pad" style="margin-top:14px">
+      <div class="eyebrow">Prompter 模型可见面装配</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>步骤</th><th>行为</th><th>读写</th></tr></thead>
+          <tbody>
+            <tr><td>1 · 进入 consume</td><td>收到 <code>llm.stream</code>：若 <code>purpose=compaction</code> 或 <code>meta.session_id=""</code> 直接 <code>Proceed</code>；否则读取 <code>session.info</code> / <code>session.facts</code>。</td><td><code>session.info</code>、<code>session.facts</code></td></tr>
+            <tr><td>2 · 基线渲染</td><td>按模型视觉能力、工作区环境、Skills/MCP 渲染 <code>system_prompt</code> / <code>runtime_context</code>；内容变化才追加 Fact。</td><td><code>session.append</code>、<code>llm.models.list</code></td></tr>
+            <tr><td>3 · 工具目录</td><td>最后一步不加载工具；否则 <code>tool.list</code> 获取完整定义，并按 <code>context_overrides</code> 过滤。</td><td><code>tool.list</code></td></tr>
+            <tr><td>4 · 历史投影</td><td>按 history 增量缓存（最多 64 会话 / 32 MiB，<code>history_id</code> 一致才复用）；应用上下文覆盖、工具结果配对、重复输出折叠、图片预算、失败守卫、检查点/计划注入。</td><td>只读内存 + Facts</td></tr>
+            <tr><td>5 · 压缩</td><td>预算超阈值时选保留尾部，调用嵌套 <code>llm.stream</code>（<code>purpose=compaction</code>，独立超时 30min/5min idle），校验 <code>&lt;summary&gt;</code> 或回退确定性摘要；写 <code>compaction_usage</code>、<code>context_compaction</code>。</td><td><code>llm.stream</code>（Proceed 直达）、<code>session.append</code></td></tr>
+            <tr><td>6 · 快照与状态</td><td>写 <code>context_snapshot</code> Fact；缓存 live view（最多 8 会话），通过 <code>ui.state</code> 推 <code>context</code> Mount 摘要（不含 messages）。</td><td><code>session.append</code>、<code>host.ui.state</code></td></tr>
+            <tr><td>7 · 交接</td><td><code>replaceModelPayload</code> 写入 <code>messages</code>、<code>tools</code>、<code>model</code>、<code>meta</code>，调用 <code>req.Proceed</code>；<code>host.proceed</code> 把同一 <code>fwd-N</code> 转给 <code>llm-openai</code>。</td><td><code>host.proceed</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="capabilities">
+    <div class="sec-head">
+      <div>
+        <p class="eyebrow">06 · CAPABILITY CATALOG</p>
+        <h2>Capability 方法总表</h2>
+        <p>插件通过 <code>Register</code>（Provider）或 <code>Consume</code>（前置流水线）声明；Host 只按 <code>capability.method</code> 路由。下表按源码中的注册入口整理，可用搜索过滤。</p>
+      </div>
+    </div>
+    <div class="card pad">
+      <div class="cap-toolbar">
+        <input id="capSearch" type="search" placeholder="过滤 capability / method / 插件 / 角色…" aria-label="过滤能力">
+        <span id="capSummary">—</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>capability</th><th>method</th><th>插件</th><th>角色</th><th>说明 / 关键参数</th></tr></thead>
+          <tbody id="capTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="recovery">
+    <div class="sec-head">
+      <div>
+        <p class="eyebrow">07 · RECOVERY &amp; BACKPRESSURE</p>
+        <h2>流式恢复、背压与取消</h2>
+        <p>调用不因页面刷新而中止：浏览器只是观察者，业务调用由 Host 持有；页面可随时按 <code>seq</code> 重新附着 call channel。</p>
+      </div>
+    </div>
+    <div class="grid g3">
+      <article class="card pad mini">
+        <span class="tag">WEBSOCKET MUX</span>
+        <h3>单连接，双通道</h3>
+        <p>一条 <code>/bridge/ws</code> 同时承载 <code>channel=ui</code> 的 UI 事件与 <code>channel=call:&lt;id&gt;</code> 的调用流。服务端为每个连接维护 1024 帧 / 8 MiB 有界发送队列；慢消费者直接断连，由前端重连后按 <code>lastSeq</code> 重订阅并触发 <code>resync</code>。</p>
+      </article>
+      <article class="card pad mini">
+        <span class="tag">CALL REPLAY</span>
+        <h3>callHub 环形缓冲</h3>
+        <p>每个调用保留最近 8192 条事件 / 1 MiB，默认 TTL 10 分钟，已完成调用最多 1024 个 / 64 MiB。附着时先发 <code>replay</code>（<code>first_seq</code>/<code>next_seq</code>/<code>truncated</code>），再回放 <code>event</code>，发 <code>replay_end</code>，之后接实时事件与 <code>result</code>。被截断时 UI 标记“部分输出未恢复”。</p>
+      </article>
+      <article class="card pad mini">
+        <span class="tag">CANCELLATION</span>
+        <h3>取消沿调用链传播</h3>
+        <p><code>loop.cancel</code> 触发 agent <code>turnCtx</code> 取消；SDK 为在途出站调用写 <code>type=cancel</code>，Host 找到 pending 并向当前 target 转发 <code>cancel</code>，同时启动 2 秒 grace 定时器；超时仍未回 res 时 Host 删除 pending 并以 <code>call_cancelled</code>/<code>call_deadline_exceeded</code> 结束等待。</p>
+      </article>
+      <article class="card pad mini">
+        <span class="tag">SSE FALLBACK</span>
+        <h3>握手失败自动回退</h3>
+        <p>若 <code>/bridge/ws</code> 不可用或握手失败，BridgeClient 切换到 <code>/bridge/events</code> SSE + 每调用 <code>/bridge/calls/{id}</code> NDJSON。SSE 订阅者队列 1024；慢消费者被关闭而不是丢帧。调用结果通过 <code>call.result</code>/attach <code>result</code> 结算。</p>
+      </article>
+      <article class="card pad mini">
+        <span class="tag">RESULT ONLY</span>
+        <h3>后台回合只订阅结果</h3>
+        <p>后台会话的 <code>loop.turn</code> 用 <code>result_only:true</code> 订阅：跳过回放与实时事件，只等 <code>result</code>；切回前台时重新以完整模式订阅并带 <code>after:lastSeq</code> 续传。没有事件的调用结束即从 callHub 移除。</p>
+      </article>
+      <article class="card pad mini">
+        <span class="tag">LIFECYCLE</span>
+        <h3>宿主关闭与 TTL</h3>
+        <p>Host 关闭时 <code>Server.Close()</code> 关停所有 SSE / WS / attach 泡；插件 stdin EOF 宽限 2s 后强制退出，在途调用以 <code>plugin_down</code> 收尾。插件进程代号 generation 变化后，旧连接迟到帧会被直接丢弃。</p>
+      </article>
+    </div>
+
+    <div class="card pad" style="margin-top:14px">
+      <div class="eyebrow">RESTART RECOVERY · 刷新后的恢复序列</div>
+      <div class="code compact">1. 页面加载 → GET /bridge/bootstrap → 恢复 mounts / plugins / diagnostics
+2. BridgeClient.connect() → WS hello（或 SSE hello）→ subscribe channel=ui
+3. GET /bridge/calls → 找出 running 的 loop.turn（含 session_id、request）
+4. watchCall(call_id, after=0)
+   ├─ WS: {"type":"subscribe","channel":"call:ui-call-…","after":0}
+   │   ├─ replay  {call_id,capability,method,request,session_id,status,first_seq,next_seq,truncated}
+   │   ├─ event*  {seq, event:Frame(loop.started/loop.progress/loop.chunk)}
+   │   ├─ replay_end {truncated}
+   │   ├─ event*  (live)
+   │   └─ result  {status, response:Frame(res)}
+   └─ HTTP: GET /bridge/calls/{id}?after=0 (NDJSON 同样结构，附 ping 每 15s)
+5. 收到 loop.started 绑定真实 session_id；chunk 重建流式草稿
+6. result / call.phase=finished → 移除本地 draft，拉取 session.messages 对账
+7. 若记录丢失或 Host 重启 → 恢复出的本地 turn 结束为失败/完成，不长期显示“生成中”</div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Lite Harness · 全链路数据流转与帧协议 · 源码快照 2026-12-17</span>
+    <span>依据：<code>protocol/</code> · <code>internal/host/</code> · <code>internal/webui/</code> · <code>pluginsdk/</code> · <code>plugins/*</code></span>
+  </footer>
+</main>
+
+<script>
+"use strict";
+const esc = x => String(x ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clone = x => x === undefined ? undefined : JSON.parse(JSON.stringify(x));
+const MANIFEST_PRIORITY = {session: 1000, sandbox: 500};
+let browserCallSeq = 0x8f20;
+
+function makeScene(id, title, desc, fn) {
+  const counts = {};
+  let phase = "";
+  let groupSeq = 0;
+  const rows = [];
+  const scene = {
+    id, title, desc, rows,
+    browserId: "ui-call-" + (++browserCallSeq).toString(16),
+    next(name) { counts[name] = (counts[name] || 0) + 1; return name + "-" + counts[name]; },
+    phase(p) { phase = p; },
+    group() { return id + "-g" + (++groupSeq); },
+    add(from, to, type, key, frameId, payload, note, opts = {}) {
+      const f = {version: 2, id: frameId, type};
+      if (opts.from) f.from = opts.from;
+      if (opts.context_id) f.context_id = opts.context_id;
+      if (key) {
+        const i = key.indexOf(".");
+        f.capability = i < 0 ? key : key.slice(0, i);
+        if (i >= 0) f.method = key.slice(i + 1);
+      }
+      if (payload !== undefined) f.payload = clone(payload);
+      if (opts.reason) f.reason = opts.reason;
+      if (opts.priority !== undefined) f.priority = opts.priority;
+      f.error_code = opts.error_code || "";
+      f.error_msg = opts.error_msg || "";
+      const row = {kind: type, from, to, type, key, id: frameId, payload, note: note || "", phase: opts.phase || phase, wire: f, group: opts.group};
+      rows.push(row);
+      return row;
+    },
+    special(kind, from, to, label, key, frameId, wire, note, opts = {}) {
+      const row = {kind, from, to, type: label, key, id: frameId, payload: wire, note: note || "", phase: opts.phase || phase, wire: clone(wire), group: opts.group};
+      rows.push(row);
+      return row;
+    },
+    call(requester, target, key, payload, result, opts = {}) {
+      const g = opts.group || scene.group();
+      const orig = opts.id || scene.next(requester);
+      const fwd = "fwd-" + scene.next("fwd").split("-")[1];
+      const prio = MANIFEST_PRIORITY[target] ?? 0;
+      scene.add(requester, "Host", "req", key, orig, payload, opts.reqNote || "", {group: g});
+      scene.add("Host", target, "req", key, fwd, payload, opts.fwdNote || ("Host 生成转发键 " + fwd + "，写入 pending[" + fwd + "] = WaitPlugin{caller:" + requester + ", frameID:" + orig + "}，按 (capability, method) 投递给 " + target + "。"), {from: requester, priority: prio, group: g});
+      if (opts.beforeResult) opts.beforeResult({orig, fwd, group: g});
+      scene.add(target, "Host", "res", key, fwd, result, opts.resNote || "", {group: g, ...(opts.error || {})});
+      scene.add("Host", requester, "res", key, orig, result, opts.backNote || "", {from: target, priority: prio, group: g, ...(opts.error || {})});
+      return {orig, fwd, group: g};
+    },
+    job(capability, method, payload, note) {
+      const callId = scene.browserId;
+      scene.special("http", "Browser", "WebUI", "POST /bridge/calls", capability + "." + method, callId, {
+        version: 1, id: callId, type: "req", capability, method, payload: clone(payload)
+      }, note || "流式调用启动：返回 202 后由 Host 后台执行，结果与事件通过 call channel / SSE 传出。", {group: "job-start"});
+      scene.special("http", "WebUI", "Browser", "202 accepted", capability + "." + method, callId, {
+        version: 1, type: "accepted", call_id: callId, status: "running"
+      }, "WebUI 调 Host.CallWithEvents(from=\"webui\") 并创建 callRecord；窗口刷新后可用 GET /bridge/calls 或 attach 恢复。", {group: "job-start"});
+      return callId;
+    },
+    eventToBrowser(eventName, payload, note, opts = {}) {
+      const seq = opts.seq === undefined ? (scene.browserSeq = (scene.browserSeq || 0) + 1) : opts.seq;
+      const eventPayload = clone(payload);
+      scene.special("ws", "Host", "Browser", "call channel event", eventName, scene.browserId, {
+        version: 1, type: "event", call_id: scene.browserId, seq,
+        event: {version: 1, id: scene.browserId, type: "evt", from: opts.from || "agent", capability: eventName.split(".")[0], method: eventName.split(".").slice(1).join("."), payload: eventPayload, error_code: "", error_msg: ""}
+      }, note, {group: opts.group});
+      return seq;
+    },
+    uiState(plugin, mount, state, seq, note, opts = {}) {
+      scene.special("ui", plugin, "Browser", "ui.state", mount, "ui-push-" + seq, {
+        version: 1, type: "event", channel: "ui", seq, name: "ui.state",
+        data: {mount: {plugin, id: mount}, payload: clone(state)}
+      }, note, {group: opts.group});
+      return seq;
+    }
+  };
+  scene.browserSeq = 0;
+  fn(scene);
+  return scene;
+}
+
+const sid = {session_id: "s-1"};
+const modelA = "model-A";
+const turnID = "t-1";
+const usage = {prompt_tokens: 1000, completion_tokens: 80, total_tokens: 1080, cached_tokens: 768};
+
+/* ------------------------------------------------------------------ */
+/* Scene 1 — full turn                                                */
+/* ------------------------------------------------------------------ */
+const sceneTurn = makeScene("turn", "完整回合 · 两步工具循环",
+  "浏览器 POST /bridge/calls 发出 loop.turn。Agent 读取会话、写 turn_start / 用户消息 Fact；Prompter 作为 llm.stream 的 Consumer 读取 Session、装配消息与工具，经 host.proceed 把同一 fwd ID 交给 llm-openai；模型流式事件经 Host 回传浏览器；第 1 步调用 file_read 工具并落盘；第 2 步汇总回答、写 turn_end 与 usage，最终返回并可被页面重新附着。",
+  s => {
+    const bc = s.browserId;
+    const turnPayload = {workspace: "E:/project", session_id: "s-1", user_input: "读取 README 并总结", model: modelA, request_id: "req-1"};
+    s.phase("① 浏览器发起 · v1 信封 → WebUI");
+    s.job("loop", "turn", turnPayload);
+    const gMain = s.group();
+    const hostId = "host-1";
+    s.add("Host", "agent", "req", "loop.turn", hostId, turnPayload,
+      "Host 为 WaitHost 调用生成 host-N（唯一计数器），写入 pending[host-N]={kind:WaitHost, caller:webui, onEvent}。插件收到的 ID 是 host-1，from 由 Host 注入 webui。",
+      {from: "webui", group: gMain});
+
+    s.phase("② 会话准备 · turn_start 与用户消息落盘");
+    s.call("agent", "session", "session.info", {session_id: "s-1"}, {
+      ...sid, workspace: "E:/project", model: modelA, history_id: "h-7", revision: 12, fact_count: 8, message_count: 2, next_seq: 9
+    }, {group: "session-info"});
+    s.add("agent", "Host", "evt", "loop.started", hostId, {session_id: "s-1", turn_id: turnID, request_id: "req-1"},
+      "Agent 在注册 turn 与同步模型之后发送 EmitWithID(r.ID=host-1, \"loop\", \"started\")；final_only=true 时不发。callHub 从该事件学习 session_id。", {group: "loop-started"});
+    s.special("ws", "Host", "Browser", "call:event#1", "loop.started", bc, {
+      version: 1, type: "event", call_id: bc, seq: 1,
+      event: {version: 1, id: bc, type: "evt", from: "agent", capability: "loop", method: "started", payload: {session_id: "s-1", turn_id: turnID, request_id: "req-1"}, error_code: "", error_msg: ""}
+    }, "Host 命中 pending[host-1]（WaitHost），onEvent 回调 → WebUI.browserFrame() 把 version 改为 1、id 改为浏览器请求 ID，投递到 WS call channel / HTTP attach。Browser 的 onEvent 收到 loop.started，绑定真实 session_id。", {group: "loop-started"});
+    s.call("agent", "session", "session.append", {
+      session_id: "s-1",
+      facts: [{type: "turn_start", role: "host", meta: {turn_id: turnID, request_id: "req-1", workspace: "E:/project", model: modelA}}]
+    }, {session_id: "s-1", seqs: [9], next_seq: 10}, {group: "turn-start"});
+    s.call("agent", "session", "session.append", {
+      session_id: "s-1",
+      facts: [{type: "message", role: "user", text_content: "读取 README 并总结", meta: {turn_id: turnID, request_id: "req-1"}}]
+    }, {session_id: "s-1", seqs: [10], next_seq: 11}, {group: "user-msg"});
+    s.uiState("session", "chat", {
+      sessions: [{session_id: "s-1", fact_count: 10, message_count: 3, history_id: "h-7", revision: 14, next_seq: 11}], deleted: []
+    }, 2, "Session 写入成功后标脏；100ms 合并窗口把批量摘要通过 host.ui.state 推给 chat Mount。超过 256 个脏会话或 1 MiB 时 payload 退化为 {resync:true}。", {group: "ui-chat-1"});
+
+    s.phase("③ 第 1 步 · Prompter 装配并在 Consumer 链上交接");
+    s.add("agent", "Host", "evt", "loop.progress", hostId, {step: 1, max_steps: 20, elapsed_ms: 30, plan_done: 0, plan_total: 0},
+      "每个模型步开始前发送 loop.progress（final_only 不发）；Agent 同步通过 SDK 事件回调转发 loop.chunk。", {group: "step1-progress"});
+    const llmPrio = 0;
+    const llm1Orig = s.next("agent");
+    const llm1Fwd = "fwd-" + s.next("fwd").split("-")[1];
+    const llm1Req = {model: modelA, meta: {session_id: "s-1", turn_id: turnID, workspace: "E:/project", model: modelA, budget: {step: 1, max_steps: 20, elapsed_ms: 30}}};
+    s.add("agent", "Host", "req", "llm.stream", llm1Orig, llm1Req,
+      "Agent 调用 CallWithCallback(\"llm\", \"stream\", payload, callback)。请求没有 priority，Host 入口从 FramePriorityMax 开始选下一跳。", {group: "llm-1"});
+    s.add("Host", "prompter", "req", "llm.stream", llm1Fwd, llm1Req,
+      "nextHop(llm, stream, below=Max) 选中注册了 Consume 的 prompter（manifest priority=0，高于未声明 priority 的 0 且是最高优先级消费者）；Host 写 pending[fwd]={kind:WaitPlugin, caller:agent, frameID:" + llm1Orig + "}。",
+      {from: "agent", priority: llmPrio, group: "llm-1"});
+    s.call("prompter", "session", "session.info", {session_id: "s-1"}, {
+      ...sid, workspace: "E:/project", model: modelA, history_id: "h-7", revision: 12, latest_usage: usage, latest_usage_note: undefined
+    }, {group: "prompter-info", resNote: "latest_usage 为最近一条常规 usage Fact（compaction_usage 只计入 session_usage 累计）。"});
+    s.call("prompter", "session", "session.facts", {session_id: "s-1", limit: 200}, {
+      history_id: "h-7", total: 4, has_more: false, next_seq: 11,
+      facts: [
+        {seq: 1, type: "system_prompt", role: "system", text_content: "你是 coding agent…", meta: {hash: "sha256:sys"}},
+        {seq: 2, type: "runtime_context", role: "user", text_content: "<runtime_context>…", meta: {hash: "sha256:rt"}},
+        {seq: 9, type: "turn_start", role: "host", meta: {turn_id: turnID, model: modelA}},
+        {seq: 10, type: "message", role: "user", text_content: "读取 README 并总结", meta: {turn_id: turnID, request_id: "req-1"}}
+      ]
+    }, {group: "prompter-facts"});
+    s.call("prompter", "tools", "tool.list", {}, {
+      tools: [{name: "file_read", description: "Read a file", parameters: {type: "object"}}, {name: "update_plan", description: "Update task plan", parameters: {type: "object"}}],
+      catalog_generation: 3, diagnostics: []
+    }, {group: "prompter-tools", fwdNote: "Tools 首次/过期时通过 host.plugins 读取活动插件的 tool_providers，再调用各 provider.info（超时 1500ms，TTL 2000ms）构建目录。"});
+    s.call("prompter", "llm-openai", "llm.models.list", {}, {
+      models: [{id: modelA, context_window: 128000, capabilities: {vision: true}}], default_model: modelA
+    }, {group: "prompter-models"});
+    s.call("prompter", "session", "session.append", {
+      session_id: "s-1",
+      facts: [{type: "runtime_context", role: "user", text_content: "<runtime_context>…", meta: {hash: "sha256:rt-new"}}]
+    }, {session_id: "s-1", seqs: [11], next_seq: 12}, {group: "baseline-write", reqNote: "Prompter 渲染基线后仅在内容哈希变化时写入 system_prompt / runtime_context；首次会话或环境、Skills、MCP 变化才会触发。"});
+    s.call("prompter", "session", "session.append", {
+      session_id: "s-1",
+      facts: [{type: "context_snapshot", role: "host", meta: {source: "prompter", session_id: "s-1", model: modelA, surface_seqs: [10], system_prompt_hash: "sha256:sys", runtime_context_hash: "sha256:rt-new", messages_hash: "sha256:msg", message_count: 1, tool_catalog_generation: 3, tool_catalog_hash: "sha256:tools", tool_names: ["file_read", "update_plan"]}}]
+    }, {session_id: "s-1", seqs: [12], next_seq: 13}, {group: "context-snapshot", reqNote: "context_snapshot 记录实际送出的 surface seqs 与哈希，不进入模型投影。"});
+    s.uiState("prompter", "context", {
+      session_id: "s-1", turn_id: turnID, model: modelA,
+      usage: {message_count: 1, tool_count: 2, tool_catalog_generation: 3, prompt_tokens: 1000, completion_tokens: 80, total_tokens: 1080, cached_tokens: 768, context_window: 128000, percent: 0.8},
+      updated_at: "2026-12-17T09:00:00.03Z"
+    }, 3, "publishContextState 只推摘要（contextState），不含 messages/tools 全文；Context 面板完整数据走 prompter.context.get。", {group: "ui-context"});
+    const assembled = {model: modelA, messages: [{role: "system", text: "…"}, {role: "user", text: "读取 README 并总结"}], tools: [{name: "file_read", description: "Read a file", parameters: {type: "object"}}], meta: {session_id: "s-1", turn_id: turnID, workspace: "E:/project", model: modelA}};
+    const proceedCtrl1 = s.next("prompter");
+    s.add("prompter", "Host", "req", "host.proceed", proceedCtrl1, {call_id: llm1Fwd, payload: assembled},
+      "Consumer 装配完成后调用 req.Proceed(ctx, payload)：这是独立控制调用，call_id 指向原 pending 键。", {group: "llm-1"});
+    s.add("Host", "llm-openai", "req", "llm.stream", llm1Fwd, assembled,
+      "hostProceed 校验当前 pending 属于 from=prompter；计算 nextHop(llm,stream,below=prompter priority-1=-1) 无消费者，回落到 owner llm-openai（priority 0）。更新 pending[fwd].target=llm-openai 后写请求；同一 fwd ID 保持到终点。",
+      {from: "prompter", priority: 0, group: "llm-1"});
+    s.add("Host", "prompter", "res", "host.proceed", proceedCtrl1, {accepted: true},
+      "控制应答只确认交接；Consumer 已 proceed 后的迟到业务 res 会被 Host 丢弃（from != pending.target）。", {from: "host", group: "llm-1"});
+
+    s.phase("④ LLM 流式响应 · llm.chunk → loop.chunk → Browser");
+    s.special("ext", "llm-openai", "LLM 上游", "POST /chat/completions", "stream=true", "http-llm-1", {
+      model: modelA, stream: true, stream_options: {include_usage: true},
+      messages: [{role: "system", content: "…"}, {role: "user", content: "读取 README 并总结"}],
+      tools: [{type: "function", function: {name: "file_read", description: "Read a file", parameters: {type: "object"}}}]
+    }, "llm-openai 转成 OpenAI-compatible wireMessage；非视觉模型会剥离工具消息中的图片附件并替换提示。", {group: "llm-1"});
+    s.special("ext", "LLM 上游", "llm-openai", "SSE data delta", "chat.completion.chunk", "sse-1", {
+      choices: [{index: 0, delta: {reasoning_content: "需要查看项目说明", content: "先读取 README…"}}]
+    }, "上游 SSE 分片累积；thinking 约 80ms、content 约 40ms 合并发送，减少帧数量。", {group: "llm-1"});
+    s.add("llm-openai", "Host", "evt", "llm.chunk", llm1Fwd, {channel: "content", delta: "先读取 README…"},
+      "llm-openai 在 handler 内 EmitWithID(req.ID=fwd, \"llm\", \"chunk\")；同一请求 ID 对应 pending 中正在等待的调用。", {group: "llm-1"});
+    s.add("Host", "agent", "evt", "llm.chunk", llm1Orig, {channel: "content", delta: "先读取 README…"},
+      "handleEvent 命中 pending[fwd]（from=llm-openai 匹配 target），还原 id=agent-1、from=llm-openai 后写回 caller agent。SDK waitResult 收到 evt，调用 CallWithCallback 的 callback。",
+      {from: "llm-openai", priority: 0, group: "llm-1"});
+    s.add("agent", "Host", "evt", "loop.chunk", hostId, {channel: "content", delta: "先读取 README…"},
+      "Agent callback 只接受 method=chunk，用 EmitWithID(callerID=host-1, \"loop\", \"chunk\") 原样转发载荷。", {group: "llm-1"});
+    s.special("ws", "Host", "Browser", "call:event#2", "loop.chunk", bc, {
+      version: 1, type: "event", call_id: bc, seq: 2,
+      event: {version: 1, id: bc, type: "evt", from: "agent", capability: "loop", method: "chunk", payload: {channel: "content", delta: "先读取 README…"}, error_code: "", error_msg: ""}
+    }, "Host WaitHost onEvent → WebUI sendEvent → browserFrame 改写 id → callHub.appendFrame(seq=2) 并扇出到已订阅的 call channel / SSE call.delta。BridgeClient 候选更新流式草稿。", {group: "llm-1"});
+    const llm1Result = {model: modelA, messages: [{role: "assistant", text: "先读取 README…", reasoning: "需要查看项目说明", tool_calls: [{id: "call-1", type: "function", function_call: {name: "file_read", arguments: "{\"path\":\"README.md\"}"}}]}], usage};
+    s.add("llm-openai", "Host", "res", "llm.stream", llm1Fwd, llm1Result,
+      "上游结束时返回完整 assistant 消息与 usage；cached_tokens 从 prompt_tokens_details.cached_tokens 或 prompt_cache_hit_tokens 读取，0 也保留。", {group: "llm-1"});
+    s.add("Host", "agent", "res", "llm.stream", llm1Orig, llm1Result,
+      "handleResponse 命中 pending[fwd]，还原 id=llm1Orig、from=llm-openai，写回 agent。", {from: "llm-openai", priority: 0, group: "llm-1"});
+
+    s.phase("⑤ 落盘、工具循环与第 2 步");
+    s.call("agent", "session", "session.append", {
+      session_id: "s-1",
+      facts: [
+        {type: "message", role: "assistant", text_content: "先读取 README…", reasoning: "需要查看项目说明", tool_calls: [{id: "call-1", type: "function", function_call: {name: "file_read", arguments: "{\"path\":\"README.md\"}"}}], meta: {turn_id: turnID, request_id: "req-1", step: 1}},
+        {type: "usage", role: "host", meta: {turn_id: turnID, step: 1, model: modelA, ...usage}}
+      ]
+    }, {session_id: "s-1", seqs: [13, 14], next_seq: 15}, {group: "append-step1", reqNote: "assistant 消息与 usage 各写一条 Fact；usage 只有在模型返回 usage 时写入。若当前 turn 存在未完成计划且模型给出最终回答，Agent 会先插入一次计划门检查点并 continue，该步不写 assistant 消息。"});
+    s.call("agent", "tools", "tool.call", {
+      name: "file_read", arguments: {path: "README.md"}, session_id: "s-1", workspace: "E:/project", call_id: "call-1"
+    }, {content: "# Lite Harness\n…", is_error: false, truncated: false, meta: {path: "README.md"}}, {
+      group: "tool-call-1",
+      reqNote: "模型返回 tool_calls 后 Agent 调度执行（默认安全集 file_read/file_glob/file_grep/subagent 可并行，结果仍按 tool_calls 原顺序落盘）。",
+      fwdNote: "未启动 Sandbox 时无消费者，Host 直接按路由表找 owner=tools。",
+      beforeResult: () => {
+        s.call("tools", "file-tools", "file.read", {arguments: {path: "README.md"}, session_id: "s-1", workspace: "E:/project", call_id: "call-1", meta: {}},
+          {content: "# Lite Harness\n…", is_error: false, truncated: false, files: []}, {
+            group: "tool-call-1",
+            reqNote: "Tools 从工具目录查到 file_read → capability=file, method=read，使用 providerCall 载荷转发（保留 session_id/workspace/call_id/meta，若外层有 context_id 则 CallInContext）。",
+            fwdNote: "file.read 的 Provider 是 file-tools；若启动了 sandbox，它还会作为 Consume 在 file.write/file.edit/shell.execute/tool.call 接缝处先被调用。",
+            resNote: "file-tools 返回 toolResult；Tools 校验结构：content/is_error/truncated 必填、meta 为对象、files 仅图片且单项 ≤8MiB。"
+          });
+      },
+      backNote: "Tools 把 provider 结果原样返回给 Agent；Agent 对 error 结果生成 tool_error[code]: message 工具 Fact，不终止本轮循环。"
+    });
+    s.call("agent", "session", "session.append", {
+      session_id: "s-1",
+      facts: [{type: "message", role: "tool", text_content: "# Lite Harness\n…", tool_call_id: "call-1", meta: {is_error: false, truncated: false, path: "README.md"}}]
+    }, {session_id: "s-1", seqs: [15], next_seq: 16}, {group: "append-tool"});
+    s.add("agent", "Host", "evt", "loop.progress", hostId, {step: 2, max_steps: 20, elapsed_ms: 420, plan_done: 0, plan_total: 0},
+      "第 2 步开始：再次发送 loop.progress。", {group: "step2-progress"});
+    const llm2Orig = s.next("agent");
+    const llm2Fwd = "fwd-" + s.next("fwd").split("-")[1];
+    s.add("agent", "Host", "req", "llm.stream", llm2Orig, {model: modelA, meta: {session_id: "s-1", turn_id: turnID, workspace: "E:/project", model: modelA, budget: {step: 2, max_steps: 20, elapsed_ms: 420}}},
+      "第 2 次 llm.stream；Prompter 通过 history 增量缓存复用前次 Facts（history_id 一致时从 next_seq-1 读取增量），随后再次走 host.proceed 到 llm-openai。", {group: "llm-2"});
+    s.add("Host", "prompter", "req", "llm.stream", llm2Fwd, {model: modelA, meta: {session_id: "s-1", turn_id: turnID, workspace: "E:/project", model: modelA, budget: {step: 2, max_steps: 20, elapsed_ms: 420}}},
+      "同一 fwd-2 走完整 Consumer 链；此处省略 Prompter 的 session.info / session.facts / tool.list / host.proceed 中间帧（与第 1 步同构）。",
+      {from: "agent", priority: 0, group: "llm-2"});
+    s.add("Host", "llm-openai", "req", "llm.stream", llm2Fwd, {model: modelA, messages: [{role: "system", text: "…"}, {role: "user", text: "读取 README 并总结"}, {role: "assistant", tool_calls: [{id: "call-1", function_call: {name: "file_read", arguments: "{\"path\":\"README.md\"}"}}]}, {role: "tool", tool_call_id: "call-1", text: "# Lite Harness\n…"}], tools: [{name: "file_read"}], meta: {session_id: "s-1", turn_id: turnID, workspace: "E:/project", model: modelA}},
+      "llm-openai 收到装配后的模型投影。", {from: "prompter", priority: 0, group: "llm-2"});
+    s.special("ext", "llm-openai", "LLM 上游", "SSE data delta", "chat.completion.chunk", "sse-2", {
+      choices: [{index: 0, delta: {content: "README 说明…"}}],
+      usage: {prompt_tokens: 1320, completion_tokens: 64, total_tokens: 1384, prompt_tokens_details: {cached_tokens: 1000}}
+    }, "第 2 步最终回答与 usage；OpenAI 最后会带空 choices 的 usage chunk。", {group: "llm-2"});
+    s.add("llm-openai", "Host", "evt", "llm.chunk", llm2Fwd, {channel: "content", delta: "README 说明…"}, "同样先以 llm.chunk 发给调用方，再转 loop.chunk。", {group: "llm-2"});
+    s.add("Host", "agent", "evt", "llm.chunk", llm2Orig, {channel: "content", delta: "README 说明…"}, "", {from: "llm-openai", priority: 0, group: "llm-2"});
+    s.add("agent", "Host", "evt", "loop.chunk", hostId, {channel: "content", delta: "README 说明…"}, "", {group: "llm-2"});
+    s.special("ws", "Host", "Browser", "call:event", "loop.chunk", bc, {
+      version: 1, type: "event", call_id: bc, seq: 3,
+      event: {version: 1, id: bc, type: "evt", from: "agent", capability: "loop", method: "chunk", payload: {channel: "content", delta: "README 说明…"}, error_code: "", error_msg: ""}
+    }, "浏览器会按 seq 去重并驱动流式文本。", {group: "llm-2"});
+    s.add("llm-openai", "Host", "res", "llm.stream", llm2Fwd, {model: modelA, messages: [{role: "assistant", text: "README 说明…"}], usage: {prompt_tokens: 1320, completion_tokens: 64, total_tokens: 1384, cached_tokens: 1000}}, "", {group: "llm-2"});
+    s.add("Host", "agent", "res", "llm.stream", llm2Orig, {model: modelA, messages: [{role: "assistant", text: "README 说明…"}], usage: {prompt_tokens: 1320, completion_tokens: 64, total_tokens: 1384, cached_tokens: 1000}}, "", {from: "llm-openai", priority: 0, group: "llm-2"});
+    s.call("agent", "session", "session.append", {
+      session_id: "s-1",
+      facts: [
+        {type: "message", role: "assistant", text_content: "README 说明…", meta: {turn_id: turnID, request_id: "req-1", step: 2}},
+        {type: "usage", role: "host", meta: {turn_id: turnID, step: 2, model: modelA, prompt_tokens: 1320, completion_tokens: 64, total_tokens: 1384, cached_tokens: 1000}}
+      ]
+    }, {session_id: "s-1", seqs: [16, 17], next_seq: 18}, {group: "append-step2"});
+
+    s.phase("⑥ 回合收尾 · 持久化 → 返回 → 浏览器结算");
+    s.call("agent", "session", "session.append", {
+      session_id: "s-1",
+      facts: [{type: "turn_end", role: "host", meta: {turn_id: turnID, status: "ok", duration_ms: 1200}}]
+    }, {session_id: "s-1", seqs: [18], next_seq: 19}, {group: "turn-end"});
+    const turnResp = {session_id: "s-1", model: modelA, messages: [{role: "assistant", text: "先读取 README…"}, {role: "assistant", text: "README 说明…"}], seqs: [9, 10, 13, 14, 15, 16, 17, 18], assistant_count: 2};
+    s.add("agent", "Host", "res", "loop.turn", hostId, turnResp,
+      "Agent 返回 turnResp；defer 已写入 turn_end。max_steps_exceeded、llm_upstream_error、turn_busy 等错误会带 error_code 返回。", {from: "agent", group: gMain});
+    s.special("ws", "Host", "Browser", "call:result", "loop.turn", bc, {
+      version: 1, type: "result", call_id: bc, status: "finished",
+      response: {version: 1, id: bc, type: "res", from: "agent", capability: "loop", method: "turn", payload: turnResp, error_code: "", error_msg: ""}
+    }, "WebUI sendFinal → callHub.finish（有事件 → 保留记录供查看/TTL 10 分钟）；终态 result 通过 WS call channel 或 attach 流送达，HTTP 调用方则收到 NDJSON 最后一个 res。浏览器 Promise 结算、移除本地草稿、刷新消息。", {group: gMain});
+    s.special("sse", "WebUI", "Browser", "call.phase", "finished", bc, {
+      version: 1, type: "call", payload: {call_id: bc, phase: "finished", status: "finished", capability: "loop", method: "turn", started_at: 1797500000000, finished_at: 1797500001200}
+    }, "callHub onFinish 广播终态 phase；started phase 在首个 appendFrame（loop.started）时已经广播。没有事件的 unary 调用不产生 call.phase。", {group: "call-phase"});
+    s.uiState("session", "chat", {
+      sessions: [{session_id: "s-1", fact_count: 18, message_count: 5, history_id: "h-7", revision: 19, next_seq: 19, session_usage: {requests: 2, prompt_tokens: 2320, completion_tokens: 144, total_tokens: 2464, cached_tokens: 1768, cache_prompt_tokens: 2320, cache_hit_percent: 76.2}}], deleted: []
+    }, 7, "Session 变更再次合并推送；Session Chat 更新消息数、累计用量与终态；其他面板据 liteharness:turn-settled 刷新计划、上下文用量和代码地图失效提示。", {group: "ui-chat-2"});
+  });
+
+/* ------------------------------------------------------------------ */
+/* Scene 2 — new session baseline via Prompter consume                */
+/* ------------------------------------------------------------------ */
+const sceneCreate = makeScene("create", "新建会话 · Prompter 注入基线",
+  "浏览器直接调用 session.create 时走 Host.CallWithEvents 直达 owner（不经过 Consumer 链）；Agent 在 loop.turn 中创建会话则走插件 Call 链：host 先选 Consume prompter，Prompter 渲染 system_prompt / runtime_context 并 req.Proceed 到 session owner。",
+  s => {
+    s.phase("A · 浏览器直连 session.create（绕过 Consumer 链）");
+    const bc = s.browserId;
+    s.special("http", "Browser", "WebUI", "POST /bridge/call", "session.create", bc, {
+      version: 1, id: bc, type: "req", capability: "session", method: "create",
+      payload: {title: "新会话", workspace: "E:/project", origin: "agent", model: modelA}
+    }, "unary 调用走 /bridge/call，返回 NDJSON，最终 res 结束响应。", {group: "ui-create"});
+    const hostId = "host-2";
+    s.add("Host", "session", "req", "session.create", hostId, {title: "新会话", workspace: "E:/project", origin: "agent", model: modelA},
+      "CallWithEvents(from=webui) 直接 resolveInstance 到 owner session，不调用 nextHop，所以 Prompter 的 Consume(session.create) 不会触发浏览器直连调用。", {from: "webui", priority: 1000, group: "ui-create"});
+    s.add("session", "Host", "res", "session.create", hostId, {session_id: "s-2", title: "新会话", workspace: "E:/project", origin: "agent", model: modelA, created_at: 1797500000000, history_id: "h-8", revision: 1},
+      "Session 生成 meta 与 JSONL 首行，追加 session_start 并登记索引；随后通过 changes publisher 推 chat ui.state。", {group: "ui-create"});
+    s.special("http", "WebUI", "Browser", "NDJSON res", "session.create", bc, {
+      version: 1, id: bc, type: "res", from: "session", capability: "session", method: "create",
+      payload: {session_id: "s-2", title: "新会话", workspace: "E:/project", origin: "agent", model: modelA, history_id: "h-8", revision: 1}, error_code: "", error_msg: ""
+    }, "WebUI browserFrame() 把内部 host ID 规范化为浏览器请求 ID 并结束流。", {group: "ui-create"});
+
+    s.phase("B · Agent 创建子会话或新会话（经过 Consumer 链）");
+    const orig = s.next("agent");
+    const fwd = "fwd-" + s.next("fwd").split("-")[1];
+    const createReq = {title: "子任务", workspace: "E:/project", origin: "agent", model: modelA};
+    s.add("agent", "Host", "req", "session.create", orig, createReq, "Agent 的 ensureSession() 在 session_id 为空或不存在时调用 session.create。", {group: "agent-create"});
+    s.add("Host", "prompter", "req", "session.create", fwd, createReq,
+      "nextHop(session, create, below=Max)：prompter 注册了 Consume 且 priority=0 最高，先于 owner session（priority=1000）。", {from: "agent", priority: 0, group: "agent-create"});
+    s.call("prompter", "llm-openai", "llm.models.list", {}, {models: [{id: modelA, context_window: 128000, capabilities: {vision: false}}], default_model: modelA},
+      {group: "create-models", reqNote: "Prompter 渲染基线时读取模型视觉能力等配置，决定 runtime context 的 Vision 策略段。"});
+    const ctrl = s.next("prompter");
+    const baseline = {title: "子任务", workspace: "E:/project", origin: "agent", model: modelA, facts: [
+      {type: "system_prompt", role: "system", text_content: "…", meta: {hash: "sha256:sys"}},
+      {type: "runtime_context", role: "user", text_content: "<runtime_context>…", meta: {hash: "sha256:rt"}}
+    ]};
+    s.add("prompter", "Host", "req", "host.proceed", ctrl, {call_id: fwd, payload: baseline},
+      "body 里 payload 替换为含 facts 的创建请求；原 payload 的其它字段通过 mergeCreateFacts 保留。", {group: "agent-create"});
+    s.add("Host", "session", "req", "session.create", fwd, baseline,
+      "hostProceed 找到下一个 hop：无更低优先级 Consumer，回落 owner session（priority 1000）；同一 fwd ID 继续。", {from: "prompter", priority: 1000, group: "agent-create"});
+    s.add("Host", "prompter", "res", "host.proceed", ctrl, {accepted: true}, "控制 ack；业务 res 稍后直接从 session 回给 agent。", {from: "host", group: "agent-create"});
+    s.add("session", "Host", "res", "session.create", fwd, {session_id: "s-3", title: "子任务", workspace: "E:/project", origin: "agent", model: modelA, history_id: "h-9", revision: 1},
+      "Session 建日志后按序写入 facts（system_prompt、runtime_context），失败会删除文件返回错误。", {group: "agent-create"});
+    s.add("Host", "agent", "res", "session.create", orig, {session_id: "s-3", title: "子任务", workspace: "E:/project", origin: "agent", model: modelA, history_id: "h-9", revision: 1},
+      "Host 还原 id=agent-N、from=session 写回 agent。", {from: "session", priority: 1000, group: "agent-create"});
+    s.uiState("session", "chat", {sessions: [{session_id: "s-3", title: "子任务", origin: "agent", fact_count: 3, next_seq: 4, history_id: "h-9", revision: 3}], deleted: []}, 5,
+      "Session 写入完成后合并推送 chat 状态。", {group: "ui-chat-create"});
+  });
+
+/* ------------------------------------------------------------------ */
+/* Scene 3 — compaction                                               */
+/* ------------------------------------------------------------------ */
+const sceneCompact = makeScene("compact", "上下文压缩 · 嵌套 llm.stream",
+  "context window 超阈值或用户手动触发 prompter.compact 时，Prompter 读取会话并估算 token，切出保留尾部，用 purpose=compaction 的嵌套 llm.stream 调用模型生成 <summary>；校验通过后写 compaction_usage 与 context_compaction，并重写 context_snapshot。",
+  s => {
+    const bc = s.browserId;
+    s.phase("① 手动压缩请求（unary）");
+    s.special("http", "Browser", "WebUI", "POST /bridge/call", "prompter.compact", bc, {
+      version: 1, id: bc, type: "req", capability: "prompter", method: "compact", payload: {session_id: "s-1"}
+    }, "Context 面板「压缩」按钮或用户触发；也支持自动路径：在 consumeLLMStream 装配后、Proceed 前检查预算。", {group: "compact-manual"});
+    const hostId = "host-3";
+    s.add("Host", "prompter", "req", "prompter.compact", hostId, {session_id: "s-1"},
+      "unary 调用直接定位 owner prompter。", {from: "webui", priority: 0, group: "compact-manual"});
+    s.call("prompter", "session", "session.info", {session_id: "s-1"}, {...sid, workspace: "E:/project", model: modelA, history_id: "h-7", revision: 19, latest_usage: {prompt_tokens: 92000, completion_tokens: 400, total_tokens: 92400, cached_tokens: 60000}},
+      {group: "compact-info", resNote: "预算 = max(最近一条有效 usage 的 prompt_tokens, 字符估算)；窗口 = min(model.context_window, max_context_tokens)；阈值 = 窗口 × compact_threshold(默认 0.8)。"});
+    s.call("prompter", "session", "session.facts", {session_id: "s-1", limit: 200}, {history_id: "h-7", facts: ["<facts>"], next_seq: 19, total: 18, has_more: false}, {group: "compact-facts"});
+    s.call("prompter", "tools", "tool.list", {}, {tools: ["<tool schemas>"], catalog_generation: 3, diagnostics: []}, {group: "compact-tools", reqNote: "压缩调用保留工具表用于复用前缀缓存；切段点回退到最近的 user 消息，避免切开 tool_calls 与 tool 结果，且不压缩当前回合。"});
+    s.call("prompter", "llm-openai", "llm.models.list", {}, {models: [{id: modelA, context_window: 128000}], default_model: modelA}, {group: "compact-models"});
+
+    s.phase("② 嵌套模型调用（purpose=compaction）");
+    const cOrig = s.next("prompter");
+    const cFwd = "fwd-" + s.next("fwd").split("-")[1];
+    const compactReq = {model: modelA, purpose: "compaction", messages: ["<system>", "<runtime_context>", "<被压缩历史>", "<压缩指令>"], tools: ["<tool schemas>"], request_timeout_ms: 1800000, stream_idle_timeout_ms: 300000};
+    s.add("prompter", "Host", "req", "llm.stream", cOrig, compactReq,
+      "Prompter 自身调用 llm.stream，请求带 purpose=compaction；单独配置 30 分钟总超时 / 5 分钟流空闲超时。", {group: "compact-llm"});
+    s.add("Host", "prompter", "req", "llm.stream", cFwd, compactReq,
+      "lly.stream 路由再次命中 Consumer prompter 自己；handler 看到 purpose=compaction 直接 req.Proceed 不做二次装配，避免递归。", {from: "prompter", priority: 0, group: "compact-llm"});
+    const ctrl = s.next("prompter");
+    s.add("prompter", "Host", "req", "host.proceed", ctrl, {call_id: cFwd, payload: compactReq}, "purpose=compaction 的 Proceed 原样转发。", {group: "compact-llm"});
+    s.add("Host", "llm-openai", "req", "llm.stream", cFwd, compactReq, "nextHop(llm,stream,below=-1) 跳过 Consumer → owner llm-openai。", {from: "prompter", priority: 0, group: "compact-llm"});
+    s.add("Host", "prompter", "res", "host.proceed", ctrl, {accepted: true}, "", {from: "host", group: "compact-llm"});
+    s.special("ext", "llm-openai", "LLM 上游", "SSE data", "compaction response", "sse-c1", {choices: [{delta: {content: "<analysis>…</analysis><summary>…</summary>"}}]}, "模型输出可能包含 analysis 与 summary；analysis 不落库。", {group: "compact-llm"});
+    s.add("llm-openai", "Host", "evt", "llm.chunk", cFwd, {channel: "content", delta: "<summary>…"}, "", {group: "compact-llm"});
+    s.add("Host", "prompter", "evt", "llm.chunk", cOrig, {channel: "content", delta: "<summary>…"}, "", {from: "llm-openai", priority: 0, group: "compact-llm"});
+    s.add("llm-openai", "Host", "res", "llm.stream", cFwd, {model: modelA, messages: [{role: "assistant", text: "<analysis>…</analysis><summary>…</summary>"}], usage: {prompt_tokens: 91000, completion_tokens: 1900, total_tokens: 92900, cached_tokens: 60000}}, "", {group: "compact-llm"});
+    s.add("Host", "prompter", "res", "llm.stream", cOrig, {model: modelA, messages: [{role: "assistant", text: "<analysis>…</analysis><summary>…</summary>"}], usage: {prompt_tokens: 91000, completion_tokens: 1900, total_tokens: 92900, cached_tokens: 60000}}, "", {from: "llm-openai", priority: 0, group: "compact-llm"});
+
+    s.phase("③ 校验、落盘与快照刷新");
+    s.call("prompter", "session", "session.append", {
+      session_id: "s-1",
+      facts: [
+        {type: "compaction_usage", role: "host", meta: {model: modelA, prompt_tokens: 91000, completion_tokens: 1900, total_tokens: 92900, cached_tokens: 60000}},
+        {type: "context_compaction", role: "host", text_content: "<summary>…</summary>", meta: {source: "prompter", method: "model", covered_from_seq: 1, covered_to_seq: 42, tokens_before: 92000, tokens_after: 21000, over_budget: false}}
+      ]
+    }, {session_id: "s-1", seqs: [19, 20], next_seq: 21}, {group: "compact-append", reqNote: "只接受 <summary> 八节校验通过的摘要；失败/超时用确定性摘要或保留旧摘要，并写 context_compaction_failed 使同一 turn 不再重试。"});
+    s.call("prompter", "session", "session.info", {session_id: "s-1"}, {...sid, history_id: "h-7", revision: 21, fact_count: 20, message_count: 5, next_seq: 21}, {group: "compact-info2", reqNote: "压缩路径也读取最新 revision/history 以便后续写入；usage/compaction_usage 累计由 Session 派生 session_usage。"});
+    s.uiState("prompter", "context", {session_id: "s-1", turn_id: "", model: modelA, usage: {context_window: 128000, percent: 16.4}, updated_at: "2026-12-17T09:02:00Z"}, 8,
+      "压缩完成后 publishContextState 推送 context 摘要；手动 compact 返回 {session_id, compacted:true, method:\"model\", covered_from_seq, covered_to_seq, tokens_before, tokens_after, over_budget}。", {group: "compact-ui"});
+    s.add("prompter", "Host", "res", "prompter.compact", hostId, {session_id: "s-1", compacted: true, method: "model", covered_from_seq: 1, covered_to_seq: 42, tokens_before: 92000, tokens_after: 21000, over_budget: false},
+      "自动路径不返回此响应，而是在 consumeLLMStream 内部直接更新 facts/messages 后继续 Proceed。", {from: "prompter", group: "compact-manual"});
+    s.special("http", "WebUI", "Browser", "NDJSON res", "prompter.compact", bc, {
+      version: 1, id: bc, type: "res", from: "prompter", capability: "prompter", method: "compact",
+      payload: {session_id: "s-1", compacted: true, method: "model", covered_from_seq: 1, covered_to_seq: 42, tokens_before: 92000, tokens_after: 21000, over_budget: false}, error_code: "", error_msg: ""
+    }, "unary NDJSON 结束。", {group: "compact-manual"});
+  });
+
+/* ------------------------------------------------------------------ */
+/* Scene 4 — cancellation                                             */
+/* ------------------------------------------------------------------ */
+const sceneCancel = makeScene("cancel", "取消回合 · cancel 传播与 grace",
+  "用户在生成中发送 loop.cancel：Agent 取消 turnCtx，SDK 为在途出站 llm.stream 写 cancel 帧；Host 命中 pending 并转发 cancel 给当前 target（llm-openai）；2 秒 grace 内目标回 res 则正常收尾，否则 Host 直接以 call_cancelled / call_deadline_exceeded 结束等待。",
+  s => {
+    const bc = s.browserId;
+    s.phase("① 回合进行中 · llm.stream 仍在等待");
+    s.special("http", "Browser", "WebUI", "POST /bridge/calls", "loop.turn", bc, {
+      version: 1, id: bc, type: "req", capability: "loop", method: "turn", payload: {workspace: "E:/project", session_id: "s-1", user_input: "长任务", model: modelA}
+    }, "已有运行中的 host-1 调用，此处只展示添加在途 llm.stream。", {group: "cancel-turn"});
+    const turnHost = "host-1";
+    s.add("Host", "agent", "req", "loop.turn", turnHost, {workspace: "E:/project", session_id: "s-1", user_input: "长任务", model: modelA}, "", {from: "webui", group: "cancel-turn"});
+    const orig = "agent-4", fwd = "fwd-5";
+    s.add("agent", "Host", "req", "llm.stream", orig, {model: modelA, meta: {session_id: "s-1", turn_id: turnID, workspace: "E:/project", model: modelA, budget: {step: 1, max_steps: 20, elapsed_ms: 500}}}, "", {group: "cancel-llm"});
+    s.add("Host", "prompter", "req", "llm.stream", fwd, {model: modelA, meta: {session_id: "s-1", turn_id: turnID, workspace: "E:/project", model: modelA, budget: {step: 1, max_steps: 20, elapsed_ms: 500}}}, "", {from: "agent", priority: 0, group: "cancel-llm"});
+    s.add("prompter", "Host", "req", "host.proceed", "prompter-2", {call_id: fwd, payload: {model: modelA, messages: ["<projection>"]}}, "Prompter 已完成装配并交接。", {group: "cancel-llm"});
+    s.add("Host", "llm-openai", "req", "llm.stream", fwd, {model: modelA, messages: ["<projection>"]}, "pending[fwd-5].target=llm-openai；handler 正在等待上游 SSE。", {from: "prompter", priority: 0, group: "cancel-llm"});
+    s.add("Host", "prompter", "res", "host.proceed", "prompter-2", {accepted: true}, "", {from: "host", group: "cancel-llm"});
+
+    s.phase("② 浏览器发送 loop.cancel");
+    const cancelBc = s.next("ui-call");
+    s.special("http", "Browser", "WebUI", "POST /bridge/call", "loop.cancel", cancelBc, {
+      version: 1, id: cancelBc, type: "req", capability: "loop", method: "cancel", payload: {session_id: "s-1"}
+    }, "停止按钮调用 loop.cancel；独立于正在进行的 loop.turn 调用。", {group: "cancel-cmd"});
+    const cancelHost = "host-4";
+    s.add("Host", "agent", "req", "loop.cancel", cancelHost, {session_id: "s-1"}, "", {from: "webui", group: "cancel-cmd"});
+    s.add("agent", "Host", "res", "loop.cancel", cancelHost, {session_id: "s-1", cancelled: true}, "Agent 的 handleCancel 找到活动 turn 并调用其 cancel()；turnCtx 取消会触发 SDK 对在途出站调用的取消流程。", {from: "agent", group: "cancel-cmd"});
+    s.special("http", "WebUI", "Browser", "NDJSON res", "loop.cancel", cancelBc, {
+      version: 1, id: cancelBc, type: "res", from: "agent", capability: "loop", method: "cancel", payload: {session_id: "s-1", cancelled: true}, error_code: "", error_msg: ""
+    }, "", {group: "cancel-cmd"});
+
+    s.phase("③ cancel Frame 沿调用链传播");
+    s.add("agent", "Host", "cancel", "llm.stream", orig, undefined,
+      "SDK waitResult 观察到 ctx.Done()，markOutboundCancel + writeCancel：type=cancel，id=agent-4（插件发起时的调用 ID）、capability/method 保留、reason=cancelled。payload 为空。",
+      {reason: "cancelled", group: "cancel-llm"});
+    s.add("Host", "llm-openai", "cancel", "llm.stream", fwd, undefined,
+      "Host handleCancel 按 frame.ID=agent-4 且 caller=agent 找到 pending[fwd-5]；cancelPending 写 cancel 给当前 target llm-openai（ID 使用 pending 键 fwd-5），并启动 2 秒 cancelTimer。",
+      {from: "agent", reason: "cancelled", group: "cancel-llm"});
+    s.special("ext", "llm-openai", "LLM 上游", "context canceled", "SSE abort", "http-llm-cancel", {
+      event: "request context cancelled"
+    }, "llm-openai 的 streamCtx 派生自入站 handler ctx；SDK handleCancel 取消对应 inbound 调用，HTTP 请求与 SSE 读取随即中止。", {group: "cancel-llm"});
+
+    s.phase("④ 错误回传与回合终态");
+    s.add("llm-openai", "Host", "res", "llm.stream", fwd, undefined,
+      "SDK dispatch 将 handler 返回的 context.Canceled 映射为 error_code=call_cancelled，写入 res。",
+      {error_code: "call_cancelled", error_msg: "context canceled", group: "cancel-llm"});
+    s.add("Host", "agent", "res", "llm.stream", orig, undefined,
+      "handleResponse 命中 pending[fwd-5]，停止 cancelTimer，还原 id=agent-4 写回 agent；SDK waitResult 返回 ErrCode(call_cancelled)。",
+      {from: "llm-openai", priority: 0, error_code: "call_cancelled", error_msg: "context canceled", group: "cancel-llm"});
+    s.add("agent", "Host", "evt", "loop.chunk", turnHost, {channel: "content", delta: "已取消前的输出"}, "取消前已经发出的 loop 事件已进入 callHub，可被回放。", {group: "cancel-turn"});
+    s.call("agent", "session", "session.append", {
+      session_id: "s-1",
+      facts: [{type: "turn_end", role: "host", meta: {turn_id: turnID, status: "cancelled", error: "context canceled", error_code: "call_cancelled", duration_ms: 620}}]
+    }, {session_id: "s-1", seqs: [21], next_seq: 22}, {group: "cancel-end-fact", reqNote: "取消回合的记录会保留已经写入的助手消息；turn_end status=cancelled。"});
+    s.add("agent", "Host", "res", "loop.turn", "host-1", undefined,
+      "Agent 返回取消错误（call_cancelled 或 call_deadline_exceeded）。", {from: "agent", error_code: "call_cancelled", error_msg: "context canceled", group: "cancel-turn"});
+    s.special("ws", "Host", "Browser", "call:result", "loop.turn", bc, {
+      version: 1, type: "result", call_id: bc, status: "failed",
+      response: {version: 1, id: bc, type: "res", from: "agent", capability: "loop", method: "turn", error_code: "call_cancelled", error_msg: "context canceled"}
+    }, "WebUI 判定 failed，callHub 广播 call.phase finished；call_cancelled 不会生成 diagnostic（用户主动停止不是故障）。", {group: "cancel-turn"});
+    s.special("sse", "WebUI", "Browser", "call.phase", "finished", bc, {
+      version: 1, type: "call", payload: {call_id: bc, phase: "finished", status: "failed", capability: "loop", method: "turn", started_at: 1797500000000, finished_at: 1797500000620}
+    }, "", {group: "cancel-turn"});
+    s.add("Host", "Host", "res", "timeout", "fwd-5", undefined,
+      "若目标在 2 秒 grace 内没有回 res：cancelTimeout 删除 pending[fwd-5]，以 error_code=call_deadline_exceeded（reason=deadline_exceeded）或 call_cancelled 结束等待，防止悬挂调用泄漏。",
+      {error_code: "call_deadline_exceeded", error_msg: "call cancellation grace exceeded", group: "cancel-grace"});
+  });
+
+/* ------------------------------------------------------------------ */
+/* Scene 5 — sandbox confirm                                          */
+/* ------------------------------------------------------------------ */
+const sceneSandbox = makeScene("sandbox", "沙箱确认 · Consumer 流水线与 Proceed",
+  "Sandbox 是 Tool 接缝上的 Consume（manifest priority=500，默认拦截 tool.call / file.write / file.edit / shell.execute）。命中 confirm 规则时暂停当前 seam 调用，通过 ui.state 推确认面板等待用户决定；allow 后 Proceed 到下一跳，写 sandbox_decision 审计 Fact，并利用 call_id 去重嵌套的 provider 接缝。",
+  s => {
+    s.phase("① 工具调用进入 Sandbox Consumer");
+    const orig = s.next("agent");
+    const fwd = "fwd-" + s.next("fwd").split("-")[1];
+    const toolPayload = {name: "shell_execute", arguments: {command: "go", args: ["version"]}, session_id: "s-1", workspace: "E:/project", call_id: "call-2"};
+    s.add("agent", "Host", "req", "tool.call", orig, toolPayload,
+      "Agent 调 tool.call 执行模型请求的 shell_execute（也可由外层 loop.turn 的事件触发展示）。", {group: "sandbox-tool"});
+    s.add("Host", "sandbox", "req", "tool.call", fwd, toolPayload,
+      "nextHop(tool, call, below=Max) 有 sandbox 注册 Consume（priority=500），优先于 owner tools（priority=0）；请求 priority=500。",
+      {from: "agent", priority: 500, group: "sandbox-tool"});
+    s.call("sandbox", "tools", "tool.list", {}, {tools: [{name: "shell_execute", capability: "shell", method: "execute"}, {name: "file_read", capability: "file", method: "read"}], catalog_generation: 3},
+      {group: "sandbox-index", reqNote: "Sandbox 用 tool.list 建立 toolIndex，把 tool 名解析为 target capability/method，并解析 path/command 用于规则匹配。"});
+    s.phase("② 命中 confirm 规则并等待用户");
+    s.special("ui", "sandbox", "Browser", "ui.state", "confirm", "ui-push-4", {
+      version: 1, type: "event", channel: "ui", seq: 11, name: "ui.state",
+      data: {mount: {plugin: "sandbox", id: "confirm"}, payload: {
+        revision: 1,
+        pending: [{token: "tok-9f2a", tool: "shell_execute", capability: "shell", method: "execute", session_id: "s-1", rule_id: "r-shell", reason: "命令执行前确认", arguments_preview: "go version", created_ts: 1797500001000, expires_at: 1797500301000}],
+        policy: {default_action: "allow", rule_count: 2, pending_count: 1}
+      }}
+    }, "裁决动作 confirm：生成一次性 token，写入 pendingStore，SetState(\"confirm\", state) 推给 sandbox-confirm Mount；revision 单调递增，前端丢弃旧 revision。seam handler 阻塞在 decision channel 上。", {group: "sandbox-pending"});
+    const decBc = s.next("ui-call");
+    s.special("http", "Browser", "WebUI", "POST /bridge/call", "sandbox.decide", decBc, {
+      version: 1, id: decBc, type: "req", capability: "sandbox", method: "decide", payload: {token: "tok-9f2a", decision: "allow"}
+    }, "确认面板允许本次调用（也可拒绝；超时返回 sandbox_confirm_expired；turn 取消清 token）。", {group: "sandbox-decide"});
+    const decHost = "host-6";
+    s.add("Host", "sandbox", "req", "sandbox.decide", decHost, {token: "tok-9f2a", decision: "allow"}, "浏览器 unary 调用直达 owner sandbox；SDK 接收循环继续服务 decide，不会被阻塞中的 seam handler 卡住。", {from: "webui", priority: 500, group: "sandbox-decide"});
+    s.add("sandbox", "Host", "res", "sandbox.decide", decHost, {token: "tok-9f2a", decision: "allow", state: "allowed", expires_at: 1797500301000}, "", {group: "sandbox-decide"});
+    s.uiState("sandbox", "confirm", {
+      revision: 2, pending: [], policy: {default_action: "allow", rule_count: 2, pending_count: 0}
+    }, 12, "decide 唤醒 seam 并推送空 pending 状态；confirm Mount 收到后清空列表。", {group: "sandbox-state2"});
+    s.special("http", "WebUI", "Browser", "NDJSON res", "sandbox.decide", decBc, {
+      version: 1, id: decBc, type: "res", from: "sandbox", capability: "sandbox", method: "decide", payload: {token: "tok-9f2a", decision: "allow", state: "allowed", expires_at: 1797500301000}, error_code: "", error_msg: ""
+    }, "", {group: "sandbox-decide"});
+    s.call("sandbox", "session", "session.append", {
+      session_id: "s-1",
+      facts: [{type: "sandbox_decision", role: "host", meta: {call_id: "call-2", tool: "shell_execute", target_capability: "shell", target_method: "execute", decision: "allow", rule_id: "r-shell", reason: "命令执行前确认", arguments_digest: "sha256:args", session_id: "s-1", confirm_token: "tok-9f2a", expires_at: 1797500301000, ts: 1797500010000}}]
+    }, {session_id: "s-1", seqs: [22], next_seq: 23}, {group: "sandbox-audit", reqNote: "每次裁决写一条审计 Fact；Session 不可用时回退进程内环形缓冲。modify/deny/confirm-expired 同样记录。"});
+
+    s.phase("③ Proceed 到 Tools，嵌套 provider 接缝去重");
+    const ctrl = s.next("sandbox");
+    s.add("sandbox", "Host", "req", "host.proceed", ctrl, {call_id: fwd, payload: toolPayload},
+      "allow：原样 Proceed（modify 会覆盖 arguments 后 Proceed；deny/expired 则直接返回 is_error=true 的 toolResult 并短路）。", {group: "sandbox-tool"});
+    s.add("Host", "tools", "req", "tool.call", fwd, toolPayload,
+      "nextHop(tool, call, below=499)：跳过 priority=500 的 sandbox，回落到 owner tools（priority 0）。pending[fwd].target 改为 tools，同一 fwd ID 延续。",
+      {from: "sandbox", priority: 0, group: "sandbox-tool"});
+    s.add("Host", "sandbox", "res", "host.proceed", ctrl, {accepted: true}, "", {from: "host", group: "sandbox-tool"});
+    s.call("tools", "sandbox", "shell.execute", {arguments: {command: "go", args: ["version"]}, session_id: "s-1", workspace: "E:/project", call_id: "call-2", meta: {}},
+      null, {
+        group: "sandbox-inner",
+        reqNote: "Tools 将 shell_execute 解析为 shell.execute，并带同一 call_id=call-2 调 provider；由于 sandbox 也 Consume shell.execute，Host 再次把请求交给 sandbox。",
+        fwdNote: "内层接缝载荷只有 arguments 与意图字段，但 call_id 相同。",
+        beforeResult: () => {
+          s.add("sandbox", "Host", "req", "host.proceed", s.next("sandbox"), {call_id: "fwd-11", payload: {arguments: {command: "go", args: ["version"]}, session_id: "s-1", workspace: "E:/project", call_id: "call-2"}},
+            "Sandbox 的 approved 表按 (call_id, capability, method) 命中外层允许，不再确认也不重复审计，直接 Proceed。", {group: "sandbox-inner"});
+          s.add("Host", "shell-tools", "req", "shell.execute", "fwd-11", {arguments: {command: "go", args: ["version"]}, session_id: "s-1", workspace: "E:/project", call_id: "call-2"}, "回落 owner shell-tools（priority 0）。", {from: "sandbox", priority: 0, group: "sandbox-inner"});
+          s.add("Host", "sandbox", "res", "host.proceed", "sandbox-4", {accepted: true}, "", {from: "host", group: "sandbox-inner"});
+          s.add("shell-tools", "Host", "res", "shell.execute", "fwd-11", {content: "go version go1.25.6 windows/amd64", is_error: false, truncated: false, meta: {exit_code: 0}}, "", {group: "sandbox-inner"});
+          s.add("Host", "tools", "res", "shell.execute", "tools-2", {content: "go version go1.25.6 windows/amd64", is_error: false, truncated: false, meta: {exit_code: 0}}, "", {from: "shell-tools", priority: 0, group: "sandbox-inner"});
+        }
+      });
+    s.add("tools", "Host", "res", "tool.call", fwd, {content: "go version go1.25.6 windows/amd64", is_error: false, truncated: false, meta: {exit_code: 0}}, "", {group: "sandbox-tool"});
+    s.add("Host", "agent", "res", "tool.call", orig, {content: "go version go1.25.6 windows/amd64", is_error: false, truncated: false, meta: {exit_code: 0}}, "Agent 收到工具结果并等待下一步；若 deny，short-circuit 的 toolResult 会带 is_error=true 与 meta.code=sandbox_denied，Agent 仍将其写为 tool message Fact 继续循环。", {from: "tools", priority: 0, group: "sandbox-tool"});
+  });
+
+/* ------------------------------------------------------------------ */
+/* Scene 6 — subagent                                                 */
+/* ------------------------------------------------------------------ */
+const sceneSubagent = makeScene("subagent", "子代理委派 · child session 与父子 Facts",
+  "Agent 的 subagent 工具调用由 Tools 转发到 subagent.run：创建 origin=subagent 的子会话、在父会话写 subagent_spawned Fact、推 subagent UI state，再以子会话运行独立的 loop.turn；完成后写 subagent_finished 并把压缩后的最终文本作为 toolResult 返回父回合。",
+  s => {
+    s.phase("① 委派入口");
+    s.call("agent", "tools", "tool.call", {
+      name: "subagent", arguments: {prompt: "检查 plugins/session 的存储格式并给出结论"}, session_id: "s-1", workspace: "E:/project", call_id: "call-3"
+    }, {content: "结论：JSONL 首行 meta，后接事实行…", is_error: false, truncated: false, meta: {child_session_id: "s-4", state: "completed", duration_ms: 8400, turn_count: 1}}, {
+      group: "subagent-call",
+      reqNote: "subagent 属于默认并行安全集，且不占用普通工具并发额度（委派拥有独立并发池，避免父子互相等待）。",
+      beforeResult: () => {
+        s.call("tools", "subagent", "subagent.run", {arguments: {prompt: "检查 plugins/session 的存储格式并给出结论"}, session_id: "s-1", workspace: "E:/project", call_id: "call-3", meta: {}},
+          {content: "结论：JSONL 首行 meta，后接事实行…", is_error: false, truncated: false, meta: {child_session_id: "s-4", state: "completed", duration_ms: 8400, turn_count: 1}}, {
+            group: "subagent-call",
+            reqNote: "Tools 映射 subagent → capability=subagent method=run；subagent 插件内再调用 session / agent。",
+            fwdNote: "fwd-13 表示 subagent.run 调用。"
+          });
+        s.call("subagent", "session", "session.info", {session_id: "s-1"}, {...sid, workspace: "E:/project", parent_session_id: "", origin: "agent", model: modelA}, {
+          group: "subagent-parent-info",
+          reqNote: "读取父会话获取 workspace、model 与 parent_session_id，计算 delegation_depth；超过 max_depth 返回 subagent_depth_exceeded。"
+        });
+        s.call("subagent", "session", "session.create", {title: "subagent: 检查 plugins/session…", workspace: "E:/project", parent_session_id: "s-1", origin: "subagent", model: modelA},
+          {session_id: "s-4", title: "subagent: 检查 plugins/session…", workspace: "E:/project", parent_session_id: "s-1", origin: "subagent", model: modelA, history_id: "h-10", revision: 1}, {
+            group: "subagent-child-create",
+            reqNote: "子会话创建同样走 Consumer 链：Prompter 会为子会话注入 system_prompt / runtime_context 基线（与新建会话场景一致，此处折叠）。"
+          });
+        s.call("subagent", "session", "session.append", {
+          session_id: "s-1",
+          facts: [{type: "subagent_spawned", role: "host", meta: {child_session_id: "s-4", state: "running", parent_session_id: "s-1", delegation_depth: 1, started_ts: 1797500010000}}]
+        }, {session_id: "s-1", seqs: [23], next_seq: 24}, {group: "subagent-spawned-fact"});
+        s.uiState("subagent", "subagent", {session_id: "s-1", state: "running", updated_at: 1797500010000}, 14,
+          "subagent 面板通过 ui.state 获得轻量通知，随后自己调用 subagent.runs 拉取完整运行列表；不推送大对象。", {group: "subagent-ui"});
+        s.phase("② 子会话独立执行 loop.turn（折叠展示）");
+        const childOrig = s.next("subagent");
+        const childFwd = "fwd-" + s.next("fwd").split("-")[1];
+        const childTurn = {session_id: "s-4", workspace: "E:/project", user_input: "检查 plugins/session 的存储格式并给出结论", model: modelA};
+        s.add("subagent", "Host", "req", "loop.turn", childOrig, childTurn, "subagent 以子会话调用 loop.turn；该调用拥有自己的 turn_id、Facts、usage 与完整上下文装配。", {group: "subagent-child-turn"});
+        s.add("Host", "agent", "req", "loop.turn", childFwd, childTurn, "子回合复用完整场景 01：Agent → Prompter → llm-openai → tools → Session。", {from: "subagent", priority: 0, group: "subagent-child-turn"});
+        s.special("ws", "Host", "Browser", "call channel event", "loop.chunk", s.browserId, {
+          version: 1, type: "event", call_id: s.browserId, seq: 4,
+          event: {version: 1, id: s.browserId, type: "evt", from: "agent", capability: "loop", method: "chunk", payload: {channel: "content", delta: "结论：JSONL…"}, error_code: "", error_msg: ""}
+        }, "父会话 UI 通过子会话摘要变化收到 liteharness:child-summary 时更新子代理面板；子会话自身事件只在打开子会话时按其 call channel 重放。", {group: "subagent-child-turn"});
+        s.add("agent", "Host", "res", "loop.turn", childFwd, {session_id: "s-4", model: modelA, messages: [{role: "assistant", text: "结论：JSONL 首行 meta，后接事实行…"}], assistant_count: 1, seqs: [1, 2, 3, 4]}, "", {from: "agent", priority: 0, group: "subagent-child-turn"});
+        s.add("Host", "subagent", "res", "loop.turn", childOrig, {session_id: "s-4", model: modelA, messages: [{role: "assistant", text: "结论：JSONL 首行 meta，后接事实行…"}], assistant_count: 1, seqs: [1, 2, 3, 4]}, "子回合最终回答；subagent 用 finalReply() 取最后一条 assistant 文本并截断到 64 KiB。", {from: "agent", priority: 0, group: "subagent-child-turn"});
+        s.phase("③ 结束记录与结果回传");
+        s.call("subagent", "session", "session.append", {
+          session_id: "s-1",
+          facts: [{type: "subagent_finished", role: "host", meta: {child_session_id: "s-4", state: "completed", parent_session_id: "s-1", delegation_depth: 1, duration_ms: 8400, turn_count: 1}}]
+        }, {session_id: "s-1", seqs: [24], next_seq: 25}, {group: "subagent-finished-fact"});
+        s.uiState("subagent", "subagent", {session_id: "s-1", state: "completed", updated_at: 1797500018400}, 15, "父会话运行列表状态刷新。", {group: "subagent-ui"});
+      },
+      backNote: "父 Agent 把工具结果写成 role=tool 的 message Fact，meta 保留 child_session_id / state / duration_ms / turn_count；子会话的用量不会合并到父会话，父会话 subagent_* Facts 用于追踪树关系。"
+    });
+  });
+
+/* ------------------------------------------------------------------ */
+/* Scene 7 — plugin start, registration, discovery & UI channels       */
+/* ------------------------------------------------------------------ */
+const sceneBridge = makeScene("bridge", "启动、注册与 UI 通道 · 插件生命周期",
+  "浏览器加载时先取 /bridge/bootstrap，再建立 WebSocket（不可用时回退 SSE）；插件中心启动插件会触发 Host 诊断与生命周期启动，进程内 SDK 通过 host.register 上报路由；Tools 通过 host.plugins + 各能力 info 发现工具目录。",
+  s => {
+    s.phase("① 页面启动 · Bootstrap 与 WS 握手");
+    s.special("http", "Browser", "WebUI", "GET /bridge/bootstrap", "启动快照", "boot-1", {
+      version: 1, slots: ["top", "left", "center", "right", "bottom"],
+      plugins: [{name: "code-context", state: "inactive", enabled: true, provides: ["code-context"], depends_on: ["session", "llm-openai"], tool_providers: ["code-context"], mounts: [{plugin: "code-context", id: "map"}, {plugin: "code-context", id: "detail"}]}],
+      mounts: [{mount: {plugin: "code-context", id: "map"}, tag: "code-context-board", slot: "center", entry: "/plugins/code-context/ui/main.js"}, {mount: {plugin: "code-context", id: "detail"}, tag: "code-context-inspector", slot: "right", entry: "/plugins/code-context/ui/main.js"}],
+      diagnostics: []
+    }, "Shell 根据 slots / mounts 构建布局并按 entry 动态 import 组件；初始化 ui.state 取最新快照推送。", {group: "boot"});
+    s.special("ws", "Browser", "WebUI", "WS upgrade", "GET /bridge/ws", "ws-1", {upgrade: "websocket", origin: "same-origin"},
+      "BridgeClient 首选 WebSocket 多路复用；握手失败或连接未建立过时自动回退 SSE + NDJSON。", {group: "ws"});
+    s.special("ws", "WebUI", "Browser", "hello", "channel: ui", "ws-2", {version: 1, type: "hello"}, "服务端在连接建立后立即发送 hello。", {group: "ws"});
+    s.special("ws", "Browser", "WebUI", "hello", "subscribe ui", "ws-3", {version: 1, type: "hello"}, "", {group: "ws"});
+    s.special("ws", "Browser", "WebUI", "subscribe", "channel=ui", "ws-4", {type: "subscribe", channel: "ui"},
+      "客户端订阅 ui 通道；收到 hello 后 also #onTransportReady → resubscribe 已有 call watch（重连场景会发 resync 事件）。", {group: "ws"});
+    s.special("ws", "WebUI", "Browser", "subscribed", "channel=ui", "ws-5", {version: 1, type: "subscribed", channel: "ui"}, "", {group: "ws"});
+    s.special("ws", "WebUI", "Browser", "ping", "keepalive", "ws-6", {ping: "control frame"}, "服务端每 15s 发送 WebSocket Ping 控制帧；读写超时 60s/10s，客户端自动回 pong。慢消费者队列 1024 帧 / 8MiB 溢出即断连。", {group: "ws"});
+
+    s.phase("② 插件中心启动 code-context");
+    s.special("http", "Browser", "WebUI", "POST /bridge/plugins/code-context/start", "plugin lifecycle", "mgmt-1", {action: "start", plugin: "code-context"},
+      "POST 同源校验；成功返回最新 Bootstrap，失败按状态码返回 error.code。", {group: "lifecycle"});
+    s.special("ext", "WebUI", "Host", "StartPlugin", "spawn process", "host-life", {plugin: "code-context", args: ["dist/plugins/code-context/code-context.exe"], stdio: "pipes"},
+      "Host 检查 discovery、依赖存活警告、清理旧进程与旧路由，再启动子进程；等待 host.register 后 state 变 active。", {group: "lifecycle"});
+    const regOrig = s.next("code-context");
+    s.add("code-context", "Host", "req", "host.register", regOrig, {
+      handlers: [
+        {capability: "code-context", method: "snapshot"}, {capability: "code-context", method: "source"},
+        {capability: "code-context", method: "draft"}, {capability: "code-context", method: "info"},
+        {capability: "code-context", method: "explore"}, {capability: "code-context", method: "impact"}
+      ]
+    }, "SDK Serve() 先启动 Listen goroutine 再发 host.register；handlers 不带 kind 默认为 provide，带 kind=consume 只进入流水线。", {group: "register"});
+    s.add("Host", "code-context", "res", "host.register", regOrig, {accepted: [{capability: "code-context", method: "snapshot"}, {capability: "code-context", method: "source"}, {capability: "code-context", method: "draft"}, {capability: "code-context", method: "info"}, {capability: "code-context", method: "explore"}, {capability: "code-context", method: "impact"}], rejected: []},
+      "host.register 写路由表、注册项并按 capability/method 排序；实例 state=active。冲突的 provide 进 rejected，其他插件不能抢占同一路由；consume 不参与冲突。", {from: "host", group: "register"});
+    s.special("http", "WebUI", "Browser", "Bootstrap response", "200", "mgmt-1", {version: 1, plugins: [{name: "code-context", state: "active", selected_instance_id: "code-context", instances: [{instance_id: "code-context", plugin_name: "code-context", state: "active", generation: 1, registrations: ["<6 handlers>"]}]}], mounts: ["<unchanged>"], diagnostics: []},
+      "Shell 更新插件中心，Mount 加载插件 UI；插件中心也通过 ui.state / 诊断看到最新状态。", {group: "lifecycle"});
+
+    s.phase("③ Tools 目录发现");
+    const listOrig = s.next("tools");
+    s.add("tools", "Host", "req", "host.plugins", listOrig, {}, "Tools 每次刷新目录时调用 Host L0 host.plugins 获取活动插件与 tool_providers。", {group: "discover"});
+    s.add("Host", "tools", "res", "host.plugins", listOrig, {plugins: [{name: "file-tools", state: "active", tool_providers: ["file"]}, {name: "shell-tools", state: "active", tool_providers: ["shell"]}, {name: "code-context", state: "active", tool_providers: ["code-context"]}]},
+      "只保留 active 且声明 tool_providers 的插件；host / tool / tools 属于平台保留能力，不参与发现。", {from: "host", group: "discover"});
+    s.call("tools", "code-context", "code-context.info", {}, {
+      capability: "code-context",
+      tools: [
+        {name: "code_explore", description: "查找定义、签名与直接依赖", parameters: {type: "object", properties: {query: {type: "string"}, refresh: {type: "boolean"}}, required: ["query"]}, method: "explore"},
+        {name: "code_impact", description: "查找直接上游依赖", parameters: {type: "object", properties: {query: {type: "string"}, refresh: {type: "boolean"}}, required: ["query"]}, method: "impact"}
+      ]
+    }, {group: "discover", reqNote: "Tools 对每个 provider 并发调用 <capability>.info，单次超时 info_timeout_ms=1500ms；结果按工具名去重，重名记诊断并跳过。目录缓存 TTL=2000ms，可按 generation 失效。"});
+    s.uiState("session", "chat", {sessions: [{session_id: "s-1", fact_count: 4, message_count: 1, history_id: "h-7", revision: 5, next_seq: 5}], deleted: []}, 16,
+      "任何插件通过 WebUI().SetState 写到自有 mount 的状态都会转成同一种 uiEnvelope 广播；Host 不支持跨插件写他人 mount（ui_owner_mismatch）。", {group: "ui"});
+  });
+
+/* ------------------------------------------------------------------ */
+/* Scene 8 — reload / attach recovery                                 */
+/* ------------------------------------------------------------------ */
+const sceneRecover = makeScene("recover", "刷新恢复 · call channel 重放与续传",
+  "用户刷新页面时，Host 侧业务调用不会中断。重新加载后页面先取 Bootstrap，再查 GET /bridge/calls 找到仍在运行的 loop.turn，通过 WS call channel 或 HTTP NDJSON attach 从 after=0 开始重放缓冲区，再按 seq 续传实时事件。",
+  s => {
+    s.phase("① 页面重新加载与启动快照");
+    s.special("http", "Browser", "WebUI", "GET /bridge/bootstrap", "bootstrap", "boot-2", {version: 1, slots: ["top", "left", "center", "right", "bottom"], plugins: ["<snapshots>"], mounts: ["<mounts>"], diagnostics: []}, "", {group: "reload"});
+    s.special("ws", "Browser", "WebUI", "WS connect", "hello / subscribe ui", "ws-reload", {type: "subscribe", channel: "ui"},
+      "若重连（connectedOnce=true）时客户端触发一次 resync，重新拉取 UI 状态与已打开的 call watch。", {group: "reload"});
+    s.special("http", "Browser", "WebUI", "GET /bridge/calls", "list", "calls-1", {
+      version: 1, calls: [
+        {call_id: "ui-call-8f21", capability: "loop", method: "turn", status: "running", session_id: "s-1", started_at: 1797500000000, event_count: 3, first_seq: 1, next_seq: 4, truncated: false}
+      ]
+    }, "Session Chat 查找运行中的 loop.turn；用 session_id 从头部直接绑定会话（即使后续回放被截断也不会丢归属）。", {group: "reload"});
+    s.phase("② 附着 call channel");
+    s.special("ws", "Browser", "WebUI", "subscribe", "channel=call:ui-call-8f21", "ws-sub", {type: "subscribe", channel: "call:ui-call-8f21", after: 0},
+      "after=0 表示从头回放；重连后带 after=lastSeq 只回放缺失段。也可用 GET /bridge/calls/ui-call-8f21?after=0（NDJSON）。", {group: "attach"});
+    s.special("ws", "WebUI", "Browser", "replay", "call:ui-call-8f21", "ui-call-8f21", {
+      version: 1, type: "replay", call_id: "ui-call-8f21", capability: "loop", method: "turn",
+      request: {workspace: "E:/project", session_id: "s-1", user_input: "读取 README 并总结", model: modelA},
+      session_id: "s-1", status: "running", started_at: 1797500000000, first_seq: 1, next_seq: 4, truncated: false
+    }, "重放头包含原始请求、session_id、状态、首/下一个 seq 与 truncated 标记；result_only=true 时不带 request 也不回放事件。", {group: "attach"});
+    s.special("ws", "WebUI", "Browser", "replay event", "seq 1 · loop.started", "ui-call-8f21", {
+      version: 1, type: "event", call_id: "ui-call-8f21", seq: 1,
+      event: {version: 1, id: "ui-call-8f21", type: "evt", from: "agent", capability: "loop", method: "started", payload: {session_id: "s-1", turn_id: turnID, request_id: "req-1"}, error_code: "", error_msg: ""}
+    }, "", {group: "attach"});
+    s.special("ws", "WebUI", "Browser", "replay event", "seq 2 · loop.progress", "ui-call-8f21", {
+      version: 1, type: "event", call_id: "ui-call-8f21", seq: 2,
+      event: {version: 1, id: "ui-call-8f21", type: "evt", from: "agent", capability: "loop", method: "progress", payload: {step: 1, max_steps: 20, elapsed_ms: 30, plan_done: 0, plan_total: 0}, error_code: "", error_msg: ""}
+    }, "", {group: "attach"});
+    s.special("ws", "WebUI", "Browser", "replay event", "seq 3 · loop.chunk", "ui-call-8f21", {
+      version: 1, type: "event", call_id: "ui-call-8f21", seq: 3,
+      event: {version: 1, id: "ui-call-8f21", type: "evt", from: "agent", capability: "loop", method: "chunk", payload: {channel: "content", delta: "先读取 README…"}, error_code: "", error_msg: ""}
+    }, "回放事件按 seq 递增；页面据此重建运行标记、已用时间与流式草稿。", {group: "attach"});
+    s.special("ws", "WebUI", "Browser", "replay_end", "call:ui-call-8f21", "ui-call-8f21", {
+      version: 1, type: "replay_end", call_id: "ui-call-8f21", channel: "call:ui-call-8f21", truncated: false
+    }, "回放结束标记；页面可与已持久化消息对账后继续接收实时事件。HTTP attach 没有 channel 字段，其余结构一致。", {group: "attach"});
+    s.phase("③ 实时续传与终态");
+    s.special("ws", "WebUI", "Browser", "live event", "seq 4 · loop.chunk", "ui-call-8f21", {
+      version: 1, type: "event", call_id: "ui-call-8f21", seq: 4,
+      event: {version: 1, id: "ui-call-8f21", type: "evt", from: "agent", capability: "loop", method: "chunk", payload: {channel: "content", delta: "……"}, error_code: "", error_msg: ""}
+    }, "实时事件 seq 接续回放；客户端按 seq 去重，重复事件被丢弃。若缓冲区溢出导致截断，replay.truncated=true，草稿标记“部分输出未恢复”。", {group: "attach"});
+    s.special("ws", "WebUI", "Browser", "result", "call:ui-call-8f21", "ui-call-8f21", {
+      version: 1, type: "result", call_id: "ui-call-8f21", status: "finished",
+      response: {version: 1, id: "ui-call-8f21", type: "res", from: "agent", capability: "loop", method: "turn", payload: {session_id: "s-1", model: modelA, messages: [{role: "assistant", text: "README 说明…"}], assistant_count: 1, seqs: [9, 10, 13, 14]}, error_code: "", error_msg: ""}
+    }, "终态 result 关闭 call watch；若调用已结束且仍保留（有事件，TTL 10 分钟），attach 依然会先 replay 再直接发 result。", {group: "attach"});
+    s.special("sse", "WebUI", "Browser", "call.phase", "finished", "ui-call-8f21", {
+      version: 1, type: "call", payload: {call_id: "ui-call-8f21", phase: "finished", status: "finished", capability: "loop", method: "turn", started_at: 1797500000000, finished_at: 1797500001200}
+    }, "完成后浏览器移除本地 draft 并刷新 session.messages / chat state；若记录丢失或 Host 重启，恢复出的本地 turn 会被收尾，不长期显示“生成中”。", {group: "attach"});
+    s.phase("④ 慢消费者与错误恢复（说明）");
+    s.special("ws", "WebUI", "Browser", "error / resync", "call_stream_reset", "ui-call-8f21", {
+      version: 1, type: "error", channel: "call:ui-call-8f21", call_id: "ui-call-8f21", code: "call_stream_reset", message: "call stream was reset; resubscribe to resume"
+    }, "实时队列溢出时服务端可能关闭该订阅；客户端带 after=lastSeq 重新订阅。WS 发送队列超过 1024 帧或 8MiB 时连接被断开，重连后指数退避 500ms × 2^n（上限 5s）并触发 resync。", {group: "errors"});
+    s.special("ws", "WebUI", "Browser", "error", "unknown_channel", "ws-err", {version: 1, type: "error", code: "unknown_channel", message: "unsupported channel \"foo\""}, "订阅未知 channel 返回错误但不关闭连接；非法客户端消息返回 code=bad_message / unknown_message。", {group: "errors"});
+  });
+
+/* ------------------------------------------------------------------ */
+/* Scene 9 — code-context data flow                                   */
+/* ------------------------------------------------------------------ */
+const sceneCodeContext = makeScene("code-context", "Code Context · 代码地图到修改提示词",
+  "Code Context 同时占用 center（代码地图）与 right（代码详情）slot。UI 通过 unary bridge.call 拉快照/源码/起草注释；草稿调用 llm.stream 但无 session_id，因此 Prompter 直接放行；生成提示词由用户复制到会话，随后 loop.turn 中模型可调用 code_explore / code_impact 工具查询结构。",
+  s => {
+    s.phase("① 加载快照 · snapshot");
+    const snapBc = s.browserId;
+    s.special("http", "Browser", "WebUI", "POST /bridge/call", "code-context.snapshot", snapBc, {
+      version: 1, id: snapBc, type: "req", capability: "code-context", method: "snapshot",
+      payload: {workspace: "E:/project", session_id: "s-1", refresh: true}
+    }, "代码地图组件挂载时（liteharness:tab-show 且可见）调用；原有快照 15s 内可复用，同一实例最多缓存两个工作区。", {group: "cc-snap"});
+    const hostCc = "host-7";
+    s.add("Host", "code-context", "req", "code-context.snapshot", hostCc, {workspace: "E:/project", session_id: "s-1", refresh: true},
+      "unary 调用直接定位 owner code-context；插件先通过 session.info 或 workspace.list 校验工作区登记关系与路径一致性。", {from: "webui", priority: 0, group: "cc-snap"});
+    s.call("code-context", "session", "session.info", {session_id: "s-1"}, {...sid, workspace: "E:/project", model: modelA}, {group: "cc-ws", reqNote: "若请求带 session_id，先通过 session.info 取得会话工作区并核对传入 workspace；否则 workspace.list 解析选中工作区。"});
+    s.special("ext", "code-context", "Workspace", "analyze Go AST / cgr", "snapshot backend", "cc-scan", {
+      backend: "auto", go: "go/parser + go/types（部分类型检查）", cgr: "workspace/.cgr/manifest → cgr --no-sync export --sqlite → sqlite3 -json"
+    }, "默认 Go AST：跳过 _test.go、生成文件、隐藏/排除目录；超限写 warnings。若根目录存在 .cgr/manifest 且 backend=auto 则尝试 CodeGraph，失败回退 Go 并把原因放首条 warning。只读工作区，不建索引。", {group: "cc-ws"});
+    s.add("code-context", "Host", "res", "code-context.snapshot", hostCc, {
+      name: "my-go-lite-agent", workspace: "E:/project", backend: "go", revision: "9d3c0a…", created: "2026-12-17T09:00:00+08:00", warnings: [],
+      packages: [{id: "plugins/agent", name: "agent", lines: 1840, files: [{id: "plugins/agent/functions.go", lines: 620, symbols: [{id: "plugins/agent#plugin.callLLM", name: "callLLM", kind: "method", recv: "plugin", line: 355, end: 392, sig: "func (p *plugin) callLLM(…)", calls: ["pluginsdk#Plugin.CallWithCallback"], refs: [], routes: [{kind: "call", key: "llm.stream"}]}]}]}]
+    }, "revision = 分析后端、结构数据与各文件版本信息共同计算的 SHA-256；客户端后续请求源码/草稿原样回传。", {from: "code-context", group: "cc-snap"});
+    s.special("http", "WebUI", "Browser", "NDJSON res", "code-context.snapshot", snapBc, {
+      version: 1, id: snapBc, type: "res", from: "code-context", capability: "code-context", method: "snapshot",
+      payload: {name: "my-go-lite-agent", workspace: "E:/project", backend: "go", revision: "9d3c0a…", packages: ["<snapshot>"], warnings: []}, error_code: "", error_msg: ""
+    }, "浏览器渲染热力图：面积按行数、颜色按指标排名、空间充足显示注释；点击节点仅在本地改变选择，不触发 RPC。", {group: "cc-snap"});
+
+    s.phase("② 源码预览与草稿注释");
+    const srcBc = s.next("ui-call");
+    s.special("http", "Browser", "WebUI", "POST /bridge/call", "code-context.source", srcBc, {
+      version: 1, id: srcBc, type: "req", capability: "code-context", method: "source",
+      payload: {workspace: "E:/project", session_id: "s-1", revision: "9d3c0a…", path: "plugins/agent/functions.go", line: 355, end: 392, max_lines: 400}
+    }, "悬停 symbol（最多 16 行）或打开详情源码页签时按需读取；隐藏的详情栏不主动拉取。", {group: "cc-source"});
+    s.add("Host", "code-context", "req", "code-context.source", s.next("host"), {workspace: "E:/project", session_id: "s-1", revision: "9d3c0a…", path: "plugins/agent/functions.go", line: 355, end: 392, max_lines: 400},
+      "校验 revision、path 在快照中；os.OpenRoot 读取，文件大小/修改时间摘要不匹配返回 code_snapshot_expired，单文件最多 2 MiB。", {from: "webui", group: "cc-source"});
+    s.add("code-context", "Host", "res", "code-context.source", "host-8", {path: "plugins/agent/functions.go", start: 355, end: 392, total: 620, content: "func (p *plugin) callLLM(…) {…}", truncated: false}, "", {from: "code-context", group: "cc-source"});
+    const draftBc = s.next("ui-call");
+    s.special("http", "Browser", "WebUI", "POST /bridge/call", "code-context.draft", draftBc, {
+      version: 1, id: draftBc, type: "req", capability: "code-context", method: "draft",
+      payload: {workspace: "E:/project", session_id: "s-1", model: "", revision: "9d3c0a…", ids: ["plugins/agent#plugin.callLLM"]}
+    }, "用户点击「Agent 起草」或注释库批量起草（1–8 个节点）时调用；草稿只保存在浏览器 localStorage 等待审批。", {group: "cc-draft"});
+    const draftOrig = s.next("code-context");
+    const draftFwd = "fwd-" + s.next("fwd").split("-")[1];
+    const draftReq = {model: modelA, meta: {final_only: true}, messages: [{role: "system", text: "根据节点结构信息起草注释，返回 JSON 字符串数组…"}, {role: "user", text: "节点：plugins/agent#plugin.callLLM 方法 签名…"}]};
+    s.add("Host", "code-context", "req", "code-context.draft", "host-9", {workspace: "E:/project", session_id: "s-1", model: "", revision: "9d3c0a…", ids: ["plugins/agent#plugin.callLLM"]},
+      "校验 revision 与节点 ID；只发送结构信息（名称/类型/位置/截断签名/文档/成员名/上下游名），不发送源码正文与会话历史。", {from: "webui", group: "cc-draft"});
+    s.add("code-context", "Host", "req", "llm.stream", draftOrig, draftReq,
+      "插件调用 llm.stream，meta 无 session_id 且 final_only=true；Prompter consumeLLMStream 看到 session_id 为空直接 Proceed，不装配会话上下文。", {group: "cc-draft-llm"});
+    s.add("Host", "prompter", "req", "llm.stream", draftFwd, draftReq, "进入 Consumer 链但 prompter 不拦截，Proceed 到 owner llm-openai。", {from: "code-context", priority: 0, group: "cc-draft-llm"});
+    s.add("Host", "llm-openai", "req", "llm.stream", "fwd-17", draftReq, "llm-openai 使用默认模型（model 为空时回落 config.default_model）；最终只取 assistant 文本，无需 session 落盘。", {from: "prompter", priority: 0, group: "cc-draft-llm"});
+    s.add("llm-openai", "Host", "res", "llm.stream", "fwd-17", {model: modelA, messages: [{role: "assistant", text: "[\"负责发起模型流式调用并转发 loop.chunk 事件。\"]"}]}, "", {group: "cc-draft-llm"});
+    s.add("Host", "code-context", "res", "llm.stream", draftOrig, {model: modelA, messages: [{role: "assistant", text: "[\"负责发起模型流式调用并转发 loop.chunk 事件。\"]"}]}, "", {from: "llm-openai", priority: 0, group: "cc-draft-llm"});
+    s.add("code-context", "Host", "res", "code-context.draft", "host-9", {drafts: {"plugins/agent#plugin.callLLM": "负责发起模型流式调用并转发 loop.chunk 事件。"}}, "", {from: "code-context", group: "cc-draft"});
+    s.special("http", "WebUI", "Browser", "NDJSON res", "code-context.draft", draftBc, {
+      version: 1, id: draftBc, type: "res", from: "code-context", capability: "code-context", method: "draft",
+      payload: {drafts: {"plugins/agent#plugin.callLLM": "负责发起模型流式调用并转发 loop.chunk 事件。"}}, error_code: "", error_msg: ""
+    }, "草稿进入待审批；用户批准后成为已确认注释，才参与提示词拼装。", {group: "cc-draft"});
+
+    s.phase("③ 提示词进入会话与 code 工具");
+    s.job("loop", "turn", {workspace: "E:/project", session_id: "s-1", user_input: "按照以下范围修改 plugins/agent/functions.go 的 callLLM…（用户粘贴的提示词）", model: modelA, request_id: "req-3"}, "用户把预览/复制的提示词粘贴到会话输入框并发送；code-context 不直接调用 loop.turn，也不修改工作区。");
+    s.call("agent", "tools", "tool.call", {name: "code_explore", arguments: {query: "callLLM"}, session_id: "s-1", workspace: "E:/project", call_id: "call-9"},
+      {content: "Code Context（go）… \nmethod callLLM · plugins/agent/functions.go#L355-L392\n…", is_error: false, truncated: false, meta: {backend: "go", revision: "9d3c0a…"}}, {
+        group: "cc-tool", reqNote: "模型在回合中调用 code_explore / code_impact；目录由 code-context.info 动态发现，只有 code-context 启动后才可见。",
+        fwdNote: "未启动 sandbox 时直达 tools。",
+        beforeResult: () => {
+          s.call("tools", "code-context", "code-context.explore", {arguments: {query: "callLLM", refresh: false}, session_id: "s-1", workspace: "E:/project", call_id: "call-9", meta: {}},
+            {content: "Code Context（go）…", is_error: false, truncated: false, meta: {backend: "go", revision: "9d3c0a…"}}, {
+              group: "cc-tool",
+              reqNote: "Tools 把 arguments 与 location 打包成 providerCall 调用 code-context.explore；插件只读缓存图或按 refresh 重扫，查询最多 6 个命中，输出截断到 6000 字节并标记 truncated。"
+            });
+        }
+      });
+    s.uiState("code-context", "detail", {placeholder: "注释/详情源码由右栏挂载；ui.state 当前未使用，组件通过 bridge.call 与 liteharness:* 浏览器事件协作"}, 18,
+      "Code Context 组件不依赖服务端 ui.state：中心 map 组件与右栏 detail 组件共享 module-level panelBridge、同一份 snapshot 与 localStorage 状态；他们监听 liteharness:session-changed、turn-settled、tab-show/hide 与 theme-changed。", {group: "cc-ui"});
+  });
+
+/* Hand-crafted fixes on scene 1 for readability */
+(function fixTurnScene() {
+  const s = sceneTurn;
+  // Remove placeholder accidental row if present from earlier script iteration
+  s.rows = s.rows.filter(r => !(r.key === "llm.stream" && r.id && String(r.id).startsWith("agent-") && r.payload === null));
+})();
+
+const SCENES = [sceneTurn, sceneCreate, sceneCompact, sceneCancel, sceneSandbox, sceneSubagent, sceneBridge, sceneRecover, sceneCodeContext];
+
+/* ------------------------------------------------------------------ */
+/* Capability catalog                                                 */
+/* ------------------------------------------------------------------ */
+const CAPABILITIES = [];
+function cap(capability, plugin, role, methods, note) {
+  for (const method of methods) {
+    CAPABILITIES.push({capability, method, plugin, role, note: note || ""});
+  }
+}
+cap("host", "Host", "L0", ["register", "proceed", "plugins", "ui.state", "ui.command", "context.create", "context.bind", "context.close", "instance.create", "instance.close", "instance.restart"], "Host 内置能力，插件不能经外部浏览器调用；host.ui.state/command 由 WebUI publisher 路由到 mount。");
+cap("loop", "agent", "provide", ["turn", "cancel"], "loop.turn 接收 workspace/session_id/user_input/model/request_id/files/rollback_seq/final_only/compact_result；loop.cancel 取消活动回合。");
+cap("agent", "agent", "provide", ["settings.get", "settings.save"], "Agent 设置：max_steps、tool_parallelism、max_parallel_tools、parallel_safe_tools。");
+cap("plan", "agent", "provide", ["info", "update", "get"], "plan.info 暴露 update_plan 工具；plan.update 写 plan Fact；plan.get 读取最新计划。");
+cap("prompter", "prompter", "provide", ["settings.get", "settings.save", "context.get", "context.preview", "context.message", "context.apply", "context.reset", "compact", "resources.list", "resources.refresh", "mcp.config.get", "mcp.config.save"], "Prompter 注册的模型装配与上下文编辑能力；context.* 编辑结果保存为 context_overrides Fact。");
+cap("skill", "prompter", "provide", ["info", "read"], "tool_providers 暴露 skill_read；读取 SKILL.md。");
+cap("mcp", "prompter", "provide", ["info", "call"], "tool_providers 暴露 mcp_call；stdio MCP server 调用。");
+cap("session", "session", "provide", ["create", "info", "append", "update", "delete", "facts", "list", "messages", "truncate", "fork"], "JSONL 事实存储、会话投影、回退与分支。");
+cap("workspace", "session", "provide", ["list", "create", "update", "select", "delete", "current"], "工作区登记与当前选中状态，path 唯一且不可修改。");
+cap("tool", "tools", "provide", ["list", "call", "settings.get", "settings.save"], "工具目录聚合与调用分发；目录通过 host.plugins + provider.info 动态发现。");
+cap("llm", "llm-openai", "provide", ["stream", "settings.get", "settings.save", "models.list", "models.fetch", "probe"], "OpenAI-compatible 流式调用；stream 也可被 Prompter Consume 拦截装配。");
+cap("file", "file-tools", "provide", ["info", "read", "write", "glob", "grep", "edit"], "工作区文件读写搜索；file.write/edit 可被 sandbox 接缝拦截。");
+cap("shell", "shell-tools", "provide", ["info", "execute"], "命令执行；shell.execute 可被 sandbox 接缝拦截。");
+cap("python", "python", "provide", ["info", "execute"], "Python 执行，支持 detach 与超时/输出限制。");
+cap("git", "git-tool", "provide", ["status", "branches", "diff", "checkout", "branch.create", "branch.delete"], "本地 Git 只读/分支操作。");
+cap("computer", "computer-tool", "provide", ["info", "screenshot", "screen_info", "mouse", "keyboard", "window_list", "window_focus", "browser_launch", "browser_connect", "browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_press", "browser_eval", "browser_screenshot", "browser_close"], "桌面与 browser-use 自动化。");
+cap("sandbox", "sandbox", "provide", ["check", "pending.list", "decide", "settings.get", "settings.save"], "权限裁决前置能力；规则 allow/confirm/modify/deny，审计写 sandbox_decision Fact。");
+cap("subagent", "subagent", "provide", ["info", "run", "runs", "settings.get", "settings.save"], "子代理委派、子会话生命周期与运行列表。");
+cap("code-context", "code-context", "provide", ["snapshot", "source", "draft", "info", "explore", "impact"], "可选代码地图插件；工具目录暴露 code_explore/code_impact，UI 占 center+right。");
+// Consumers (roles without claiming route)
+CAPABILITIES.push(
+  {capability: "session", method: "create", plugin: "prompter", role: "consume", note: "Consumer priority 0：为新建会话注入 system_prompt / runtime_context 基线 Fact。"},
+  {capability: "llm", method: "stream", plugin: "prompter", role: "consume", note: "Consumer priority 0：装配 messages/tools、执行压缩与上下文编辑后 Proceed；purpose=compaction 直接放行。"},
+  {capability: "tool", method: "call", plugin: "sandbox", role: "consume", note: "Consumer priority 500：按规则检查工具调用，confirm 时阻塞等待 sandbox.decide。"},
+  {capability: "file", method: "write", plugin: "sandbox", role: "consume", note: "Consumer priority 500：文件写接缝裁决。"},
+  {capability: "file", method: "edit", plugin: "sandbox", role: "consume", note: "Consumer priority 500：文件编辑接缝裁决。"},
+  {capability: "shell", method: "execute", plugin: "sandbox", role: "consume", note: "Consumer priority 500：命令执行接缝裁决；嵌套接缝按 call_id 去重。"}
+);
+const capUnique = new Set(CAPABILITIES.map(x => x.capability + "." + x.method)).size;
+document.getElementById("capCount").textContent = String(capUnique);
+
+/* ------------------------------------------------------------------ */
+/* Render capability table                                            */
+/* ------------------------------------------------------------------ */
+const capTable = document.getElementById("capTable");
+const capSearch = document.getElementById("capSearch");
+const capSummary = document.getElementById("capSummary");
+function renderCaps(query = "") {
+  const q = query.trim().toLowerCase();
+  const rows = CAPABILITIES.filter(x => !q || [x.capability, x.method, x.plugin, x.role, x.note].join(" ").toLowerCase().includes(q));
+  capTable.innerHTML = rows.map(x => `<tr>
+    <td>${esc(x.capability)}</td>
+    <td><code>${esc(x.method)}</code></td>
+    <td>${esc(x.plugin)}</td>
+    <td>${esc(x.role)}</td>
+    <td>${esc(x.note)}</td>
+  </tr>`).join("") || `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:24px">没有匹配项</td></tr>`;
+  const uniq = new Set(rows.map(x => x.capability + "." + x.method)).size;
+  capSummary.textContent = `显示 ${rows.length} 行 · ${uniq} 个唯一 method · 共 ${CAPABILITIES.length} 行`;
+}
+capSearch.addEventListener("input", () => renderCaps(capSearch.value));
+renderCaps();
+
+/* ------------------------------------------------------------------ */
+/* Render trace explorer                                              */
+/* ------------------------------------------------------------------ */
+const KIND_LABEL = {req: "req", res: "res", evt: "evt", cancel: "cancel", http: "HTTP", ui: "ui.state", ws: "WS", sse: "SSE", ext: "外部", fact: "Fact"};
+const KIND_FILTERS = ["all", "req", "res", "evt", "cancel", "ui", "http", "ws", "sse", "ext"];
+const sceneTabs = document.getElementById("sceneTabs");
+const sceneDesc = document.getElementById("sceneDesc");
+const typeFilters = document.getElementById("typeFilters");
+const traceTable = document.getElementById("traceTable");
+const traceDetail = document.getElementById("traceDetail");
+const traceSearch = document.getElementById("traceSearch");
+const traceScroll = document.getElementById("traceScroll");
+let activeScene = SCENES[0];
+let activeKind = "all";
+let activeQuery = "";
+let selectedIndex = -1;
+
+function kindClass(kind) {
+  return "type-badge k-" + (KIND_LABEL[kind] ? kind : "ext");
+}
+function shortPayload(row) {
+  try {
+    const p = row.payload;
+    if (p === undefined) return "";
+    const text = typeof p === "string" ? p : JSON.stringify(p);
+    return text.length > 124 ? text.slice(0, 124) + "…" : text;
+  } catch { return ""; }
+}
+function renderSceneTabs() {
+  sceneTabs.innerHTML = SCENES.map((s, i) => `<button class="scene-btn ${s === activeScene ? "is-active" : ""}" data-scene="${s.id}" type="button">${esc(s.title)}</button>`).join("");
+  sceneTabs.querySelectorAll("[data-scene]").forEach(btn => btn.addEventListener("click", () => {
+    activeScene = SCENES.find(s => s.id === btn.dataset.scene);
+    selectedIndex = -1;
+    activeKind = "all";
+    activeQuery = "";
+    traceSearch.value = "";
+    renderFilters();
+    renderTrace();
+    renderDetail(null);
+    traceScroll.scrollTop = 0;
+  }));
+}
+function renderFilters() {
+  typeFilters.innerHTML = KIND_FILTERS.map(k => `<button class="filter-btn ${k === activeKind ? "is-active" : ""}" data-kind="${k}" type="button">${k === "all" ? "全部" : esc(KIND_LABEL[k])}</button>`).join("");
+  typeFilters.querySelectorAll("[data-kind]").forEach(btn => btn.addEventListener("click", () => {
+    activeKind = btn.dataset.kind;
+    renderFilters();
+    renderTrace();
+  }));
+}
+function rowMatches(row) {
+  if (activeKind !== "all" && row.kind !== activeKind) return false;
+  if (!activeQuery) return true;
+  const text = [row.from, row.to, row.type, row.key, row.id, row.note, row.phase, shortPayload(row)].join(" ").toLowerCase();
+  return activeQuery.split(/\s+/).every(q => text.includes(q));
+}
+function renderTrace() {
+  sceneDesc.textContent = activeScene.desc;
+  const rows = activeScene.rows;
+  const visible = rows.map((row, i) => ({row, i})).filter(({row}) => rowMatches(row));
+  let html = "";
+  let lastPhase = "";
+  if (!visible.length) {
+    traceTable.innerHTML = `<div class="trace-empty">没有匹配当前过滤条件的帧。</div>`;
+    return;
+  }
+  for (const {row, i} of visible) {
+    if (row.phase !== lastPhase) {
+      html += `<div class="trace-group">${esc(row.phase)}</div>`;
+      lastPhase = row.phase;
+    }
+    const isSelected = i === selectedIndex;
+    const selectedRow = selectedIndex >= 0 ? rows[selectedIndex] : null;
+    const related = selectedRow && selectedRow.group && row.group === selectedRow.group;
+    html += `<button class="trace-row ${isSelected ? "is-active" : ""} ${related ? "is-related" : ""}" data-index="${i}" type="button">
+      <span class="trace-idx">${String(i + 1).padStart(2, "0")}</span>
+      <span><span class="${kindClass(row.kind)}">${esc(KIND_LABEL[row.kind] || row.kind)}</span></span>
+      <span class="trace-lane"><b>${esc(row.from)} → ${esc(row.to)}</b><small>${esc(row.type)}</small></span>
+      <span class="trace-key"><b>${esc(row.key || row.type)}</b><small>${esc(shortPayload(row))}</small></span>
+      <span class="trace-id" title="${esc(row.id)}">${esc(row.id)}</span>
+    </button>`;
+  }
+  traceTable.innerHTML = html;
+  traceTable.querySelectorAll(".trace-row").forEach(btn => btn.addEventListener("click", () => {
+    selectedIndex = Number(btn.dataset.index);
+    renderTrace();
+    renderDetail(activeScene.rows[selectedIndex]);
+  }));
+}
+function renderDetail(row) {
+  if (!row) {
+    traceDetail.innerHTML = `<div class="empty">选择左侧任意一行，查看该帧的完整 JSON、字段说明与所在阶段。</div>`;
+    return;
+  }
+  const relatedCount = row.group ? activeScene.rows.filter(r => r.group === row.group).length : 0;
+  let extra = "";
+  if (row.kind === "frame" || row.kind === "req" || row.kind === "res" || row.kind === "evt" || row.kind === "cancel") {
+    extra = `<dl class="kv-list">
+      <dt>version</dt><dd>${row.wire.version}</dd>
+      <dt>from</dt><dd>${esc(row.wire.from || "（插件发帧留空，由 Host 注入）")}</dd>
+      <dt>context_id</dt><dd>${esc(row.wire.context_id || "—")}</dd>
+      <dt>priority</dt><dd>${row.wire.priority === undefined ? "—" : row.wire.priority}</dd>
+      <dt>error</dt><dd>${esc(row.wire.error_code || "—")} ${esc(row.wire.error_msg || "")}</dd>
+    </dl>`;
+  } else if (row.payload && typeof row.payload === "object") {
+    const keys = Object.keys(row.payload).slice(0, 8);
+    extra = `<dl class="kv-list">${keys.map(k => `<dt>${esc(k)}</dt><dd>${esc(typeof row.payload[k] === "object" ? JSON.stringify(row.payload[k]).slice(0, 96) : row.payload[k])}</dd>`).join("")}</dl>`;
+  }
+  traceDetail.innerHTML = `
+    <h3>${esc(row.key || row.type)}</h3>
+    <div class="meta-line">
+      <span class="${kindClass(row.kind)}">${esc(KIND_LABEL[row.kind] || row.kind)}</span>
+      <span class="pill">${esc(row.from)} → ${esc(row.to)}</span>
+      <span class="pill">ID: ${esc(row.id)}</span>
+      ${relatedCount > 1 ? `<span class="pill">同一调用组 ${relatedCount} 跳</span>` : ""}
+    </div>
+    <div class="note"><b>阶段：</b>${esc(row.phase)}${row.note ? "<br>" + esc(row.note) : ""}</div>
+    ${extra}
+    <div class="eyebrow" style="margin-top:14px">WIRE JSON</div>
+    <pre class="code compact">${esc(JSON.stringify(row.wire !== undefined ? row.wire : row.payload, null, 2))}</pre>
+  `;
+}
+traceSearch.addEventListener("input", () => { activeQuery = traceSearch.value.trim().toLowerCase(); renderTrace(); });
+renderSceneTabs();
+renderFilters();
+renderTrace();
+renderDetail(null);
+
+</script>
+</body>
+</html>

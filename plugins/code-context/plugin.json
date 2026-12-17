@@ -1,0 +1,19 @@
+{
+  "name": "code-context",
+  "version": "0.1.0",
+  "protocol": 1,
+  "entry": "code-context",
+  "description": "代码地图、依赖关系、注释审批与修改范围选择",
+  "autostart": false,
+  "provides": ["code-context"],
+  "requires": ["workspace", "session", "llm"],
+  "depends_on": ["session", "llm-openai"],
+  "tool_providers": ["code-context"],
+  "ui": {
+    "entry": "ui/main.js",
+    "components": [
+      { "tag": "code-context-board", "mount_id": "map", "slot": "center" },
+      { "tag": "code-context-inspector", "mount_id": "detail", "slot": "right" }
+    ]
+  }
+}

@@ -393,7 +393,7 @@ export class BridgeClient {
 				watch = {
 					callId,
 					listeners: new Set(),
-					lastSeq: 0,
+					lastSeq: after,
 					settled: false,
 				};
 				this.#callWatches.set(callId, watch);
@@ -401,6 +401,7 @@ export class BridgeClient {
 			}
 			const listener = { onFrame, resolve, reject };
 			watch.listeners.add(listener);
+			if (watch.resultOnly) this.setCallDetail(callId, true);
 			if (!signal) return;
 			const abort = () => {
 				if (!watch.listeners.delete(listener)) return;
@@ -415,11 +416,23 @@ export class BridgeClient {
 		});
 	}
 
+	// Keep the result subscription alive when a view stops consuming deltas.
+	// Other observers sharing this channel must keep receiving their events.
+	setCallDetail(callId, enabled) {
+		const watch = this.#callWatches.get(callId);
+		if (!watch || !this.#pendingCalls.has(callId)) return;
+		const resultOnly = !enabled && watch.listeners.size === 1;
+		if (!!watch.resultOnly === resultOnly) return;
+		watch.resultOnly = resultOnly;
+		this.#subscribeCallWatch(watch, watch.lastSeq);
+	}
+
 	#subscribeCallWatch(watch, after) {
 		if (!this.#wsOpen()) return;
 		this.#sendWS({
 			type: "subscribe",
 			channel: callChannel(watch.callId),
+			...(watch.resultOnly ? { result_only: true } : {}),
 			after: Math.max(0, Number(after) || 0),
 		});
 	}
@@ -517,6 +530,9 @@ export class BridgeClient {
 		switch (message.type) {
 			case "pong":
 			case "subscribed":
+				return;
+			case "resync":
+				this.#emitSafe("resync", { type: "resync", reason: "overflow" });
 				return;
 			case "error":
 				this.#emitDiagnostic({

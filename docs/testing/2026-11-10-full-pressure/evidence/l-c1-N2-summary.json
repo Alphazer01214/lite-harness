@@ -1,0 +1,70 @@
+{
+  "connections": 200,
+  "pausedConnections": 20,
+  "burst": {
+    "rate": 100,
+    "count": 10000,
+    "elapsedMs": 99993,
+    "achievedRate": 100.01
+  },
+  "tail": {
+    "rate": 10,
+    "count": 3000,
+    "elapsedMs": 299901,
+    "achievedRate": 10
+  },
+  "appendLatencyMs": {
+    "n": 13000,
+    "min": 0,
+    "max": 1245,
+    "avg": 2.45,
+    "p50": 1,
+    "p95": 2,
+    "p99": 2
+  },
+  "baselineAppendP95": 1,
+  "p95Ratio": 2,
+  "failures": 0,
+  "factCount": 13001,
+  "messageCount": 13000,
+  "nextSeq": 13002,
+  "seq": {
+    "reported": 13000,
+    "gaps": 0,
+    "duplicates": 0,
+    "min": 2,
+    "max": 13001
+  },
+  "factsSample": {
+    "returned": 3000,
+    "total": 13001,
+    "nextSeq": 13002
+  },
+  "ui": {
+    "envelopeTypes": {
+      "hello": 200,
+      "ping": 4980
+    },
+    "callEventsExpected": 0,
+    "healthyClosedUnexpectedly": 0,
+    "pausedClosed": 20,
+    "healthyEnvelopes": {
+      "n": 180,
+      "min": 27,
+      "max": 27,
+      "avg": 27,
+      "p50": 27,
+      "p95": 27,
+      "p99": 27
+    },
+    "pausedEnvelopes": {
+      "n": 20,
+      "min": 7,
+      "max": 7,
+      "avg": 7,
+      "p50": 7,
+      "p95": 7,
+      "p99": 7
+    }
+  }
+}

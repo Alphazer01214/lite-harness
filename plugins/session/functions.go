@@ -67,8 +67,12 @@ func (p *plugin) create(ctx context.Context, req *createReq) (*Meta, error) {
 				return nil, errHandler(err)
 			}
 		}
+		if len(req.Facts) == 0 {
+			st.releaseFile()
+		}
 		p.reg[id] = st
 		p.index[id] = meta
+		p.changes.mark(id)
 		return &meta, nil
 	}
 	return nil, pluginsdk.ErrCode(pluginsdk.CodeHandlerError, "could not allocate a unique session id")
@@ -118,10 +122,11 @@ func (p *plugin) appendFacts(ctx context.Context, req *appendReq) (*appendResp, 
 	if err != nil {
 		return nil, err
 	}
-	seqs, nextSeq, err := st.appendBatch(req.Facts)
+	seqs, nextSeq, err := st.appendAt(req.Facts, req.Expected)
 	if err != nil {
 		return nil, errHandler(err)
 	}
+	p.changes.mark(st.id)
 	return &appendResp{SessionId: st.id, Seqs: seqs, NextSeq: nextSeq}, nil
 }
 
@@ -159,6 +164,7 @@ func (p *plugin) update(ctx context.Context, req *updateReq) (*updateResp, error
 	p.mu.Lock()
 	p.index[st.id] = meta
 	p.mu.Unlock()
+	p.changes.mark(st.id)
 	return &updateResp{Meta: meta}, nil
 }
 
@@ -182,6 +188,7 @@ func (p *plugin) truncateSession(ctx context.Context, req *truncateReq) (*trunca
 		return nil, errHandler(err)
 	}
 	nextSeq := st.snapshot().NextSeq
+	p.changes.mark(st.id)
 	return &truncateResp{
 		SessionId: st.id,
 		Truncated: true,
@@ -234,11 +241,14 @@ func (p *plugin) forkSession(ctx context.Context, req *forkReq) (*forkResp, erro
 	}
 
 	copied := make([]factIn, 0, len(facts))
+	var tail inheritedFacts
 	for _, f := range facts {
 		if f.Seq > boundary {
+			tail.record(f, boundary)
 			continue
 		}
 		copied = append(copied, factIn{
+			Inherit: f.Inherit, InheritedThrough: f.InheritedThrough,
 			Type:        f.Type,
 			Role:        f.Role,
 			TextContent: f.TextContent,
@@ -265,7 +275,7 @@ func (p *plugin) forkSession(ctx context.Context, req *forkReq) (*forkResp, erro
 		ParentSessionID: sourceMeta.SessionId,
 		Origin:          sourceMeta.Origin,
 		Model:           sourceMeta.Model,
-		Facts:           copied,
+		Facts:           append(copied, tail...),
 	})
 	if err != nil {
 		return nil, err
@@ -277,6 +287,7 @@ func (p *plugin) forkSession(ctx context.Context, req *forkReq) (*forkResp, erro
 	p.mu.Lock()
 	p.index[st.id] = parentMeta
 	p.mu.Unlock()
+	p.changes.mark(st.id)
 	return &forkResp{Meta: *newMeta, CopiedFacts: len(copied)}, nil
 }
 
@@ -307,6 +318,7 @@ func (p *plugin) deleteSession(ctx context.Context, req *deleteReq) (*deleteResp
 	if err := os.Remove(p.sessionPath(id)); err != nil && !os.IsNotExist(err) {
 		return nil, errHandler(err)
 	}
+	p.changes.mark(id)
 	return &deleteResp{SessionId: id, Deleted: true}, nil
 }
 
@@ -450,5 +462,8 @@ func (p *plugin) messages(ctx context.Context, req *messagesReq) (*messageResp, 
 	return &messageResp{Messages: messages, Total: page.Total, HasMore: page.HasMore}, nil
 }
 func errHandler(err error) error {
+	if errors.Is(err, errHistoryConflict) {
+		return pluginsdk.ErrCode("session_conflict", err.Error())
+	}
 	return pluginsdk.ErrCode(pluginsdk.CodeHandlerError, err.Error())
 }

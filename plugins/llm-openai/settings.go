@@ -68,12 +68,13 @@ type modelSettings struct {
 }
 
 type llmSettingsValues struct {
-	Providers           []providerSettings `json:"providers"`
-	Models              []modelSettings    `json:"models"`
-	DefaultModel        string             `json:"default_model"`
-	RequestTimeoutMS    int                `json:"request_timeout_ms,omitempty"`
-	StreamIdleTimeoutMS int                `json:"stream_idle_timeout_ms,omitempty"`
-	MaxResponseBytes    int                `json:"max_response_bytes,omitempty"`
+	Providers             []providerSettings `json:"providers"`
+	Models                []modelSettings    `json:"models"`
+	DefaultModel          string             `json:"default_model"`
+	RequestTimeoutMS      int                `json:"request_timeout_ms,omitempty"`
+	StreamIdleTimeoutMS   int                `json:"stream_idle_timeout_ms,omitempty"`
+	MaxConcurrentRequests int                `json:"max_concurrent_requests,omitempty"`
+	MaxResponseBytes      int                `json:"max_response_bytes,omitempty"`
 }
 
 type llmSettingsSaveReq struct {
@@ -188,12 +189,13 @@ func settingsValuesFromConfig(cfg config) llmSettingsValues {
 		})
 	}
 	return llmSettingsValues{
-		Providers:           providers,
-		Models:              models,
-		DefaultModel:        cfg.DefaultModel,
-		RequestTimeoutMS:    positiveOrDefault(cfg.RequestTimeoutMS, defaultRequestTimeoutMS),
-		StreamIdleTimeoutMS: positiveOrDefault(cfg.StreamIdleTimeoutMS, defaultStreamIdleTimeout),
-		MaxResponseBytes:    positiveOrDefault(cfg.MaxResponseBytes, defaultMaxResponseBytes),
+		Providers:             providers,
+		Models:                models,
+		DefaultModel:          cfg.DefaultModel,
+		RequestTimeoutMS:      positiveOrDefault(cfg.RequestTimeoutMS, defaultRequestTimeoutMS),
+		StreamIdleTimeoutMS:   positiveOrDefault(cfg.StreamIdleTimeoutMS, defaultStreamIdleTimeout),
+		MaxConcurrentRequests: positiveOrDefault(cfg.MaxConcurrentRequests, defaultConcurrentRequests),
+		MaxResponseBytes:      positiveOrDefault(cfg.MaxResponseBytes, defaultMaxResponseBytes),
 	}
 }
 
@@ -221,12 +223,13 @@ func configFromSettingsValues(values llmSettingsValues) config {
 		})
 	}
 	return config{
-		Providers:           providers,
-		Models:              models,
-		DefaultModel:        strings.TrimSpace(values.DefaultModel),
-		RequestTimeoutMS:    values.RequestTimeoutMS,
-		StreamIdleTimeoutMS: values.StreamIdleTimeoutMS,
-		MaxResponseBytes:    values.MaxResponseBytes,
+		Providers:             providers,
+		Models:                models,
+		DefaultModel:          strings.TrimSpace(values.DefaultModel),
+		RequestTimeoutMS:      values.RequestTimeoutMS,
+		StreamIdleTimeoutMS:   values.StreamIdleTimeoutMS,
+		MaxResponseBytes:      values.MaxResponseBytes,
+		MaxConcurrentRequests: values.MaxConcurrentRequests,
 	}
 }
 

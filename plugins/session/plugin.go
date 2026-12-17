@@ -17,9 +17,10 @@ import (
 const defaultDir = "sessions"
 
 type plugin struct {
-	mu  sync.Mutex
-	sdk *pluginsdk.Plugin
-	dir string
+	mu      sync.Mutex
+	sdk     *pluginsdk.Plugin
+	changes *changePublisher
+	dir     string
 	// reg 已打开文件句柄的 session（选中 workspace 的会话，或被按 id 访问的会话）
 	reg map[string]*store
 	// index 所有 session 的首行 meta，用于按 workspace 分类与懒加载
@@ -127,7 +128,7 @@ func readFirstMeta(path string) (Meta, error) {
 }
 
 // loadWorkspace 打开该 workspace 下尚未加载的会话文件。
-// 旧 workspace 的句柄不主动关闭：可能有调用方正持有 store，留到进程退出统一关闭。
+// 调用方可能正持有 store。只释放空闲句柄，索引留在内存中。
 func (p *plugin) loadWorkspace(workspacePath string) {
 	if workspacePath == "" {
 		return
@@ -144,6 +145,7 @@ func (p *plugin) loadWorkspace(workspacePath string) {
 			fmt.Fprintf(os.Stderr, "session: load %s: %v\n", id, err)
 			continue
 		}
+		st.releaseFile()
 		p.reg[id] = st
 		current := st.snapshot().Meta
 		p.index[id] = current
@@ -167,6 +169,7 @@ func (p *plugin) get(id string) (*store, error) {
 	if err != nil {
 		return nil, errHandler(err)
 	}
+	st.releaseFile()
 	p.reg[id] = st
 	current := st.snapshot().Meta
 	p.index[id] = current

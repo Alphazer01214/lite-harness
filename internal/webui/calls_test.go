@@ -360,3 +360,18 @@ func TestServeBrowserCallKeepsRunningAfterDisconnect(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestCompletedBudgetOnlyEvictsOldFinishedCalls(t *testing.T) {
+	h := newCallHub(nil)
+	active := h.begin("active", "test", "watch", nil, nil)
+	one := h.begin("one", "test", "watch", nil, nil)
+	one.appendFrame(eventFrame(1, "a"))
+	h.finish(one, finalFrame(`{}`), false)
+	h.completedBudget = h.completedBytes
+	two := h.begin("two", "test", "watch", nil, nil)
+	two.appendFrame(eventFrame(1, "b"))
+	h.finish(two, finalFrame(`{}`), false)
+	if h.calls["one"] != nil || h.calls["active"] != active || h.calls["two"] != two || h.completedBytes > h.completedBudget {
+		t.Fatal("incorrect retention")
+	}
+}

@@ -104,6 +104,15 @@ export class LaTopbar extends LitElement {
 			background: var(--la-hover);
 			color: var(--la-text);
 		}
+		@media (max-width: 540px) {
+			.topbar { padding: 0 8px; gap: 4px; white-space: nowrap; }
+			.actions { gap: 0; }
+			.toolbar-button { gap: 4px; padding: 0 6px; height: 36px; }
+			.brand > span:nth-child(2), .toolbar-button:disabled { display: none; }
+		}
+		@media (max-width: 420px) {
+			.actions .toolbar-button .count { display: none; }
+		}
 		.toolbar-button.is-active {
 			background: var(--la-active);
 			color: var(--la-text);
