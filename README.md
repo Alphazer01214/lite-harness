@@ -128,22 +128,6 @@ powershell -File scripts\build.ps1
 - **WebUI**：基于 Custom Elements 和 Lit 构建。
 - **Models**：任意 OpenAI 兼容端点，包括本地模型。
 
-## 文档
-
-- [AGENTS.md](AGENTS.md)：协作入口与按需阅读指引
-- [BENCHMARK.md](BENCHMARK.md)：评测规程与[历史测试批次](docs/testing/)
-- [专题调研](docs/research/)
-
-- [ARCHITECTURE.md](ARCHITECTURE.md)：平台结构
-- [CONTEXT.md](CONTEXT.md)：平台术语
-- [CONSTRAINT.md](CONSTRAINT.md)：协作规则
-- [site/architecture.html](site/architecture.html)：架构与术语（站点版）
-- [pluginsdk/](pluginsdk/)：Go 插件 SDK
-- [plugins/file-tools/](plugins/file-tools/)：参考插件
-- `plugins/<name>/README.md`：插件契约
-
-
-
 ---
 
 如果 Lite Harness 对你有用，欢迎点一个 Star。
