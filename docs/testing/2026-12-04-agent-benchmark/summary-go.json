@@ -1,0 +1,73 @@
+{
+  "lang": "go",
+  "pass_1_only": 5,
+  "pass_at_2": 5,
+  "total": 5,
+  "tasks": [
+    {
+      "task": "beer-song",
+      "lang": "go",
+      "pass_1": true,
+      "pass_2": false,
+      "pass_at_2": true,
+      "turns": 1,
+      "steps": 8,
+      "tool_calls": 9,
+      "tool_errors": 0,
+      "total_tokens": 109093,
+      "wall_ms": 0
+    },
+    {
+      "task": "bottle-song",
+      "lang": "go",
+      "pass_1": true,
+      "pass_2": false,
+      "pass_at_2": true,
+      "turns": 1,
+      "steps": 7,
+      "tool_calls": 10,
+      "tool_errors": 1,
+      "total_tokens": 70578,
+      "wall_ms": 0
+    },
+    {
+      "task": "bowling",
+      "lang": "go",
+      "pass_1": true,
+      "pass_2": false,
+      "pass_at_2": true,
+      "turns": 1,
+      "steps": 7,
+      "tool_calls": 8,
+      "tool_errors": 1,
+      "total_tokens": 101762,
+      "wall_ms": 0
+    },
+    {
+      "task": "connect",
+      "lang": "go",
+      "pass_1": true,
+      "pass_2": false,
+      "pass_at_2": true,
+      "turns": 1,
+      "steps": 6,
+      "tool_calls": 7,
+      "tool_errors": 0,
+      "total_tokens": 55428,
+      "wall_ms": 0
+    },
+    {
+      "task": "crypto-square",
+      "lang": "go",
+      "pass_1": true,
+      "pass_2": false,
+      "pass_at_2": true,
+      "turns": 1,
+      "steps": 6,
+      "tool_calls": 6,
+      "tool_errors": 0,
+      "total_tokens": 65748,
+      "wall_ms": 0
+    }
+  ]
+}

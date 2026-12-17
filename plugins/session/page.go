@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"sort"
 )
@@ -26,10 +25,10 @@ const pageBytes = 8 << 20
 func (s *store) page(ctx context.Context, req factsReq, messages bool) (*factsResp, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.f == nil {
-		return nil, fmt.Errorf("session is closed")
+	if err := s.ensureOpen(); err != nil {
+		return nil, err
 	}
-	out := &factsResp{Facts: []Fact{}, NextSeq: s.nextSeq, Total: s.factCnt}
+	out := &factsResp{HistoryID: s.historyID, Facts: []Fact{}, NextSeq: s.nextSeq, Total: s.factCnt}
 	if messages {
 		out.Total = s.messageCnt
 	}

@@ -10,6 +10,7 @@ import (
 )
 
 type plugin struct {
+	slots  pluginsdk.Limiter[string]
 	mu     sync.Mutex
 	sdk    *pluginsdk.Plugin
 	cfg    config

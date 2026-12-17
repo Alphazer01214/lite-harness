@@ -14,7 +14,8 @@ const (
 )
 
 type config struct {
-	MaxDepth int `json:"max_depth"`
+	MaxConcurrentRuns int `json:"max_concurrent_runs,omitempty"`
+	MaxDepth          int `json:"max_depth"`
 }
 
 func defaultConfig() config {
@@ -35,7 +36,7 @@ func loadConfig(path string) (config, error) {
 		return cfg, err
 	}
 	if raw.MaxDepth == 0 {
-		return cfg, nil
+		raw.MaxDepth = defaultMaxDepth
 	}
 	if err := raw.validate(); err != nil {
 		return cfg, err
@@ -79,7 +80,17 @@ func saveConfig(path string, cfg config) error {
 	return os.Rename(tempPath, path)
 }
 
+func (c config) concurrentRuns() int {
+	if c.MaxConcurrentRuns == 0 {
+		return 8
+	}
+	return c.MaxConcurrentRuns
+}
+
 func (c config) validate() error {
+	if c.MaxConcurrentRuns < 0 {
+		return fmt.Errorf("max_concurrent_runs must be non-negative")
+	}
 	if c.MaxDepth < 1 || c.MaxDepth > maxAllowedDepth {
 		return fmt.Errorf("max_depth must be between 1 and %d", maxAllowedDepth)
 	}

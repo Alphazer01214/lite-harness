@@ -129,6 +129,7 @@ func projectMessages(facts []sessionFact) []pluginsdk.ChatMessage {
 			}
 		}
 		messages = append(messages, pluginsdk.ChatMessage{
+			ID:         fact.CustomID,
 			Seq:        fact.Seq,
 			Role:       fact.Role,
 			Text:       fact.TextContent,
@@ -453,7 +454,11 @@ func messageHash(messages []pluginsdk.ChatMessage) string {
 	for _, message := range messages {
 		fmt.Fprintf(hash, "%s\x00%s\x00%s\x00", message.Role, message.Text, message.ToolCallID)
 		for _, call := range message.ToolCalls {
-			fmt.Fprintf(hash, "%s\x00%s\x00", call.FunctionCall.Name, string(call.FunctionCall.Arguments))
+			fmt.Fprintf(hash, "%s\x00%s\x00%s\x00", call.ID, call.FunctionCall.Name, string(call.FunctionCall.Arguments))
+		}
+		for _, file := range message.Files {
+			fmt.Fprintf(hash, "%s\x00%s\x00%d\x00", file.Mime, file.URL, len(file.Data))
+			hash.Write(file.Data)
 		}
 		hash.Write([]byte{0x01})
 	}

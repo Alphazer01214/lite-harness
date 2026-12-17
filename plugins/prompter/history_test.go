@@ -104,3 +104,55 @@ func TestStablePlanPrefixAndRepeatedOutput(t *testing.T) {
 		t.Fatal("incorrect tool output reference")
 	}
 }
+
+func TestIncrementalHistoryAndRollback(t *testing.T) {
+	var c historyCache
+	load := func(after int, page factsResp) []sessionFact {
+		t.Helper()
+		got, err := c.load("s", func(req factsReq) (factsResp, error) {
+			if req.AfterSeq != after {
+				t.Fatalf("after = %d, want %d", req.AfterSeq, after)
+			}
+			return page, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	first := load(0, factsResp{HistoryID: "a", NextSeq: 4, Facts: []sessionFact{
+		{Seq: 1, Type: factTypeMessage, TextContent: "first"}, {Seq: 2, Type: factTypePlan},
+	}})
+	second := load(3, factsResp{HistoryID: "a", NextSeq: 7, Facts: []sessionFact{
+		{Seq: 4, Type: factTypePlan}, {Seq: 5, Type: factTypePlan}, {Seq: 6, Type: factTypeMessage},
+	}})
+	if len(first) != 2 || first[1].Seq != 2 || len(second) != 3 || second[1].Seq != 5 {
+		t.Fatalf("bad merge %+v", second)
+	}
+	var cursors []int
+	got, err := c.load("s", func(req factsReq) (factsResp, error) {
+		cursors = append(cursors, req.AfterSeq)
+		return factsResp{HistoryID: "b", NextSeq: 7, Facts: []sessionFact{{Seq: 6, Type: factTypeMessage, TextContent: "replaced"}}}, nil
+	})
+	if err != nil || !slices.Equal(cursors, []int{6, 0}) || len(got) != 1 || got[0].TextContent != "replaced" {
+		t.Fatalf("rollback %+v %v %v", got, cursors, err)
+	}
+	if _, ok := extendHistory(c.entries["s"], factsResp{NextSeq: 8, Facts: []sessionFact{{Seq: 7, Type: factTypeContextCompaction}}}); ok {
+		t.Fatal("must rebuild on compaction")
+	}
+}
+
+func TestHistoryCacheBudgetAndAttachments(t *testing.T) {
+	var c historyCache
+	entry := historyEntry{id: "a", next: 2, facts: []sessionFact{{Seq: 1, TextContent: strings.Repeat("s", 1<<20)}}}
+	for i := range 100 {
+		c.save(string(rune(i+1)), entry)
+	}
+	if c.bytes > historyBudget || len(c.entries) >= historySessions {
+		t.Fatal("unbounded history")
+	}
+	c.save("binary", historyEntry{id: "test", next: 2, facts: []sessionFact{{Files: []pluginsdk.File{{Data: []byte("x")}}}}})
+	if _, ok := c.entries["binary"]; ok {
+		t.Fatal("attachment retained")
+	}
+}

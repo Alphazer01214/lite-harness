@@ -6,7 +6,7 @@
 
 **轻量化、可扩展的 Harness 框架。**
 
-在浏览器里对话、调用工具、派子代理、看 Git diff。工作区留在本机，能力来自 12 个原生插件。
+在浏览器里对话、调用工具、派子代理、看 Git diff。工作区留在本机，能力来自 13 个原生插件。
 
 [开发](#开发) · [核心特性](#核心特性) · [插件 SDK](#插件-sdk) · [界面](#界面) · [文档](#文档)
 
@@ -14,7 +14,7 @@
 
 ![Lite Harness 界面](site/assets/screenshots/app-session.png)
 
-Lite Harness 是一个用 Go 写的 Harness 框架。Host 只负责启动插件、路由消息和提供 UI 壳；对话、模型、文件、命令、Python、Git、子代理都在进程外原生插件里。
+Lite Harness 是一个用 Go 写的 Harness 框架。Host 只负责启动插件、路由消息和提供 UI 壳；对话、模型、文件、命令、Python、Git、子代理、代码地图都在进程外原生插件里。
 
 ## 核心特性
 
@@ -23,6 +23,7 @@ Lite Harness 是一个用 Go 写的 Harness 框架。Host 只负责启动插件�
 - **上下文压缩**：长会话自动压缩，切点不打断工具调用。
 - **子代理**：把自足任务派给独立子会话，父会话不被过程污染。
 - **Git 面板**：分支、状态、逐行 diff，只做本地操作。
+- **代码地图**：按包、文件、符号展示热力图和依赖关系，在图上圈选修改范围并生成提示词；通过 `code_explore` / `code_impact` 向模型提供结构查询。
 - **MCP / Skills**：外部工具和内置工具进入同一套目录与裁决。
 - **插件 SDK**：用 Go 和 pluginsdk 写独立进程插件，通过 capability.method 接入，不需要改 Host。
 
@@ -124,10 +125,14 @@ powershell -File scripts\build.ps1
 
 - **Host**：Go 1.25，薄内核，负责插件生命周期、Frame 路由和 WebUI 壳。
 - **Plugins**：pluginsdk + 独立进程，stdio 上的长度前缀 JSON Frame。
-- **WebUI**：浏览器里的原生 Custom Elements，无前端框架。
+- **WebUI**：基于 Custom Elements 和 Lit 构建。
 - **Models**：任意 OpenAI 兼容端点，包括本地模型。
 
 ## 文档
+
+- [AGENTS.md](AGENTS.md)：协作入口与按需阅读指引
+- [BENCHMARK.md](BENCHMARK.md)：评测规程与[历史测试批次](docs/testing/)
+- [专题调研](docs/research/)
 
 - [ARCHITECTURE.md](ARCHITECTURE.md)：平台结构
 - [CONTEXT.md](CONTEXT.md)：平台术语

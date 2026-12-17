@@ -28,10 +28,12 @@ const (
 // fromWebUI 由前端发出的请求，包括 session 等相关信息
 // 这些状态均由 session 启动过程发送到前端
 type fromWebUI struct {
-	Workspace string `json:"workspace"`
-	SessionId string `json:"session_id"`
-	UserInput string `json:"user_input"`
-	Model     string `json:"model,omitempty"`
+	CompactResult bool   `json:"compact_result,omitempty"`
+	FinalOnly     bool   `json:"final_only,omitempty"`
+	Workspace     string `json:"workspace"`
+	SessionId     string `json:"session_id"`
+	UserInput     string `json:"user_input"`
+	Model         string `json:"model,omitempty"`
 	// RequestID 是前端为一次发送生成的幂等键，写入 user/assistant fact
 	// 的 meta，供 UI 对账 pending echo 与流式草稿。
 	RequestID string `json:"request_id,omitempty"`
@@ -111,6 +113,7 @@ type llmStreamReq struct {
 }
 
 type llmStreamMeta struct {
+	FinalOnly bool   `json:"final_only,omitempty"`
 	SessionId string `json:"session_id,omitempty"`
 	TurnId    string `json:"turn_id,omitempty"`
 	Workspace string `json:"workspace,omitempty"`
@@ -150,10 +153,11 @@ type usageMeta struct {
 }
 
 type turnResp struct {
-	SessionId string                  `json:"session_id"`
-	Model     string                  `json:"model,omitempty"`
-	Messages  []pluginsdk.ChatMessage `json:"messages"`
-	Seqs      []int                   `json:"seqs"`
+	AssistantCount int                     `json:"assistant_count,omitempty"`
+	SessionId      string                  `json:"session_id"`
+	Model          string                  `json:"model,omitempty"`
+	Messages       []pluginsdk.ChatMessage `json:"messages"`
+	Seqs           []int                   `json:"seqs"`
 }
 
 type loopStartedEvent struct {

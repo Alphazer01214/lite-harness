@@ -31,6 +31,12 @@
         ]
       },
       {
+        "key": "max_concurrent_tools",
+        "label": "跨会话工具并发上限",
+        "type": "number",
+        "description": "每个 Agent 实例共享，默认 32。子代理单独计数。"
+      },
+      {
         "key": "max_parallel_tools",
         "label": "最大并行工具数",
         "type": "number",

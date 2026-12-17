@@ -1,4 +1,5 @@
 {
+  "max_concurrent_tools": 32,
   "max_steps": 128,
   "tool_parallelism": "auto",
   "max_parallel_tools": 4,

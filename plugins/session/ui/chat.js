@@ -14,6 +14,8 @@ import {
 	on,
 	init,
 	resync as storeResync,
+	refreshCurrent,
+	applySessionChanges,
 	sendTurn,
 	stopTurn,
 	pendingFollowUps,
@@ -363,6 +365,8 @@ export class SessionChat extends PluginElement {
 	#needsBottom = false;
 	#dirty = false;
 	#observer = null;
+	#scrollResize = null;
+	#scrollFrame = 0;
 	#appliedInputKey = null;
 	#unboundTurn = null;
 	#ui = null;
@@ -398,6 +402,21 @@ export class SessionChat extends PluginElement {
 		window.addEventListener("liteharness:settings-saved", this.settingsSaved);
 		this.#observer = new MutationObserver(() => this.#onVisibility());
 		this.#observer.observe(this, { attributes: true, attributeFilter: ["hidden"] });
+		// 切换窄屏面板、拖动侧栏和输入框增高都会改变阅读区尺寸。
+		let lastWidth = 0;
+		this.#scrollResize = new ResizeObserver(([entry]) => {
+			const { width, height } = entry.contentRect;
+			if (width !== lastWidth) {
+				lastWidth = width;
+				if (width) this.autosize();
+			}
+			if (!width || !height) return;
+			if (this.pinned) this.#scrollToBottom();
+			else this.#onScroll();
+		});
+		this.updateComplete.then(() => {
+			if (this.isConnected) this.#scrollResize?.observe(this.#scrollEl());
+		});
 		this.addEventListener("liteharness:tab-show", this.#onVisibility);
 		this.#sync();
 		init();
@@ -409,10 +428,18 @@ export class SessionChat extends PluginElement {
 		this.removeEventListener("liteharness:tab-show", this.#onVisibility);
 		this.#observer?.disconnect();
 		this.#observer = null;
+		this.#scrollResize?.disconnect();
+		this.#scrollResize = null;
+		cancelAnimationFrame(this.#scrollFrame);
+		this.#scrollFrame = 0;
 		this.#stopTick();
 		for (const off of this.off) off();
 		this.off = [];
 		super.disconnectedCallback();
+	}
+
+	setData(batch) {
+		applySessionChanges(batch);
 	}
 
 	resync() {
@@ -574,6 +601,9 @@ export class SessionChat extends PluginElement {
 				<div class="stage">
 					<div class="scroll" @scroll=${this.#onScroll}>
 						<div class="column" @click=${this.#onColumnClick}>
+							${state.sessionId && !state.messages.length && state.loading.messages
+								? html`<div class="loading-history" role="status">正在加载会话…</div>`
+								: nothing}
 							${items.empty ? this.#emptyTpl() : html`
 								${items.hidden || items.serverMore ? this.#earlierTpl(items.hidden, items.serverMore) : nothing}
 								${repeat(items.items, (item) => item.key, (item) => this.#itemTpl(item))}
@@ -630,7 +660,7 @@ export class SessionChat extends PluginElement {
 		const meta = state.meta;
 		const title = String(meta?.title || "").trim() || "新会话";
 		const workspace = workspaceLabel(meta?.workspace || state.workspace);
-		const count = state.messageCount || state.messages.length;
+		const count = state.messageCount || state.messages.length || meta?.message_count || 0;
 		const usage = meta?.session_usage;
 		const cache = usage?.cache_hit_percent == null ? "缓存未上报" : `缓存命中 ${usage.cache_hit_percent}%`;
 		const details = usage ? [
@@ -711,6 +741,7 @@ export class SessionChat extends PluginElement {
 		const options = this.#modelOptions(selected);
 		const vision = modelSupportsVision(selectedModelForTurn());
 		const rollback = Number(state.pendingRollbackSeq) || 0;
+		const target = rollback ? state.messages.find(message => Number(message.seq) === rollback) : null;
 		const queueable = turn?.status === "streaming" && turn.sessionId && !rollback && !this.attachments.length;
 		const hint = !busy ? "Enter 发送" : queueable ? "Enter 排队追问" : "本轮结束后可发送";
 		return html`
@@ -718,8 +749,11 @@ export class SessionChat extends PluginElement {
 				${this.#followUpsTpl()}
 				<div class="card">
 					${rollback ? html`
-						<div class="rollback-banner">
-							<span class="rollback-text">回退模式：发送后将丢弃 #${rollback} 之后的内容</span>
+						<div class="rollback-banner" role="alert">
+							<div class="rollback-text">
+								<strong>发送后将丢弃此消息之后的记录</strong>
+								<div>#${rollback} ${target?.text || (target?.files?.length ? "图片消息" : "")}</div>
+							</div>
 							<button class="rollback-cancel" type="button" @click=${this.#onCancelRollback}>取消</button>
 						</div>
 					` : nothing}
@@ -812,6 +846,18 @@ export class SessionChat extends PluginElement {
 	}
 
 	#emptyTpl() {
+		if (state.sessionId) {
+			if (state.loading.messages) return nothing;
+			if (state.error || state.meta?.message_count > 0) {
+				return html`<div class="empty" role="status">
+					<p>未能加载会话消息</p>
+					<button type="button" class="chip" @click=${() => {
+						clearError();
+						void refreshCurrent({ snapshot: true });
+					}}>重新加载</button>
+				</div>`;
+			}
+		}
 		const label = workspaceLabel(state.meta?.workspace || state.workspace);
 		return this.#cachedRow("empty", null, label, () => html`
 			<div class="empty">
@@ -1005,9 +1051,10 @@ export class SessionChat extends PluginElement {
 			}
 			const img = el("img", {
 				class: "msg-image",
-				src,
 				alt: String(file?.name || "图片"),
 				loading: "lazy",
+				decoding: "async",
+				src,
 			});
 			const button = el("button", {
 				class: "msg-image-button",
@@ -1196,7 +1243,13 @@ export class SessionChat extends PluginElement {
 		} else {
 			draft.textNode.appendData(detail.delta);
 		}
-		if (this.pinned) this.#scrollToBottom();
+		// 同一帧内的多个流片段共用一次布局读取。
+		if (this.pinned && !this.#scrollFrame) {
+			this.#scrollFrame = requestAnimationFrame(() => {
+				this.#scrollFrame = 0;
+				if (this.pinned && this.#draft === draft) this.#scrollToBottom();
+			});
+		}
 	}
 
 	draftStatusText(turn) {
@@ -1262,7 +1315,7 @@ export class SessionChat extends PluginElement {
 
 	#onScroll = () => {
 		const scroll = this.#scrollEl();
-		if (!scroll) return;
+		if (!scroll?.clientHeight) return;
 		const distance = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
 		const pinned = distance < 80;
 		if (pinned !== this.pinned) {
@@ -1317,8 +1370,13 @@ export class SessionChat extends PluginElement {
 	};
 
 	#onKeydown = (event) => {
-		if (event.key !== "Enter" || event.shiftKey) return;
 		if (event.isComposing || event.keyCode === 229) return;
+		if (event.key === "Escape" && state.pendingRollbackSeq) {
+			event.preventDefault();
+			cancelRollback();
+			return;
+		}
+		if (event.key !== "Enter" || event.shiftKey) return;
 		event.preventDefault();
 		this.#send();
 	};

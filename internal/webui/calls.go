@@ -11,7 +11,9 @@ import (
 const (
 	// A finished call stays attachable for a while so a reload can collect its
 	// result without racing the browser response.
-	defaultCallTTL = 10 * time.Minute
+	defaultCallTTL         = 10 * time.Minute
+	defaultCompletedBudget = 64 << 20
+	maxCompletedCalls      = 1024
 	// Buffers are bounded per call: long turns keep only the newest events and
 	// report truncation to late attachers.
 	defaultCallMaxEvents = 8192
@@ -30,7 +32,8 @@ type callEvent struct {
 }
 
 type callSubscriber struct {
-	ch chan callEvent
+	resultOnly bool
+	ch         chan callEvent
 }
 
 // callRecord is the host-side memory of one browser-initiated call. It is
@@ -100,21 +103,25 @@ type callAttachSnapshot struct {
 // events are removed as soon as they finish: unary capability calls have
 // nothing worth attaching to.
 type callHub struct {
-	mu        sync.Mutex
-	calls     map[string]*callRecord
-	ttl       time.Duration
-	maxEvents int
-	maxBytes  int
-	onFinish  func(*callRecord)
+	completed       []*callRecord
+	completedBytes  int
+	completedBudget int
+	mu              sync.Mutex
+	calls           map[string]*callRecord
+	ttl             time.Duration
+	maxEvents       int
+	maxBytes        int
+	onFinish        func(*callRecord)
 }
 
 func newCallHub(onFinish func(*callRecord)) *callHub {
 	return &callHub{
-		calls:     make(map[string]*callRecord),
-		ttl:       defaultCallTTL,
-		maxEvents: defaultCallMaxEvents,
-		maxBytes:  defaultCallMaxBytes,
-		onFinish:  onFinish,
+		calls:           make(map[string]*callRecord),
+		ttl:             defaultCallTTL,
+		completedBudget: defaultCompletedBudget,
+		maxEvents:       defaultCallMaxEvents,
+		maxBytes:        defaultCallMaxBytes,
+		onFinish:        onFinish,
 	}
 }
 
@@ -184,17 +191,37 @@ func (h *callHub) finish(rec *callRecord, frame *protocol.Frame, failed bool) {
 		h.mu.Unlock()
 		return
 	}
+	// Finalized records are immutable. Keep an eviction queue so the normal
+	// request path never needs to lock and scan every active call.
+	h.mu.Lock()
+	if h.calls[rec.id] == rec {
+		h.completed = append(h.completed, rec)
+		h.completedBytes += rec.retainedBytes()
+		h.cleanupLocked(time.Now())
+	}
+	h.mu.Unlock()
 	if broadcast && h.onFinish != nil {
 		h.onFinish(rec)
 	}
 }
 
 func (h *callHub) cleanupLocked(now time.Time) {
-	for id, rec := range h.calls {
-		if rec.expired(now, h.ttl) {
-			delete(h.calls, id)
+	for len(h.completed) > 0 {
+		rec := h.completed[0]
+		if len(h.completed) <= maxCompletedCalls && h.completedBytes <= h.completedBudget && !rec.expired(now, h.ttl) {
+			break
+		}
+		h.completedBytes -= rec.retainedBytes()
+		h.completed[0] = nil
+		h.completed = h.completed[1:]
+		if h.calls[rec.id] == rec {
+			delete(h.calls, rec.id)
 		}
 	}
+}
+
+func (r *callRecord) retainedBytes() int {
+	return r.bytes + len(r.request) + frameBytes(r.final)
 }
 
 func (r *callRecord) summary() callSummary {
@@ -274,6 +301,7 @@ func (r *callRecord) appendFrame(frame *protocol.Frame) uint64 {
 func (r *callRecord) trimLocked() {
 	for len(r.events) > 0 && (len(r.events) > r.maxEvents || r.bytes > r.maxBytes) {
 		r.bytes -= frameBytes(r.events[0].Frame)
+		r.events[0] = callEvent{}
 		r.events = r.events[1:]
 		r.truncated = true
 	}
@@ -306,6 +334,9 @@ func (r *callRecord) finish(frame *protocol.Frame, failed bool) (broadcast, trac
 
 func (r *callRecord) fanoutLocked(event callEvent) {
 	for sub := range r.subs {
+		if sub.resultOnly && !event.Final {
+			continue
+		}
 		select {
 		case sub.ch <- event:
 		default:
@@ -327,12 +358,15 @@ func (r *callRecord) fanoutLocked(event callEvent) {
 // seq, and a live channel while the call is running. after=0 replays every
 // retained event.
 func (r *callRecord) attach(after uint64) (callAttachSnapshot, <-chan callEvent, func()) {
+	return r.attachMode(after, false)
+}
+
+func (r *callRecord) attachMode(after uint64, resultOnly bool) (callAttachSnapshot, <-chan callEvent, func()) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	snap := callAttachSnapshot{
 		Capability: r.capability,
 		Method:     r.method,
-		Request:    append(json.RawMessage(nil), r.request...),
 		SessionID:  r.sessionID,
 		Status:     r.status,
 		StartedAt:  r.startedAt,
@@ -342,15 +376,20 @@ func (r *callRecord) attach(after uint64) (callAttachSnapshot, <-chan callEvent,
 		Truncated:  r.truncated,
 		Final:      cloneFrame(r.final),
 	}
-	for _, event := range r.events {
-		if after == 0 || event.Seq > after {
-			snap.Replay = append(snap.Replay, event)
+	capacity := 1
+	if !resultOnly {
+		capacity = defaultCallSubscriberBuffer
+		snap.Request = append(json.RawMessage(nil), r.request...)
+		for _, event := range r.events {
+			if after == 0 || event.Seq > after {
+				snap.Replay = append(snap.Replay, event)
+			}
 		}
 	}
 	if r.status != "running" || r.closed {
 		return snap, nil, func() {}
 	}
-	sub := &callSubscriber{ch: make(chan callEvent, defaultCallSubscriberBuffer)}
+	sub := &callSubscriber{resultOnly: resultOnly, ch: make(chan callEvent, capacity)}
 	r.subs[sub] = struct{}{}
 	cancel := func() {
 		r.mu.Lock()

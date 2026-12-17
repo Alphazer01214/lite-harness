@@ -1,0 +1,87 @@
+{
+  "tiers": [
+    {
+      "rate": 50,
+      "concurrency": 4,
+      "count": 10000,
+      "elapsedMs": 199993,
+      "achievedRate": 50,
+      "latencyMs": {
+        "n": 10000,
+        "min": 0,
+        "max": 39,
+        "avg": 1.03,
+        "p50": 1,
+        "p95": 2,
+        "p99": 2
+      },
+      "p95Ratio": 2,
+      "failures": 0,
+      "seq": {
+        "min": 2,
+        "max": 10001,
+        "gaps": 0,
+        "duplicates": 0
+      }
+    },
+    {
+      "rate": 200,
+      "concurrency": 8,
+      "count": 10000,
+      "elapsedMs": 49996,
+      "achievedRate": 200.02,
+      "latencyMs": {
+        "n": 10000,
+        "min": 0,
+        "max": 25,
+        "avg": 0.91,
+        "p50": 1,
+        "p95": 2,
+        "p99": 2
+      },
+      "p95Ratio": 2,
+      "failures": 0,
+      "seq": {
+        "min": 10002,
+        "max": 20001,
+        "gaps": 0,
+        "duplicates": 0
+      }
+    },
+    {
+      "rate": 1000,
+      "concurrency": 32,
+      "count": 10000,
+      "elapsedMs": 10008,
+      "achievedRate": 999.2,
+      "latencyMs": {
+        "n": 10000,
+        "min": 0,
+        "max": 55,
+        "avg": 1.53,
+        "p50": 1,
+        "p95": 3,
+        "p99": 4
+      },
+      "p95Ratio": 3,
+      "failures": 0,
+      "seq": {
+        "min": 20002,
+        "max": 30001,
+        "gaps": 0,
+        "duplicates": 0
+      }
+    }
+  ],
+  "expectedFacts": 30001,
+  "factCount": 30001,
+  "messageCount": 30000,
+  "nextSeq": 30002,
+  "ui": {
+    "connections": 4,
+    "envelopeTypes": {
+      "hello": 4,
+      "ping": 68
+    }
+  }
+}

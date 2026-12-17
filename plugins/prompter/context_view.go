@@ -135,36 +135,23 @@ func (p *plugin) deriveContextView(ctx context.Context, sessionID string) (conte
 	}
 
 	model := strings.TrimSpace(info.Model)
-	baseline, err := p.baselineFacts(info.Workspace, model, runtimeHints{})
+	baseline, err := p.renderBaseline(ctx, info.Workspace, model)
 	if err != nil {
 		return contextView{}, err
 	}
 
-	snapshotBaseline := baseline
-	system := latestFact(facts, factTypeSystemPrompt)
-	runtime := latestFact(facts, factTypeRuntimeContext)
-	if system != nil && runtime != nil {
-		snapshotBaseline = []factIn{
-			{Type: factTypeSystemPrompt, TextContent: system.TextContent},
-			{Type: factTypeRuntimeContext, TextContent: runtime.TextContent},
-		}
-	} else {
-		for _, fact := range baseline {
-			facts = append(facts, sessionFact{
-				Type:        fact.Type,
-				Role:        fact.Role,
-				TextContent: fact.TextContent,
-				Meta:        fact.Meta,
-			})
-		}
-	}
-
+	facts = previewBaseline(facts, baseline)
 	tools, err := p.modelTools(ctx)
 	if err != nil {
 		return contextView{}, err
 	}
-	messages := projectMessages(facts)
-	snapshot := buildSnapshotMeta(sessionID, model, snapshotBaseline, messages, tools)
+	o, err := overridesFrom(facts)
+	if err != nil {
+		return contextView{}, err
+	}
+	tools = o.tools(tools)
+	visible, messages := o.messages(facts, p.currentConfig().maxContextImages())
+	snapshot := buildSnapshotMeta(sessionID, model, effectiveBaseline(visible), messages, tools)
 	view := buildContextView("derived", sessionID, "", model, messages, tools, snapshot)
 	if info.LatestUsage == nil {
 		info.LatestUsage = usageFromFacts(facts)
@@ -266,7 +253,7 @@ func buildContextView(
 			Text:       text,
 			Reasoning:  message.Reasoning,
 			Truncated:  truncated,
-			Files:      message.Files,
+			Files:      contextFilePreviews(message.Files),
 			ToolCalls:  message.ToolCalls,
 			ToolCallID: message.ToolCallID,
 		})
@@ -279,6 +266,26 @@ func buildContextView(
 		})
 	}
 	return view
+}
+
+// 面板只显示附件信息。复制描述符，避免修改发往模型的原始附件。
+func contextFilePreviews(files []pluginsdk.File) []pluginsdk.File {
+	if len(files) == 0 {
+		return nil
+	}
+	preview := make([]pluginsdk.File, len(files))
+	for i, file := range files {
+		if len(file.Data) > 0 {
+			file.Data = nil
+			file.Omitted = true
+		}
+		if url := strings.TrimSpace(file.URL); len(url) >= 5 && strings.EqualFold(url[:5], "data:") {
+			file.URL = ""
+			file.Omitted = true
+		}
+		preview[i] = file
+	}
+	return preview
 }
 
 func emptyContextView() contextView {

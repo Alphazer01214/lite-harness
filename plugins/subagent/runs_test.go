@@ -132,3 +132,12 @@ func TestListRunsKeepsUnfinishedEntryRunning(t *testing.T) {
 		t.Fatalf("runs = %+v", out.Runs)
 	}
 }
+
+func TestDockReadsRunsWithoutPerChildCalls(t *testing.T) {
+	sdk := &fakeSDK{handler: runsHandler(t)}
+	p := newPlugin(sdk, config{MaxDepth: 1})
+	out, err := p.loadRuns(context.Background(), "", runsReq{SessionID: "s-parent", SummaryOnly: true})
+	if err != nil || len(out.Runs) != 3 || len(sdk.callsOf("session", "info")) != 0 {
+		t.Fatalf("dock %+v %v", out, err)
+	}
+}

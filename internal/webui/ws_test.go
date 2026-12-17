@@ -353,3 +353,40 @@ func TestWSServerCloseRetiresConnections(t *testing.T) {
 		t.Fatal("connection survived server shutdown")
 	}
 }
+
+func TestWSBackgroundResultAndResume(t *testing.T) {
+	s := NewServer(nil, nil)
+	server := httptest.NewServer(s.Handler())
+	defer server.Close()
+	conn := dialWS(t, server.URL)
+	readWS(t, conn)
+	rec := s.callHub.begin("bg", "test", "stream", json.RawMessage(`{"data":"large"}`), nil)
+	rec.appendFrame(eventFrame(1, "a"))
+	quiet := func() {
+		writeWS(t, conn, map[string]any{"type": "subscribe", "channel": "call:bg", "result_only": true})
+		if m := readWS(t, conn); m["type"] != "replay" || m["request"] != nil {
+			t.Fatal(m)
+		}
+		if m := readWS(t, conn); m["type"] != "replay_end" {
+			t.Fatal(m)
+		}
+	}
+	quiet()
+	rec.appendFrame(eventFrame(2, "b"))
+	subscribeWS(t, conn, "call:bg", 1)
+	if m := readWS(t, conn); m["type"] != "replay" {
+		t.Fatal(m)
+	}
+	if m := readWS(t, conn); m["type"] != "event" || m["seq"] != float64(2) {
+		t.Fatal(m)
+	}
+	if m := readWS(t, conn); m["type"] != "replay_end" {
+		t.Fatal(m)
+	}
+	quiet()
+	rec.appendFrame(eventFrame(3, "c"))
+	s.callHub.finish(rec, finalFrame(`{"ok":true}`), false)
+	if m := readWS(t, conn); m["type"] != "result" {
+		t.Fatal(m)
+	}
+}

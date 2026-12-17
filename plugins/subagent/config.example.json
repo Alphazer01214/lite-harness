@@ -1,3 +1,4 @@
 {
+  "max_concurrent_runs": 8,
   "max_depth": 1
 }

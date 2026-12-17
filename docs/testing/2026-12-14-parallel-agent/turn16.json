@@ -1,0 +1,130 @@
+[
+  {
+    "stop": false,
+    "status": "finished",
+    "code": "",
+    "ms": 2754,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": true,
+    "status": "failed",
+    "code": "call_cancelled",
+    "ms": 780,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": false,
+    "status": "finished",
+    "code": "",
+    "ms": 18442,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": true,
+    "status": "failed",
+    "code": "call_cancelled",
+    "ms": 780,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": false,
+    "status": "finished",
+    "code": "",
+    "ms": 3850,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": true,
+    "status": "failed",
+    "code": "call_cancelled",
+    "ms": 780,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": false,
+    "status": "finished",
+    "code": "",
+    "ms": 2557,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": true,
+    "status": "failed",
+    "code": "call_cancelled",
+    "ms": 780,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": false,
+    "status": "finished",
+    "code": "",
+    "ms": 5607,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": true,
+    "status": "failed",
+    "code": "call_cancelled",
+    "ms": 780,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": false,
+    "status": "finished",
+    "code": "",
+    "ms": 8403,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": true,
+    "status": "failed",
+    "code": "call_cancelled",
+    "ms": 780,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": false,
+    "status": "finished",
+    "code": "",
+    "ms": 3562,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": true,
+    "status": "failed",
+    "code": "call_cancelled",
+    "ms": 780,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": false,
+    "status": "finished",
+    "code": "",
+    "ms": 7428,
+    "dups": 0,
+    "events": 2
+  },
+  {
+    "stop": true,
+    "status": "failed",
+    "code": "call_cancelled",
+    "ms": 780,
+    "dups": 0,
+    "events": 2
+  }
+]

@@ -14,6 +14,7 @@ type plugin struct {
 	cfg        config
 	configPath string
 
+	history     historyCache
 	contextMu   sync.Mutex
 	contexts    map[string]contextCacheEntry
 	lastContext string

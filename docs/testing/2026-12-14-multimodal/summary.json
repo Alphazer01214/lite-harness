@@ -1,0 +1,216 @@
+{
+  "phases": {
+    "serial": {
+      "n": 3,
+      "images": 3,
+      "errors": 0,
+      "intact": 3,
+      "format_matches": 3,
+      "digit_matches": 3,
+      "event_gaps": 0,
+      "tokens": 19422,
+      "accepted_ms": {
+        "mean": 34.1,
+        "median": 36.2,
+        "p95": 36.4
+      },
+      "first_chunk_ms": {
+        "mean": 1924.1,
+        "median": 1978.0,
+        "p95": 2038.2
+      },
+      "first_content_ms": {
+        "mean": 2118.5,
+        "median": 2038.2,
+        "p95": 2561.0
+      },
+      "total_ms": {
+        "mean": 2120.0,
+        "median": 2039.3,
+        "p95": 2562.6
+      },
+      "peak_rss": 974.75,
+      "peak_host": 53.02,
+      "peak_cores": 0.22,
+      "peak_handles": 7759,
+      "peak_threads": 454
+    },
+    "parallel4": {
+      "n": 4,
+      "images": 4,
+      "errors": 0,
+      "intact": 4,
+      "format_matches": 2,
+      "digit_matches": 4,
+      "event_gaps": 0,
+      "tokens": 26029,
+      "accepted_ms": {
+        "mean": 24.6,
+        "median": 25.15,
+        "p95": 26.5
+      },
+      "first_chunk_ms": {
+        "mean": 2687.4,
+        "median": 2387.8500000000004,
+        "p95": 3825.5
+      },
+      "first_content_ms": {
+        "mean": 3115.5,
+        "median": 2926.3999999999996,
+        "p95": 3825.5
+      },
+      "total_ms": {
+        "mean": 3117.2,
+        "median": 2928.0,
+        "p95": 3827.3
+      },
+      "peak_rss": 1047.85,
+      "peak_host": 81.61,
+      "peak_cores": 0.76,
+      "peak_handles": 7784,
+      "peak_threads": 456
+    },
+    "parallel8": {
+      "n": 8,
+      "images": 8,
+      "errors": 0,
+      "intact": 8,
+      "format_matches": 3,
+      "digit_matches": 8,
+      "event_gaps": 0,
+      "tokens": 52048,
+      "accepted_ms": {
+        "mean": 37.4,
+        "median": 35.55,
+        "p95": 51.7
+      },
+      "first_chunk_ms": {
+        "mean": 2787.6,
+        "median": 2798.8,
+        "p95": 3390.7
+      },
+      "first_content_ms": {
+        "mean": 3170.4,
+        "median": 3087.5,
+        "p95": 4308.6
+      },
+      "total_ms": {
+        "mean": 3178.8,
+        "median": 3105.6499999999996,
+        "p95": 4321.8
+      },
+      "peak_rss": 1159.96,
+      "peak_host": 122.21,
+      "peak_cores": 0.85,
+      "peak_handles": 7830,
+      "peak_threads": 452
+    },
+    "pair4": {
+      "n": 4,
+      "images": 8,
+      "errors": 0,
+      "intact": 4,
+      "format_matches": 4,
+      "digit_matches": 4,
+      "event_gaps": 0,
+      "tokens": 26556,
+      "accepted_ms": {
+        "mean": 49.5,
+        "median": 49.55,
+        "p95": 54.5
+      },
+      "first_chunk_ms": {
+        "mean": 5621.1,
+        "median": 5699.2,
+        "p95": 6695.9
+      },
+      "first_content_ms": {
+        "mean": 5621.1,
+        "median": 5699.2,
+        "p95": 6695.9
+      },
+      "total_ms": {
+        "mean": 5629.4,
+        "median": 5708.25,
+        "p95": 6697.6
+      },
+      "peak_rss": 1249.98,
+      "peak_host": 160.32,
+      "peak_cores": 1.13,
+      "peak_handles": 7824,
+      "peak_threads": 454
+    },
+    "large1": {
+      "n": 1,
+      "images": 1,
+      "errors": 0,
+      "intact": 1,
+      "format_matches": 0,
+      "digit_matches": 1,
+      "event_gaps": 0,
+      "tokens": 7422,
+      "accepted_ms": {
+        "mean": 95.4,
+        "median": 95.4,
+        "p95": 95.4
+      },
+      "first_chunk_ms": {
+        "mean": 9350.8,
+        "median": 9350.8,
+        "p95": 9350.8
+      },
+      "first_content_ms": {
+        "mean": 9965.5,
+        "median": 9965.5,
+        "p95": 9965.5
+      },
+      "total_ms": {
+        "mean": 9980.7,
+        "median": 9980.7,
+        "p95": 9980.7
+      },
+      "peak_rss": 1615.03,
+      "peak_host": 472.28,
+      "peak_cores": 1.04,
+      "peak_handles": 7810,
+      "peak_threads": 454
+    }
+  },
+  "samples": 201,
+  "initial": {
+    "epoch": 1797257963.392,
+    "rss": 1069.71,
+    "chrome": 719.99,
+    "host": 78.74,
+    "cores": 0.0,
+    "handles": 7739,
+    "threads": 452
+  },
+  "peak": {
+    "epoch": 1797258093.817,
+    "rss": 1615.03,
+    "chrome": 715.97,
+    "host": 472.28,
+    "cores": 0.32,
+    "handles": 7808,
+    "threads": 452
+  },
+  "cooldown_end": {
+    "epoch": 1797258163.391,
+    "rss": 1603.23,
+    "chrome": 715.09,
+    "host": 477.41,
+    "cores": 0.0,
+    "handles": 7770,
+    "threads": 461
+  },
+  "last": {
+    "epoch": 1797258270.955,
+    "rss": 1388.26,
+    "chrome": 712.95,
+    "host": 264.39,
+    "cores": 0.0,
+    "handles": 7766,
+    "threads": 454
+  }
+}

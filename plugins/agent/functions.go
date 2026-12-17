@@ -62,11 +62,13 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 		p.clearPlan(sessionID)
 	}
 
-	started, err := json.Marshal(loopStartedEvent{SessionId: sessionID, TurnId: turnID, RequestID: in.RequestID})
-	if err != nil {
-		return nil, err
+	if !in.FinalOnly {
+		started, err := json.Marshal(loopStartedEvent{SessionId: sessionID, TurnId: turnID, RequestID: in.RequestID})
+		if err != nil {
+			return nil, err
+		}
+		_ = p.sdk.EmitWithID(r.ID, "loop", "started", started)
 	}
-	_ = p.sdk.EmitWithID(r.ID, "loop", "started", started)
 
 	startedAt := time.Now()
 	startMeta, err := json.Marshal(turnStartMeta{
@@ -114,6 +116,7 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 
 	seqs := append([]int(nil), userSeqs...)
 	modelMessages := make([]pluginsdk.ChatMessage, 0)
+	assistantCount := 0
 	maxSteps := p.currentConfig().MaxSteps
 	checkpoints := newCheckpointTracker()
 	planSeq, planStep := 0, 0
@@ -152,11 +155,13 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 			progress.PlanTotal = total
 			progress.PlanDone = total - unfinished
 		}
-		if encoded, err := json.Marshal(progress); err == nil {
-			_ = p.sdk.EmitWithID(r.ID, "loop", "progress", encoded)
+		if !in.FinalOnly {
+			if encoded, err := json.Marshal(progress); err == nil {
+				_ = p.sdk.EmitWithID(r.ID, "loop", "progress", encoded)
+			}
 		}
 
-		reply, err := p.callLLM(turnCtx, r.ID, sessionID, turnID, workspace, model, budget)
+		reply, err := p.callLLM(turnCtx, r.ID, sessionID, turnID, workspace, model, budget, in.FinalOnly)
 		if err != nil {
 			return nil, err
 		}
@@ -207,14 +212,27 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 			return nil, err
 		}
 		seqs = append(seqs, usageSeqs...)
-		modelMessages = append(modelMessages, reply.Messages...)
+		if in.FinalOnly || in.CompactResult {
+			// All steps remain in the session log. Retain only the final answer.
+			for _, m := range reply.Messages {
+				if m.Role == pluginsdk.RoleAssistant {
+					assistantCount++
+				}
+			}
+			if len(toolCalls) == 0 {
+				modelMessages = compactAnswer(reply.Messages, in.FinalOnly)
+			}
+		} else {
+			modelMessages = append(modelMessages, reply.Messages...)
+		}
 
 		if len(toolCalls) == 0 {
 			return &turnResp{
-				SessionId: sessionID,
-				Model:     reply.Model,
-				Messages:  modelMessages,
-				Seqs:      seqs,
+				SessionId:      sessionID,
+				Model:          reply.Model,
+				Messages:       modelMessages,
+				AssistantCount: assistantCount,
+				Seqs:           seqs,
 			}, nil
 		}
 		if step == maxSteps {
@@ -317,14 +335,32 @@ func (p *plugin) appendFacts(ctx context.Context, sessionID string, facts []sess
 	return out.Seqs, nil
 }
 
+func compactAnswer(messages []pluginsdk.ChatMessage, finalOnly bool) []pluginsdk.ChatMessage {
+	for i := len(messages) - 1; i >= 0; i-- {
+		m := messages[i]
+		if finalOnly {
+			// Delegates accept only a completed last message.
+			if m.Role != pluginsdk.RoleAssistant || len(m.ToolCalls) > 0 {
+				return nil
+			}
+			return []pluginsdk.ChatMessage{{Role: m.Role, Text: m.Text}}
+		}
+		if m.Role == pluginsdk.RoleAssistant && (m.Text != "" || m.Reasoning != "") {
+			return []pluginsdk.ChatMessage{{Role: m.Role, Text: m.Text, Reasoning: m.Reasoning}}
+		}
+	}
+	return nil
+}
+
 func (p *plugin) callLLM(
 	ctx context.Context,
 	callerID, sessionID, turnID, workspace, model string,
-	budget llmBudgetMeta,
+	budget llmBudgetMeta, finalOnly bool,
 ) (*llmStreamResp, error) {
 	payload, err := json.Marshal(llmStreamReq{
 		Model: model,
 		Meta: llmStreamMeta{
+			FinalOnly: finalOnly,
 			SessionId: sessionID,
 			TurnId:    turnID,
 			Workspace: workspace,
@@ -335,12 +371,16 @@ func (p *plugin) callLLM(
 	if err != nil {
 		return nil, err
 	}
-	raw, err := p.sdk.CallWithCallback(ctx, "llm", "stream", payload, func(ev *pluginsdk.Event) {
-		if ev.Method != "chunk" {
-			return
+	var callback func(*pluginsdk.Event)
+	if !finalOnly {
+		callback = func(ev *pluginsdk.Event) {
+			if ev.Method != "chunk" {
+				return
+			}
+			_ = p.sdk.EmitWithID(callerID, "loop", "chunk", ev.Payload)
 		}
-		_ = p.sdk.EmitWithID(callerID, "loop", "chunk", ev.Payload)
-	})
+	}
+	raw, err := p.sdk.CallWithCallback(ctx, "llm", "stream", payload, callback)
 	if err != nil {
 		return nil, err
 	}
@@ -656,6 +696,15 @@ func (p *plugin) executeToolCall(
 	sessionID, workspace string,
 	call pluginsdk.ToolCall,
 ) (sessionFact, error) {
+	// Delegation owns a separate budget. Never hold a tool slot while
+	// waiting for a child that needs that same pool to make progress.
+	if call.FunctionCall.Name != "subagent" {
+		release, err := p.toolSlots.Acquire(ctx, "tools", p.currentConfig().concurrentTools())
+		if err != nil {
+			return sessionFact{}, err
+		}
+		defer release()
+	}
 	payload, err := json.Marshal(toolCallReq{
 		Name:      call.FunctionCall.Name,
 		Arguments: call.FunctionCall.Arguments,

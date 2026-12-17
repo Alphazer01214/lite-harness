@@ -1,0 +1,26 @@
+{
+  "turns": 4,
+  "stopped": 2,
+  "refreshed": 2,
+  "results": [
+    {
+      "i": 0,
+      "ms": 4038
+    },
+    {
+      "i": 1,
+      "ms": 4039
+    },
+    {
+      "i": 2,
+      "ms": 26028
+    },
+    {
+      "i": 3,
+      "ms": 25168
+    }
+  ],
+  "residualRunning": 0,
+  "duplicates": 0,
+  "elapsedMs": 32038
+}

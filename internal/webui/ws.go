@@ -41,9 +41,10 @@ var wsUpgrader = websocket.Upgrader{
 // travel over this channel: unconsumed events belong to the call channel and
 // unary work keeps using POST /bridge/call.
 type wsClientMessage struct {
-	Type    string `json:"type"`
-	Channel string `json:"channel,omitempty"`
-	After   uint64 `json:"after,omitempty"`
+	ResultOnly bool   `json:"result_only,omitempty"`
+	Type       string `json:"type"`
+	Channel    string `json:"channel,omitempty"`
+	After      uint64 `json:"after,omitempty"`
 }
 
 // Call channel frames reuse the HTTP attach shapes so both transports stay
@@ -99,6 +100,7 @@ type wsConn struct {
 	// UI envelopes are dropped instead of disconnecting a page that is merely
 	// catching up through a long replay.
 	replaying atomic.Int32
+	missedUI  atomic.Bool
 
 	mu    sync.Mutex
 	ui    bool
@@ -216,7 +218,7 @@ func (c *wsConn) writeLoop() {
 func (c *wsConn) handle(message wsClientMessage) {
 	switch message.Type {
 	case "subscribe":
-		c.subscribe(message.Channel, message.After)
+		c.subscribe(message.Channel, message.After, message.ResultOnly)
 	case "unsubscribe":
 		c.unsubscribe(message.Channel)
 	case "ping":
@@ -233,7 +235,7 @@ func (c *wsConn) handle(message wsClientMessage) {
 	}
 }
 
-func (c *wsConn) subscribe(channel string, after uint64) {
+func (c *wsConn) subscribe(channel string, after uint64, resultOnly bool) {
 	switch {
 	case channel == "ui":
 		c.mu.Lock()
@@ -241,7 +243,7 @@ func (c *wsConn) subscribe(channel string, after uint64) {
 		c.mu.Unlock()
 		c.sendJSON(map[string]any{"version": BrowserVersion, "type": "subscribed", "channel": "ui"})
 	case strings.HasPrefix(channel, callChannelPrefix):
-		c.subscribeCall(strings.TrimPrefix(channel, callChannelPrefix), after)
+		c.subscribeCall(strings.TrimPrefix(channel, callChannelPrefix), after, resultOnly)
 	default:
 		c.sendJSON(map[string]any{
 			"version": BrowserVersion,
@@ -255,7 +257,7 @@ func (c *wsConn) subscribe(channel string, after uint64) {
 // subscribeCall binds one channel to the same replay + live machinery as
 // GET /bridge/calls/{call}. Re-subscribing replaces the previous attachment,
 // which is how the browser resumes after a reconnect without duplicates.
-func (c *wsConn) subscribeCall(callID string, after uint64) {
+func (c *wsConn) subscribeCall(callID string, after uint64, resultOnly bool) {
 	channel := callChannelPrefix + callID
 	if callID == "" {
 		c.sendCallError("", "invalid_channel", "call channel requires an id")
@@ -267,8 +269,13 @@ func (c *wsConn) subscribeCall(callID string, after uint64) {
 		return
 	}
 	c.replaying.Add(1)
-	defer c.replaying.Add(-1)
-	snapshot, live, cancel := record.attach(after)
+	defer func() {
+		c.replaying.Add(-1)
+		if c.missedUI.Swap(false) {
+			c.sendJSONBlocking(map[string]any{"version": BrowserVersion, "type": "resync"})
+		}
+	}()
+	snapshot, live, cancel := record.attachMode(after, resultOnly)
 	sub := c.registerCall(callID, cancel)
 
 	meta := callAttachMeta{
@@ -295,16 +302,7 @@ func (c *wsConn) subscribeCall(callID string, after uint64) {
 		return
 	}
 	for _, event := range snapshot.Replay {
-		if !c.sendJSONBlocking(wsCallEvent{
-			callAttachEvent: callAttachEvent{
-				Version: BrowserVersion,
-				Type:    "event",
-				CallID:  callID,
-				Seq:     event.Seq,
-				Event:   event.Frame,
-			},
-			Channel: channel,
-		}) {
+		if !c.sendCallEvent(callID, event) {
 			return
 		}
 	}
@@ -333,33 +331,53 @@ func (c *wsConn) subscribeCall(callID string, after uint64) {
 		})
 		return
 	}
-	go c.pumpCall(sub, live)
+	go c.pumpCall(sub, record, snapshot.NextSeq, live)
 }
 
-func (c *wsConn) pumpCall(sub *wsCallSub, live <-chan callEvent) {
+func (c *wsConn) pumpCall(sub *wsCallSub, record *callRecord, last uint64, live <-chan callEvent) {
 	defer c.finishCall(sub)
 	channel := callChannelPrefix + sub.id
 	for {
 		select {
 		case event, ok := <-live:
-			if !ok {
-				select {
-				case <-c.done:
-					// The connection is going away; nobody to notify.
-				default:
-					// The record dropped this subscriber (live backlog overflow)
-					// without a final event. Ask the page to resubscribe so the
-					// replay can fill the gap instead of stalling the turn.
-					c.sendJSONBlocking(wsCallError{
-						Version: BrowserVersion,
-						Type:    "error",
-						Channel: channel,
-						CallID:  sub.id,
-						Code:    "call_stream_reset",
-						Message: "call stream was reset; resubscribe to resume",
-					})
-				}
+			// A replacement or explicit unsubscribe closes the old stream. Its
+			// reset/error must never reject the newly installed subscription.
+			c.mu.Lock()
+			current := c.calls[sub.id] == sub
+			c.mu.Unlock()
+			if !current {
 				return
+			}
+			if !ok {
+				// A burst can fill the live channel while replay is being
+				// written. Catch up from the bounded log without reconnecting.
+				snap, next, cancel := record.attach(last)
+				c.mu.Lock()
+				current = c.calls[sub.id] == sub
+				if current {
+					sub.cancel = cancel
+				}
+				c.mu.Unlock()
+				if !current {
+					cancel()
+					return
+				}
+				if snap.FirstSeq > last+1 || (next == nil && snap.Final == nil) ||
+					(snap.NextSeq > last && len(snap.Replay) == 0) {
+					c.sendCallError(sub.id, "call_stream_reset", "call stream was reset; resubscribe to resume")
+					return
+				}
+				for _, item := range snap.Replay {
+					if !c.sendCallEvent(sub.id, item) {
+						return
+					}
+					last = item.Seq
+				}
+				if next != nil {
+					live = next
+					continue
+				}
+				event = callEvent{Final: true, Status: snap.Status, Frame: snap.Final}
 			}
 			if event.Final {
 				c.sendJSONBlocking(wsCallResult{
@@ -374,22 +392,21 @@ func (c *wsConn) pumpCall(sub *wsCallSub, live <-chan callEvent) {
 				})
 				return
 			}
-			if !c.sendJSONBlocking(wsCallEvent{
-				callAttachEvent: callAttachEvent{
-					Version: BrowserVersion,
-					Type:    "event",
-					CallID:  sub.id,
-					Seq:     event.Seq,
-					Event:   event.Frame,
-				},
-				Channel: channel,
-			}) {
+			if !c.sendCallEvent(sub.id, event) {
 				return
 			}
+			last = event.Seq
 		case <-c.done:
 			return
 		}
 	}
+}
+
+func (c *wsConn) sendCallEvent(id string, event callEvent) bool {
+	return c.sendJSONBlocking(wsCallEvent{
+		callAttachEvent: callAttachEvent{Version: BrowserVersion, Type: "event", CallID: id, Seq: event.Seq, Event: event.Frame},
+		Channel:         callChannelPrefix + id,
+	})
 }
 
 func (c *wsConn) unsubscribe(channel string) {
@@ -496,6 +513,10 @@ func (c *wsConn) enqueue(message []byte) bool {
 	}
 	if len(c.send) >= wsSendBufferFrames || c.queued.Load()+int64(len(message)) > wsSendBufferBytes {
 		if c.replaying.Load() > 0 {
+			c.missedUI.Store(true)
+			if c.replaying.Load() == 0 {
+				c.close()
+			}
 			// Replay owns the queue; a snapshot that arrives now is superseded
 			// by the state the page reloads after reconnecting the UI bus anyway.
 			return false
@@ -510,6 +531,10 @@ func (c *wsConn) enqueue(message []byte) bool {
 		return true
 	default:
 		if c.replaying.Load() > 0 {
+			c.missedUI.Store(true)
+			if c.replaying.Load() == 0 {
+				c.close()
+			}
 			return false
 		}
 		c.setCloseReason("backpressure: send queue full")

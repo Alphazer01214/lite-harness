@@ -39,6 +39,14 @@ func (p *plugin) consumeSessionCreate(ctx context.Context, req *pluginsdk.Reques
 	return req.Proceed(ctx, payload)
 }
 
+func (p *plugin) renderBaseline(ctx context.Context, workspace, model string) ([]factIn, error) {
+	hints := runtimeHints{}
+	if vision, ok := p.modelVision(ctx, model); ok {
+		hints.ModelVision = &vision
+	}
+	return p.baselineFacts(workspace, model, hints)
+}
+
 func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) error {
 	raw := map[string]json.RawMessage{}
 	if err := json.Unmarshal(req.Payload, &raw); err != nil {
@@ -75,11 +83,7 @@ func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) e
 		model = strings.TrimSpace(in.Model)
 	}
 	finalStep := isFinalStep(in.Meta.Budget)
-	hints := runtimeHints{}
-	if vision, ok := p.modelVision(ctx, model); ok {
-		hints.ModelVision = &vision
-	}
-	baseline, err := p.baselineFacts(info.Workspace, model, hints)
+	baseline, err := p.renderBaseline(ctx, info.Workspace, model)
 	if err != nil {
 		return prompterError("render prompt", err)
 	}
@@ -95,8 +99,12 @@ func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) e
 		}
 	}
 
-	messages := projectMessages(facts)
-	messages = trimToolImages(messages, p.currentConfig().maxContextImages())
+	o, err := overridesFrom(facts)
+	if err != nil {
+		return prompterError("read context edits", err)
+	}
+	tools = o.tools(tools)
+	visible, messages := o.messages(facts, p.currentConfig().maxContextImages())
 	if len(messages) == 0 {
 		return pluginsdk.ErrCode(pluginsdk.CodeHandlerError, "prompter has no model-visible messages")
 	}
@@ -105,15 +113,20 @@ func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) e
 		// 本 turn 已失败过一次压缩：跳过重试，让上下文维持现状直到下一 turn。
 		logf("compaction retry skipped for session %s in turn %s", sessionID, turnID)
 	} else {
-		facts, messages, err = p.maybeCompact(ctx, req, sessionID, model, turnID, facts, messages, tools)
+		result, updated, assembled, err := p.compactContext(ctx, compactRequest{
+			SessionID: sessionID, Model: model, ContextID: req.ContextID, TurnID: turnID,
+			Facts: visible, RawFacts: facts, HistoryID: info.HistoryID, Messages: messages, Tools: tools,
+		})
 		if err != nil {
 			return err
 		}
+		if result.Compacted {
+			facts, messages = updated, assembled
+			logf("compacted session %s: %d -> %d tokens (%s)", sessionID, result.TokensBefore, result.TokensAfter, result.Method)
+		}
 	}
-	// 压缩会重新投影 messages，这里再裁一次，确保图片预算在两条路径上都生效。
-	messages = trimToolImages(messages, p.currentConfig().maxContextImages())
-	messages = appendStepHints(messages, in.Meta.Budget, facts)
-	snapshot := buildSnapshotMeta(sessionID, model, baseline, messages, tools)
+	messages = o.hints(messages, in.Meta.Budget, facts)
+	snapshot := buildSnapshotMeta(sessionID, model, effectiveBaseline(visible), messages, tools)
 	p.writeSnapshot(ctx, sessionID, snapshot)
 	p.rememberContext(sessionID, turnID, model, messages, tools, snapshot)
 
@@ -126,33 +139,6 @@ func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) e
 
 func prompterError(scope string, err error) error {
 	return pluginsdk.ErrCode(pluginsdk.CodeHandlerError, "prompter "+scope+": "+err.Error())
-}
-
-func (p *plugin) maybeCompact(
-	ctx context.Context,
-	req *pluginsdk.Request,
-	sessionID, model, turnID string,
-	facts []sessionFact,
-	messages []pluginsdk.ChatMessage,
-	tools toolCatalog,
-) ([]sessionFact, []pluginsdk.ChatMessage, error) {
-	result, compactedFacts, compactedMessages, err := p.compactContext(ctx, compactRequest{
-		SessionID: sessionID,
-		Model:     model,
-		ContextID: req.ContextID,
-		TurnID:    turnID,
-		Facts:     facts,
-		Messages:  messages,
-		Tools:     tools,
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	if !result.Compacted {
-		return facts, messages, nil
-	}
-	logf("compacted session %s: %d -> %d tokens (%s)", sessionID, result.TokensBefore, result.TokensAfter, result.Method)
-	return compactedFacts, compactedMessages, nil
 }
 
 func mergeCreateFacts(raw map[string]json.RawMessage, baseline []factIn) (json.RawMessage, error) {
@@ -347,7 +333,10 @@ func (p *plugin) sessionInfo(ctx context.Context, sessionID string) (sessionInfo
 }
 
 func (p *plugin) sessionFacts(ctx context.Context, sessionID string) ([]sessionFact, error) {
-	return loadContextFacts(sessionID, func(req factsReq) (factsResp, error) {
+	return p.history.load(sessionID, p.readPage(ctx))
+}
+func (p *plugin) readPage(ctx context.Context) func(factsReq) (factsResp, error) {
+	return func(req factsReq) (factsResp, error) {
 		var out factsResp
 		payload, err := json.Marshal(req)
 		if err != nil {
@@ -359,11 +348,14 @@ func (p *plugin) sessionFacts(ctx context.Context, sessionID string) ([]sessionF
 		}
 		err = json.Unmarshal(raw, &out)
 		return out, err
-	})
+	}
 }
 
 func (p *plugin) appendFacts(ctx context.Context, sessionID string, facts []factIn) ([]int, error) {
-	payload, err := json.Marshal(appendReq{SessionID: sessionID, Facts: facts})
+	return p.appendAt(ctx, sessionID, facts, nil)
+}
+func (p *plugin) appendAt(ctx context.Context, sessionID string, facts []factIn, expected *historyVersion) ([]int, error) {
+	payload, err := json.Marshal(appendReq{SessionID: sessionID, Facts: facts, Expected: expected})
 	if err != nil {
 		return nil, err
 	}

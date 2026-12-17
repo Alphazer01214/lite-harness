@@ -23,7 +23,7 @@
 #   3. config.example.json when the plugin has runtime config;
 #   4. add the name to scripts/shipped-plugins.conf;
 #   5. docs under plugins/<name>/ and tests.
-# Handoff: docs/archive/progress/2026-10-30-agent-session-llm-handoff.md
+# Historical handoff: docs/progress/2026-10-30-agent-session-llm-handoff.md
 # Runtime data is preserved generically: every plugin's root-level *.json
 # (except plugin.json/config.example.json/segments.json) and its sessions/
 # and data/ directories survive a clean build. Missing config.json is seeded
@@ -487,7 +487,6 @@ try {
     $sw.Stop()
     Write-Host ""
     Write-Host ("Release layout ready: {0}  (rebuilt {1}, skipped {2}, {3:n1}s, version {4})" -f $dist, $script:rebuildCount, $script:skipCount, $sw.Elapsed.TotalSeconds, $version)
-    Write-Host "handoff: docs/archive/progress/2026-10-30-agent-session-llm-handoff.md"
     Get-ChildItem -Recurse $dist | Where-Object { -not $_.PSIsContainer -and $_.FullName -notlike ($cacheDir + "*") } | ForEach-Object {
         $_.FullName.Substring($dist.Length + 1)
     }

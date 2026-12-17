@@ -44,10 +44,23 @@ Session 只要求 `type` 非空。
 
 ## 运行期元数据
 
-Turn 运行期间，Session Chat 每 2 秒轮询 `session.info`。
+Session 写入后通知 `chat` Mount。
+每 100 ms 合并一批已变更的会话摘要和删除标识。
+积压超过 256 个会话或 1 MiB 时请求重新同步。
+`revision` 表示当前历史内的写入版本。
+`history_id` 在回退或重开日志时改变。
+`session.info` 和 `session.list` 均返回这两个字段。
+`session.facts` 也返回 `history_id`。
+`session.append` 可选传入 `expected: {history_id, revision}`。版本检查和整批追加在同一把锁内完成，不匹配时返回 `session_conflict`。
+空闲一分钟后释放日志句柄，保留偏移索引。
+后台会话只更新摘要，前台会话才补读详情。
 消息或 Facts 增加时，按 `after_seq` 连续读取增量。
 追平后统一更新总数，并保留已加载的历史。
 回退时重新加载快照，避免复用旧序号。
+当前页面暂存最近两个已打开的会话窗口。
+切回时校验工作区和历史标识，先显示缓存再补读增量。
+完整 Facts 页可直接生成消息列表，避免重复传输图片。
+记录面板折叠附件数据，复制和导出仍使用原记录。
 已完成的工具调用和工具结果因此在回合结束前就能显示。
 新持久化的助手消息会从本地 draft 中剥掉对应前缀，避免与流式文本重复。
 
@@ -57,17 +70,22 @@ Turn 运行期间，Session Chat 每 2 秒轮询 `session.info`。
 事件 `detail` 包含 `session_id` 和 `status`。
 Context 面板据此刷新真实 token 用量。
 
-当前活动会话变化时，Session UI 广播 `liteharness:session-changed`。
-事件 `detail` 包含 `session_id` 和 `workspace`。
+当前活动会话或所选模型变化时，Session UI 广播 `liteharness:session-changed`。
+事件 `detail` 包含 `session_id`、`workspace` 和 `model`。
 活动会话包括选中会话、新建会话、恢复标签和删除后的回退。
 其他插件的面板消费该信号，按会话刷新自己的视图。
 
 晚于信号挂载的组件可以广播 `liteharness:session-request`。
 Session UI 收到后立即重播当前活动会话，避免挂载顺序导致状态缺失。
+其他面板可广播 `liteharness:session-prepare`。空白标签页空闲时，Session Chat 会按当前工作区和模型提前创建会话并选中，便于首轮发送前编辑。
 
 ## 刷新与运行态恢复
 
-Host 为浏览器发起的调用维护 Call Registry，缓存事件并在调用结束后保留一段时间。
+WebSocket 上的后台回合仅订阅结果。
+切回前台后按已收到的序号恢复事件。
+重连后重新校准会话列表和当前会话。
+子会话变更通过 `liteharness:child-summary` 通知活动父会话的面板。
+Host 在回合结束后短期保留回放。
 刷新后 Session Chat 调用 `Lite Harness.listCalls()`，找出 `loop.turn` 的运行中调用。
 `Lite Harness.watchCall()` 重放已缓冲的 `started` 和 `chunk` 事件，恢复运行标记、已用时间与在途文本。
 停止按钮继续走现有 `loop.cancel`。
@@ -92,21 +110,32 @@ Session History 调用 `session.list` 时带 `include_subagents`。
 父会话行显示子会话数量，可用行首箭头展开或收起。
 子会话可以单独打开，查看自己的消息和 Facts。
 子会话按创建时间正序排列。
-搜索同时匹配合话标题；命中子会话时保留其祖先路径。
+搜索匹配会话标题，命中子会话时保留其祖先路径。
+按 Enter 打开首个标题匹配项，按 Esc 清除搜索。
+窄屏下新建或选中会话后自动显示主视图。
 子会话行不提供置顶操作。
 父会话的 `subagent_spawned` / `subagent_finished` Facts 仍保留 `child_session_id`，可追踪派发关系。
 
 ## 回退与分支
 
-用户消息悬停时显示两个操作：
+聊天区跟随最新消息时，调整窗口或输入框大小会保持在底部。
+向上翻阅历史时，可用「回到最新」恢复跟随。
+
+鼠标悬停或键盘聚焦用户消息时显示两个操作。
+窄屏和触屏设备常显这两个操作。
 
 - 重新开始：下一次 `loop.turn` 带 `rollback_seq`。agent 调用 `session.truncate`
-  就地丢弃该消息之后的全部 facts，再记录新输入。被丢弃的分支不保留。
+  就地回退到边界消息，继承指定状态后记录新输入。被丢弃的分支不保留。
 - 由此分支：调用 `session.fork`，把该消息为止的 facts 复制为新子会话。
   原会话保持不动，父会话 meta 登记分支列表。
 
 两个操作的边界都必须是 user message，保证工具调用与结果成对保留。
+两者均允许非消息类 `role=host` 状态记录设置 `inherit_on_branch=true`。
+边界之后每种类型只继承最新一条标记记录的正文与元数据，追加在保留历史之后。
+`inherited_through` 记录可引用的最大原始序号，多次回退取较小值。状态所属插件须忽略超出边界的旧引用。
+普通消息、用量和执行记录沿用原有边界。继承状态的元数据会保存在日志中。
 运行中的 turn 不能回退。
+回退提示会显示目标消息摘要。在输入框按 Esc 可取消回退并保留草稿。
 
 ## 会话内切换模型
 

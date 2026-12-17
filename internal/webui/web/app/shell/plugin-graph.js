@@ -1,6 +1,6 @@
 import { LitElement, css, html, svg } from "/platform/ui/lit.js";
 
-const STATE_LABELS = Object.freeze({
+export const STATE_LABELS = Object.freeze({
 	inactive: "未激活",
 	loading: "加载中",
 	active: "运行中",
@@ -180,6 +180,7 @@ export class LaPluginGraph extends LitElement {
 			display: block;
 			min-width: 100%;
 		}
+		:host([actual-size]) svg { width: var(--graph-width); }
 		.graph-node {
 			fill: var(--la-panel);
 			stroke: var(--la-border);
@@ -230,7 +231,7 @@ export class LaPluginGraph extends LitElement {
 			font-size: 10px;
 		}
 		.graph-edge {
-			stroke: var(--la-border);
+			stroke: var(--la-border-strong);
 			stroke-width: 1.4;
 		}
 		.graph-edge-depends {
@@ -253,7 +254,7 @@ export class LaPluginGraph extends LitElement {
 			fill: var(--la-accent);
 		}
 		.graph-arrow {
-			fill: var(--la-border);
+			fill: var(--la-border-strong);
 		}
 		.empty {
 			margin: 0;
@@ -267,6 +268,11 @@ export class LaPluginGraph extends LitElement {
 		super();
 		this.plugins = [];
 		this.selectedId = "";
+	}
+
+	centerView() {
+		const node = this.renderRoot.querySelector(".is-selected") || this.renderRoot.querySelector('[data-plugin="Host"]');
+		if (node) node.scrollIntoView({ block: "nearest", inline: "center" });
 	}
 
 	#select(name) {
@@ -302,6 +308,7 @@ export class LaPluginGraph extends LitElement {
 		// HTML 命名空间元素，节点和文字都不会显示。
 		return html`
 			<svg
+				style=${`--graph-width:${model.width}px`}
 				viewBox="0 0 ${model.width} ${model.height}"
 				role="group"
 				aria-label="Host 与插件关系图"

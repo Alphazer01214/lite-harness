@@ -7,6 +7,9 @@ import (
 )
 
 type streamReq struct {
+	Meta struct {
+		FinalOnly bool `json:"final_only,omitempty"`
+	} `json:"meta,omitempty"`
 	Model    string                  `json:"model,omitempty"`
 	Messages []pluginsdk.ChatMessage `json:"messages,omitempty"`
 	Tools    []pluginsdk.Tool        `json:"tools,omitempty"`

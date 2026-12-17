@@ -125,7 +125,7 @@ func TestRunCreatesChildSessionAndReturnsReply(t *testing.T) {
 	if err := json.Unmarshal(turns[0].payload, &turn); err != nil {
 		t.Fatal(err)
 	}
-	if turn.SessionID != "s-child" || turn.UserInput != "do the task" {
+	if !turn.FinalOnly || turn.SessionID != "s-child" || turn.UserInput != "do the task" {
 		t.Fatalf("turn = %+v", turn)
 	}
 	if turn.Workspace != "E:/ws" || turn.Model != "m1" {

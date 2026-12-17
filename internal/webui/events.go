@@ -155,10 +155,16 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (h *sseHub) listening() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs) > 0
+}
+
 // broadcastSSE publishes one event with a fresh stream id. Ids share the
 // envelope sequence so an EventSource cursor stays monotonic across sources.
 func (s *Server) broadcastSSE(name string, payload any) {
-	if s.events == nil {
+	if s.events == nil || !s.events.listening() {
 		return
 	}
 	data, err := json.Marshal(payload)

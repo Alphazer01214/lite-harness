@@ -32,7 +32,12 @@ OpenAI 请求在顶层携带 `model`，不写入 `messages`。
 
 ## 流式事件
 
-`llm.stream` 发出 `llm.chunk` 事件。
+`llm.stream` 默认发出 `llm.chunk` 事件。
+`meta.final_only` 为真时只返回完整结果。
+上游仍按流读取，保留超时和取消处理。
+`max_concurrent_requests` 默认每个端点 16 个请求。
+同一实例内按去掉末尾斜杠的 Base URL 分组。
+排队时可取消，获得额度后开始计算请求超时。
 流以 `[DONE]` 或正常的 `finish_reason` 结束。
 正常原因包括 `stop`、`tool_calls` 和 `function_call`。
 缺少结束标志或数据损坏时，丢弃未完成的工具调用并返回错误。
@@ -127,8 +132,7 @@ config.json 是 provider-centric 结构：供应商持有 `base_url` 与 `api_ke
 
 ## 供应商管理面板
 
-插件中心选中 llm-openai 时渲染自定义面板 `llm-providers`（`settings.component` 声明，
-见 `docs/platform/manifest.md` §4.1），替代通用 schema 表单。
+插件中心选中 llm-openai 时渲染自定义面板 `llm-providers`（由 [插件清单](plugin.json) 的 `settings.component` 声明），替代通用 schema 表单。
 
 - 供应商卡片：显示名、Base URL、使用中徽标、旗下模型行；模型行可「设为默认」。
 - 模型参数：上下文窗口、最大输出、Thinking effort 与图像输入均可调整。

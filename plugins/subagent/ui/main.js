@@ -10,7 +10,7 @@ const ACTIVE_SESSION_EVENT = "liteharness:session-changed";
 const ACTIVE_SESSION_REQUEST = "liteharness:session-request";
 const TURN_SETTLED_EVENT = "liteharness:turn-settled";
 const SETTINGS_SAVED_EVENT = "liteharness:settings-saved";
-const POLL_INTERVAL_MS = 3000;
+const CHILD_SUMMARY_EVENT = "liteharness:child-summary";
 const TICK_INTERVAL_MS = 1000;
 const KNOWN_STATES = ["running", "completed", "failed", "cancelled"];
 
@@ -260,15 +260,23 @@ export class SubagentPanel extends PluginElement {
 	#pending = false;
 	#loadSeq = 0;
 	#refreshTimer = 0;
-	#pollTimer = 0;
 	#tickTimer = 0;
 
 	#onSessionChanged = (event) => this.applySession(event?.detail?.session_id);
 
+	#onChildSummary = ({ detail }) => {
+		if (!this.dialog?.open || detail?.parent_session_id !== this.sessionId) return;
+		const runs = this.runs();
+		const row = runs.find(run => run.child_session_id === detail.session_id);
+		if (!row) return;
+		Object.assign(row, { title: detail.title, fact_count: detail.fact_count, message_count: detail.message_count });
+		this.requestUpdate();
+	};
+
 	#onTurnSettled = (event) => {
 		const sessionId = String(event?.detail?.session_id || "");
 		if (sessionId && sessionId !== this.sessionId) return;
-		this.schedule(0);
+		if (this.runs().some(run => run.state === "running")) this.schedule(0);
 	};
 
 	// Saving plugin settings (for example max_depth) does not mutate finished
@@ -299,6 +307,7 @@ export class SubagentPanel extends PluginElement {
 	connectedCallback() {
 		super.connectedCallback();
 		globalThis.addEventListener?.(ACTIVE_SESSION_EVENT, this.#onSessionChanged);
+		globalThis.addEventListener?.(CHILD_SUMMARY_EVENT, this.#onChildSummary);
 		globalThis.addEventListener?.(TURN_SETTLED_EVENT, this.#onTurnSettled);
 		globalThis.addEventListener?.(SETTINGS_SAVED_EVENT, this.#onSettingsSaved);
 		this.requestActiveSession();
@@ -307,16 +316,16 @@ export class SubagentPanel extends PluginElement {
 
 	disconnectedCallback() {
 		globalThis.removeEventListener?.(ACTIVE_SESSION_EVENT, this.#onSessionChanged);
+		globalThis.removeEventListener?.(CHILD_SUMMARY_EVENT, this.#onChildSummary);
 		globalThis.removeEventListener?.(TURN_SETTLED_EVENT, this.#onTurnSettled);
 		globalThis.removeEventListener?.(SETTINGS_SAVED_EVENT, this.#onSettingsSaved);
 		clearTimeout(this.#refreshTimer);
-		this.stopPolling();
+		this.#refreshTimer = 0;
 		this.stopTicking();
 		super.disconnectedCallback();
 	}
 
 	updated() {
-		this.syncPolling();
 		this.syncTicking();
 	}
 
@@ -349,14 +358,17 @@ export class SubagentPanel extends PluginElement {
 		this.error = "";
 		this.#loadSeq += 1;
 		clearTimeout(this.#refreshTimer);
-		this.stopPolling();
+		this.#refreshTimer = 0;
 		this.stopTicking();
 		void this.load();
 	}
 
 	schedule(delay = 150) {
-		clearTimeout(this.#refreshTimer);
-		this.#refreshTimer = setTimeout(() => { void this.load(); }, delay);
+		if (this.#refreshTimer) return;
+		this.#refreshTimer = setTimeout(() => {
+			this.#refreshTimer = 0;
+			void this.load();
+		}, delay);
 	}
 
 	setData(state) {
@@ -394,7 +406,7 @@ export class SubagentPanel extends PluginElement {
 				if (!bridge || typeof bridge.call !== "function") {
 					throw new Error("Lite Harness bridge is unavailable");
 				}
-				return bridge.call("subagent", "runs", { session_id: sessionId });
+				return bridge.call("subagent", "runs", { session_id: sessionId, summary_only: !this.dialog?.open });
 			})
 			.then((payload) => {
 				if (seq !== this.#loadSeq) return;
@@ -423,17 +435,6 @@ export class SubagentPanel extends PluginElement {
 		return runs.filter((run) => run && typeof run === "object");
 	}
 
-	syncPolling() {
-		const running = this.runs().some((run) => run.state === "running");
-		if (running) {
-			if (!this.#pollTimer) {
-				this.#pollTimer = setInterval(() => { void this.load(); }, POLL_INTERVAL_MS);
-			}
-			return;
-		}
-		this.stopPolling();
-	}
-
 	syncTicking() {
 		const running = this.runs().some((run) => run.state === "running");
 		if (running && this.dialog?.open) {
@@ -445,12 +446,6 @@ export class SubagentPanel extends PluginElement {
 			return;
 		}
 		this.stopTicking();
-	}
-
-	stopPolling() {
-		if (!this.#pollTimer) return;
-		clearInterval(this.#pollTimer);
-		this.#pollTimer = 0;
 	}
 
 	stopTicking() {

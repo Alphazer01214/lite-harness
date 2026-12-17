@@ -20,6 +20,7 @@ type sdkCaller interface {
 }
 
 type plugin struct {
+	slots    pluginsdk.Limiter[int]
 	sdk      sdkCaller
 	configMu sync.RWMutex
 	cfg      config
@@ -85,12 +86,19 @@ func (p *plugin) run(
 	if err != nil {
 		return toolResult{}, pluginsdk.ErrCode(codeParentUnresolved, "parent chain: "+err.Error())
 	}
-	maxDepth := p.currentConfig().MaxDepth
+	cfg := p.currentConfig()
+	maxDepth := cfg.MaxDepth
 	if depth > maxDepth {
 		return toolResult{}, pluginsdk.ErrCode(codeDepthExceeded,
 			fmt.Sprintf("delegation depth %d exceeds max_depth %d", depth, maxDepth))
 	}
 
+	// Separate depths keep a parent from blocking its own children.
+	release, err := p.slots.Acquire(ctx, depth, cfg.concurrentRuns())
+	if err != nil {
+		return toolResult{}, err
+	}
+	defer release()
 	started := time.Now()
 	child, err := p.createChildSession(ctx, contextID, sessionCreateReq{
 		Title:           "subagent: " + shortLabel(prompt, 48),
@@ -141,7 +149,10 @@ func (p *plugin) run(
 		}
 	}
 
-	turnCount := countAssistantMessages(turn.Messages)
+	turnCount := turn.AssistantCount
+	if turnCount == 0 {
+		turnCount = countAssistantMessages(turn.Messages)
+	}
 	duration := time.Since(started)
 	content, truncated := truncateUTF8(content, maxReplyBytes)
 	if strings.TrimSpace(content) == "" {
@@ -252,6 +263,7 @@ func (p *plugin) callTurn(
 	contextID, sessionID, workspace, model, prompt string,
 ) (turnResp, error) {
 	raw, err := p.call(ctx, contextID, "loop", "turn", turnReq{
+		FinalOnly: true,
 		Workspace: workspace,
 		SessionID: sessionID,
 		UserInput: prompt,

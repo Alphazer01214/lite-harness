@@ -24,7 +24,7 @@
 #   3. config.example.json when the plugin has runtime config;
 #   4. add the name to scripts/shipped-plugins.conf;
 #   5. docs under plugins/<name>/ and tests.
-# Handoff: docs/archive/progress/2026-10-30-agent-session-llm-handoff.md
+# Historical handoff: docs/progress/2026-10-30-agent-session-llm-handoff.md
 # Runtime data is preserved generically: every plugin's root-level *.json
 # (except plugin.json/config.example.json/segments.json) and its sessions/
 # and data/ directories survive a clean build. Missing config.json is seeded
@@ -453,5 +453,4 @@ popd >/dev/null
 END_TS=$(date +%s)
 echo ""
 echo "Release layout ready: $DIST  (rebuilt $REBUILT, skipped $SKIPPED, $((END_TS - START_TS))s, version $VERSION)"
-echo "handoff: docs/archive/progress/2026-10-30-agent-session-llm-handoff.md"
 find "$DIST" -type f ! -path "$CACHE_DIR/*" | sed "s|^$DIST/||" | sort

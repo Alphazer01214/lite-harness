@@ -80,6 +80,8 @@ func (p *plugin) registerHandlers() {
 func main() {
 	plugin := newPlugin()
 	plugin.registerHandlers()
+	plugin.changes = newChangePublisher(plugin)
+	defer plugin.changes.close()
 	defer plugin.close()
 
 	if err := plugin.sdk.Serve(); err != nil {

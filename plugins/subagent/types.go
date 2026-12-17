@@ -96,7 +96,8 @@ type factsResp struct {
 }
 
 type runsReq struct {
-	SessionID string `json:"session_id"`
+	SummaryOnly bool   `json:"summary_only,omitempty"`
+	SessionID   string `json:"session_id"`
 }
 
 type runView struct {
@@ -119,6 +120,7 @@ type runsResp struct {
 }
 
 type turnReq struct {
+	FinalOnly bool   `json:"final_only,omitempty"`
 	Workspace string `json:"workspace"`
 	SessionID string `json:"session_id"`
 	UserInput string `json:"user_input"`
@@ -126,14 +128,16 @@ type turnReq struct {
 }
 
 type turnResp struct {
-	SessionID string                  `json:"session_id"`
-	Model     string                  `json:"model,omitempty"`
-	Messages  []pluginsdk.ChatMessage `json:"messages"`
-	Seqs      []int                   `json:"seqs"`
+	AssistantCount int                     `json:"assistant_count,omitempty"`
+	SessionID      string                  `json:"session_id"`
+	Model          string                  `json:"model,omitempty"`
+	Messages       []pluginsdk.ChatMessage `json:"messages"`
+	Seqs           []int                   `json:"seqs"`
 }
 
 type settingsValues struct {
-	MaxDepth int `json:"max_depth"`
+	MaxConcurrentRuns int `json:"max_concurrent_runs,omitempty"`
+	MaxDepth          int `json:"max_depth"`
 }
 
 type settingsGetResp struct {

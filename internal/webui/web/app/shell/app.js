@@ -13,6 +13,7 @@ import "./plugin-center.js";
 class LaApp extends LitElement {
 	static properties = {
 		status: { state: true },
+		panel: { state: true },
 		pluginDrawerOpen: { state: true },
 		diagnosticsOpen: { state: true },
 		theme: { state: true },
@@ -23,7 +24,7 @@ class LaApp extends LitElement {
 			display: flex;
 			flex-direction: column;
 			height: 100vh;
-			min-height: 480px;
+			height: 100dvh;
 			background: var(--la-bg);
 			color: var(--la-text);
 		}
@@ -31,7 +32,7 @@ class LaApp extends LitElement {
 			flex: 1;
 			min-height: 0;
 			display: grid;
-			grid-template-columns: var(--la-left-width, 232px) auto minmax(320px, 1fr) auto var(--la-right-width, 280px);
+			grid-template-columns: minmax(180px, var(--la-left-width, 232px)) auto minmax(360px, 1fr) auto minmax(200px, var(--la-right-width, 280px));
 			background: var(--la-border);
 			gap: 1px;
 		}
@@ -51,6 +52,36 @@ class LaApp extends LitElement {
 		}
 		.slot-bottom.has-mounts {
 			display: flex;
+		}
+		.panels { display: none; }
+		@media (max-width: 900px) {
+			.panels {
+				display: flex;
+				flex: none;
+				gap: 4px;
+				padding: 4px 8px;
+				background: var(--la-sidebar);
+				border-bottom: 1px solid var(--la-border);
+			}
+			.panels button {
+				flex: 1;
+				height: 36px;
+				border: 0;
+				border-radius: 8px;
+				background: transparent;
+				color: var(--la-muted);
+				font: inherit;
+				font-size: 13px;
+				cursor: pointer;
+			}
+			.panels button:hover { background: var(--la-hover); }
+			.panels button[aria-pressed="true"] {
+				background: var(--la-active);
+				color: var(--la-text);
+				font-weight: 600;
+			}
+			.workspace { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+			la-resizer, .workspace la-slot:not(.current) { display: none; }
 		}
 		.notice {
 			padding: 6px 14px;
@@ -74,6 +105,7 @@ class LaApp extends LitElement {
 	constructor() {
 		super();
 		this.status = bridge.status;
+		this.panel = "center";
 		this.pluginDrawerOpen = false;
 		this.diagnosticsOpen = false;
 		this.theme = initTheme();
@@ -125,8 +157,12 @@ class LaApp extends LitElement {
 	#onKeyDown = (event) => {
 		if (event.key !== "Escape") return;
 		if (this.pluginDrawerOpen) return;
-		if (!this.diagnosticsOpen) return;
-		this.diagnosticsOpen = false;
+		if (this.diagnosticsOpen) {
+			this.diagnosticsOpen = false;
+		} else if (!event.defaultPrevented && !event.isComposing && this.panel !== "center" &&
+			!event.composedPath().some(node => node.matches?.("input, textarea, select, [contenteditable], [role=dialog]"))) {
+			this.panel = "center";
+		}
 	};
 
 	#onDocumentClick = (event) => {
@@ -276,12 +312,17 @@ class LaApp extends LitElement {
 				@la-toggle-theme=${() => { this.theme = toggleTheme(); }}
 			></la-topbar>
 			${this.#notice ? html`<div class="notice">${this.#notice}</div>` : null}
-			<div class="workspace" style=${workspaceStyle}>
-				<la-slot class="slot-left" slot-name="left" .mounts=${store.mountsForSlot("left")} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
+			<nav class="panels" aria-label="切换工作区面板">
+				${[["left", "左侧栏"], ["center", "主视图"], ["right", "右侧栏"]].map(([side, label]) => html`
+					<button aria-pressed=${this.panel === side} @click=${() => { this.panel = side; }}>${label}</button>
+				`)}
+			</nav>
+			<div class="workspace" style=${workspaceStyle} @la-show-center=${() => { this.panel = "center"; }}>
+				<la-slot class="slot-left ${this.panel === "left" ? "current" : ""}" slot-name="left" .mounts=${store.mountsForSlot("left")} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
 				<la-resizer side="left" .width=${store.leftWidth} @la-resize=${(event) => this.#onResize(event)}></la-resizer>
-				<la-slot class="slot-center" slot-name="center" .mounts=${store.mountsForSlot("center")} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
+				<la-slot class="slot-center ${this.panel === "center" ? "current" : ""}" slot-name="center" .mounts=${store.mountsForSlot("center")} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
 				<la-resizer side="right" .width=${store.rightWidth} @la-resize=${(event) => this.#onResize(event)}></la-resizer>
-				<la-slot class="slot-right" slot-name="right" .mounts=${store.mountsForSlot("right")} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
+				<la-slot class="slot-right ${this.panel === "right" ? "current" : ""}" slot-name="right" .mounts=${store.mountsForSlot("right")} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
 			</div>
 			<la-slot class="slot-bottom ${bottomMounts.length ? "has-mounts" : ""}" slot-name="bottom" .mounts=${bottomMounts} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
 			<la-plugin-center

@@ -1,0 +1,8 @@
+{
+  "ops": 4,
+  "errors": 0,
+  "upstream_429": 0,
+  "checks": {
+    "all_sessions_have_facts": true
+  }
+}

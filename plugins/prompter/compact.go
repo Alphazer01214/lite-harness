@@ -96,16 +96,17 @@ var compactionSections = []string{
 }
 
 type compactionMeta struct {
-	Source         string `json:"source"`
-	Method         string `json:"method"`
-	Model          string `json:"model,omitempty"`
-	CoveredFromSeq int    `json:"covered_from_seq,omitempty"`
-	CoveredToSeq   int    `json:"covered_to_seq"`
-	MessageCount   int    `json:"message_count"`
-	TokensBefore   int    `json:"tokens_before"`
-	TokensAfter    int    `json:"tokens_after,omitempty"`
-	OverBudget     bool   `json:"over_budget,omitempty"`
-	CreatedAt      string `json:"created_at"`
+	CustomIDs      []string `json:"custom_ids,omitempty"`
+	Source         string   `json:"source"`
+	Method         string   `json:"method"`
+	Model          string   `json:"model,omitempty"`
+	CoveredFromSeq int      `json:"covered_from_seq,omitempty"`
+	CoveredToSeq   int      `json:"covered_to_seq"`
+	MessageCount   int      `json:"message_count"`
+	TokensBefore   int      `json:"tokens_before"`
+	TokensAfter    int      `json:"tokens_after,omitempty"`
+	OverBudget     bool     `json:"over_budget,omitempty"`
+	CreatedAt      string   `json:"created_at"`
 }
 
 type compactResult struct {
@@ -128,6 +129,8 @@ type compactionPlan struct {
 }
 
 type compactRequest struct {
+	RawFacts  []sessionFact
+	HistoryID string
 	SessionID string
 	Model     string
 	ContextID string
@@ -220,7 +223,8 @@ func contextPressureTokens(facts []sessionFact, messages []pluginsdk.ChatMessage
 	compactionFact := latestFact(facts, factTypeContextCompaction)
 	// Usage recorded before the latest compaction describes a surface that no
 	// longer exists; the projection estimate is the only truthful pressure.
-	if usageFact == nil || (compactionFact != nil && usageFact.Seq < compactionFact.Seq) {
+	edits := latestFact(facts, factOverrides)
+	if usageFact == nil || (compactionFact != nil && usageFact.Seq < compactionFact.Seq) || (edits != nil && edits.Seq > usageFact.Seq) {
 		return estimated
 	}
 	var usage usageMeta
@@ -250,7 +254,7 @@ func planCompaction(messages []pluginsdk.ChatMessage, prefix, checkpointSeq, ret
 	cut := 0
 	if retainTokens <= 0 {
 		cut = len(conversation) - 1
-		for cut > 0 && conversation[cut].Role != pluginsdk.RoleUser {
+		for cut > 0 && (conversation[cut].Role != pluginsdk.RoleUser || conversation[cut].Seq <= 0) {
 			cut--
 		}
 		if cut <= 0 {
@@ -269,7 +273,7 @@ func planCompaction(messages []pluginsdk.ChatMessage, prefix, checkpointSeq, ret
 		// The retain budget can land inside the newest turn. Move the cut back
 		// to that turn's user message so the whole turn stays together.
 		cut = start
-		for cut > 0 && conversation[cut].Role != pluginsdk.RoleUser {
+		for cut > 0 && (conversation[cut].Role != pluginsdk.RoleUser || conversation[cut].Seq <= 0) {
 			cut--
 		}
 		if cut == 0 {
@@ -281,16 +285,23 @@ func planCompaction(messages []pluginsdk.ChatMessage, prefix, checkpointSeq, ret
 	realUserMessages := 0
 	fromSeq, toSeq := 0, 0
 	for _, message := range covered {
-		if message.Role == pluginsdk.RoleUser && message.Seq != checkpointSeq {
+		if message.Role == pluginsdk.RoleUser && message.Seq > 0 && message.Seq != checkpointSeq {
 			realUserMessages++
 		}
 		if message.Seq <= 0 || message.Seq == checkpointSeq {
 			continue
 		}
-		if fromSeq == 0 {
+		if fromSeq == 0 || message.Seq < fromSeq {
 			fromSeq = message.Seq
 		}
-		toSeq = message.Seq
+		toSeq = max(toSeq, message.Seq)
+	}
+	// Moving an older block into the retained tail must never make it
+	// disappear under a contiguous covered_to_seq.
+	for _, m := range conversation[cut:] {
+		if m.Seq > 0 && m.Seq <= toSeq {
+			return compactionPlan{}, false
+		}
 	}
 	if realUserMessages == 0 || toSeq == 0 {
 		return compactionPlan{}, false
@@ -535,6 +546,21 @@ func (p *plugin) compactContext(
 		return noop("no compactable range")
 	}
 
+	// Role overrides can make an assistant message look like a new turn.
+	// Only use real Session turn boundaries for a persistent checkpoint.
+	if len(in.RawFacts) > 0 {
+		boundary := history[plan.cut].Seq
+		valid := false
+		for _, fact := range in.RawFacts {
+			if fact.Seq == boundary && fact.Type == factTypeMessage && fact.Role == pluginsdk.RoleUser {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			return noop("no safe user boundary")
+		}
+	}
 	summary, err := p.summarize(
 		ctx, in,
 		in.Messages[:plan.cut],
@@ -579,16 +605,41 @@ func (p *plugin) compactContext(
 		OverBudget:     tokensAfter >= threshold,
 		CreatedAt:      time.Now().UTC().Format(time.RFC3339Nano),
 	}
+	if prev := latestFact(in.RawFacts, factTypeContextCompaction); prev != nil {
+		var prior compactionMeta
+		if json.Unmarshal(prev.Meta, &prior) == nil {
+			meta.CustomIDs = prior.CustomIDs
+		}
+	}
+	for _, m := range history[prefix:plan.cut] {
+		if m.ID != "" {
+			meta.CustomIDs = append(meta.CustomIDs, m.ID)
+		}
+	}
 	encoded, err := json.Marshal(meta)
 	if err != nil {
 		return compactResult{}, nil, nil, err
 	}
-	if _, err := p.appendFacts(ctx, in.SessionID, []factIn{{
+	// Another tab may have changed the source while the auxiliary call was
+	// in flight. Compare the input generations, then append atomically.
+	info, err := p.sessionInfo(ctx, in.SessionID)
+	if err != nil {
+		return compactResult{}, nil, nil, err
+	}
+	now, err := p.sessionFacts(ctx, in.SessionID)
+	if err != nil {
+		return compactResult{}, nil, nil, err
+	}
+	if info.HistoryID != in.HistoryID || editSeq(now) != editSeq(in.RawFacts) || latestCompactionSeq(now) != latestCompactionSeq(in.RawFacts) {
+		return compactResult{}, nil, nil, pluginsdk.ErrCode("session_conflict", "压缩期间上下文已改变，未保存过期摘要")
+	}
+	version := info.version()
+	if _, err := p.appendAt(ctx, in.SessionID, []factIn{{
 		Type:        factTypeContextCompaction,
 		Role:        "host",
 		TextContent: wrapped,
 		Meta:        encoded,
-	}}); err != nil {
+	}}, &version); err != nil {
 		return compactResult{}, nil, nil, prompterError("append compaction", err)
 	}
 
@@ -596,7 +647,14 @@ func (p *plugin) compactContext(
 	if err != nil {
 		return compactResult{}, nil, nil, prompterError("reload session facts", err)
 	}
-	messages := projectMessages(facts)
+	if editSeq(facts) != editSeq(in.RawFacts) {
+		return compactResult{}, nil, nil, pluginsdk.ErrCode("session_conflict", "上下文已更新，请重试")
+	}
+	o, err := overridesFrom(facts)
+	if err != nil {
+		return compactResult{}, nil, nil, err
+	}
+	_, messages := o.messages(facts, cfg.maxContextImages())
 	return compactResult{
 		Compacted:      true,
 		Method:         method,

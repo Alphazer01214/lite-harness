@@ -5,6 +5,15 @@
 Prompter 是模型请求装配器。
 Session 只记录事实，Prompter 决定所有模型可见内容。
 
+## 历史增量缓存
+
+按会话缓存模型可见的历史 Fact。
+每个实例最多缓存 64 个会话，估算预算为 32 MiB。
+只在 `history_id` 一致时复用历史。
+下次从前一次的 `next_seq - 1` 开始读取增量。
+回退、压缩、跨页增量均重新装配。
+包含附件的历史不进入缓存。
+
 ## 方法
 
 | 方法 | 说明 |
@@ -12,6 +21,9 @@ Session 只记录事实，Prompter 决定所有模型可见内容。
 | `session.create` | 补初始 `system_prompt`、`runtime_context` 两类 Fact |
 | `llm.stream` | 装配 messages/tools 后 `Proceed`；可选读取 `meta.budget.checkpoint` |
 | `prompter.context.get` | 返回最近一次或派生的 LLM 可见上下文和用量 |
+| `prompter.context.preview` | 根据当前历史和可选草稿预览下一次装配 |
+| `prompter.context.message` | 读取一条待编辑消息的完整正文 |
+| `prompter.context.apply` / `prompter.context.reset` | 按版本应用修改或恢复默认 |
 | `prompter.compact` | 手动压缩指定会话，返回压缩前后估算和覆盖范围 |
 | `prompter.resources.list` | 返回 Skills / MCP 状态 |
 | `prompter.resources.refresh` | 重新扫描 Skills、重连 MCP |
@@ -20,18 +32,42 @@ Session 只记录事实，Prompter 决定所有模型可见内容。
 | `skill.info/read` | 向 Tools 暴露 `skill_read`，按需读取 SKILL.md |
 | `mcp.info/call` | 向 Tools 暴露 `mcp_call`，调用 stdio MCP server |
 
+## 上下文编辑
+
+在右栏「上下文」中展开消息即可编辑、插入、移动、删除或恢复。勾选表示排除，取消勾选后恢复参与。
+删除的条目可通过「显示已删除」找回。批量操作支持按角色、序号范围或整轮选择。
+「工具」分区控制本会话提供给模型的工具目录，工具执行权限仍由原有执行链管理。
+新会话可先点「创建会话并编辑」，首次输入直接沿用该会话。
+
+「预览修改」只更新草稿，可撤销、重做或放弃。点击「应用修改」才会持久化，下一次装配开始使用，包括运行中回合的下一模型步。
+切换会话或刷新页面前应先应用需要保留的修改。版本冲突时可在最新记录上复核，回退或重开日志后须重新加载。
+已发出的请求无法撤回。排除针对指定来源，其他消息中独立引用的文字仍然可见。
+聊天气泡和原始 Facts 保留，记录面板也能看到编辑记录。删除上下文条目不会清除本地日志。
+
+- 系统提示、运行环境、计划和动态提示按类型覆盖，直至恢复。覆盖运行环境后，该段文字不再随环境自动更新。
+- 计划编辑只改变模型输入，Agent 的计划状态和执行逻辑保持原样。步骤提醒与失败提醒仅在触发时使用自定义内容。
+- 普通消息可修改正文和角色。图片可逐个排除。工具调用与结果按模型步骤成组移动，调用 ID 和类型保持不变。
+- 排除一条工具结果会移除对应调用，保留同组其余调用。隐藏结果会保留调用和占位文字，移除结果正文及附件。
+- 自动和手动压缩都使用编辑后的消息及工具。可直接编辑或排除摘要，也可展开被覆盖的历史。修改被覆盖消息会使旧摘要失效，后续装配按需重新压缩。
+- 模板可导入和导出自定义消息、系统与运行规则和工具排除项。导入先预览，分享前请检查私人内容。
+
+详细字段见[编辑接口](communication.md#22-上下文编辑接口)。
+
 ## 上下文查看
 
 `prompter.context.get` 返回：
 
-- `source=live`：最近一次 `llm.stream` 实际装配的 messages/tools；内存缓存，按会话保留最近 8 份。
+- `source=live` 表示最近一次 `llm.stream` 装配的 messages/tools。每个实例最多缓存 8 个会话，每个会话保留最近一份。
 - `source=derived`：缓存不存在时，从 `session.facts` 和 `tool.list` 重新派生；只读，不写 Fact。
 - `source=none`：还没有装配过上下文。
+
+上下文预览保留附件描述，省略二进制数据和内联图片地址。
+省略时标记 `omitted=true`，模型输入和会话原图不变。
 
 `usage` 取自会话最近一条 `usage` Fact：`prompt_tokens`、`completion_tokens`、`total_tokens`。
 `context_window` 来自 `llm.models.list`，有真实用量时同时返回百分比。
 live 视图只采用与装配 `turn_id` 一致的用量；派生视图采用最近一条 `usage` Fact。
-面板展示的用量仍来自 `usage` Fact；Prompter 内部的 token 估算只用于压缩预算，不返回给面板。
+面板顶部用量来自 `usage` Fact。编辑区另列文本和工具定义的 token 估算，不含未来输入、图片折算及尚未触发的动态提示。
 `session_usage` 来自 [Session 的会话用量](../session/README.md#会话用量)。
 面板分别展示本次输入占用和会话累计。
 缓存命中计入输入，累计值不参与窗口预算。
@@ -62,7 +98,7 @@ live 视图只采用与装配 `turn_id` 一致的用量；派生视图采用最�
 
 ## 压缩
 
-每次 `llm.stream` 装配出 messages 后、写入快照前检查预算。预算取 `max(最近一条 usage 的 prompt_tokens, 字符估算)`；最近一次压缩之前的 usage 已失效，只用估算。窗口取 `min(模型 context_window, max_context_tokens)`，阈值为 `窗口 × compact_threshold`。
+每次 `llm.stream` 装配出 messages 后、写入快照前检查预算。预算取 `max(最近一条 usage 的 prompt_tokens, 字符估算)`。最近一次压缩或编辑之前的 usage 已失效，只用估算。窗口取 `min(模型 context_window, max_context_tokens)`，阈值为 `窗口 × compact_threshold`。
 
 超过阈值时：
 
@@ -170,8 +206,8 @@ MCP 提示预算：每个 server 在 runtime context 最多列出 12 个工具�
 组件通过 `setData` 接收轻量状态推送，通过 `resync()` 重新拉取完整数据。
 完整 messages 不放进 `ui.state`。
 回合结束后 Session Chat 广播 `liteharness:turn-settled`，Context 面板据此刷新用量。
-Context 面板分为消息、工具和快照三个分区。
-消息默认只显示一行预览，点击后展开正文、思考过程和工具调用。
+Context 面板分为上下文、工具、上次装配和快照。没有装配缓存时显示推导结果。
+上次装配只读，可以展开正文、思考过程和工具调用。Provider 还会处理图片和协议字段，历史思考过程不会写入 OpenAI 请求正文。
 Context 面板消费 Session UI 的 `liteharness:session-changed` 信号。
 切换会话后，面板只请求当前会话的上下文，不再展示上一个会话的缓存。
 面板挂载时会广播 `liteharness:session-request`，向 Session UI 查询当前活动会话。
@@ -183,17 +219,18 @@ Context 面板消费 Session UI 的 `liteharness:session-changed` 信号。
 | `system_prompt` | `system` | 静态轨全文，`meta.hash` 记录内容哈希 |
 | `runtime_context` | `user` | `<runtime_context>` 包裹的环境、skills、MCP |
 | `context_compaction` | `host` | 检查点正文与 `covered_to_seq`；投影为一条 user 消息 |
+| `context_overrides` | `host` | 当前会话全部自定义项及顺序，取最新一条，按[分支继承规则](../session/README.md#回退与分支)处理 |
 | `plan` | `host` | 最新任务计划；投影为一条 user 消息，正文用 `<plan>` 包裹 |
 | `context_snapshot` | `host` | 本次实际送出的 surface seqs、hash、消息数；不投影 |
 | `compaction_usage` | `host` | 摘要调用上报的用量，校验失败也记录 |
 | `usage` | `host` | Agent 写入的真实用量；Prompter 只读，不投影 |
 
 运行时上下文固定包含 `## Task plan`、验收门、工具纪律、视觉验证、环境发现和 GUI 自动化规则。
-按需包含 `## Checkpoint` 与 `## Failure guard`。
+步骤提醒与失败提醒按需追加为一次性消息。
 最新 `plan` 置于历史末尾、步骤提示之前。
 计划更新时，之前的消息前缀保持不变。
 压缩时计划不作为用户回合的切点。
-`runtime_context` 的 hash 变化时才写入新 Fact；检查点出现和消失会各写一次。
+默认运行环境正文变化时才写入新的 `runtime_context` Fact。
 
 ## 配置
 

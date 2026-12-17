@@ -209,7 +209,8 @@ export class SessionHistory extends PluginElement {
 				</div>
 				<div class="search">
 					${this.#ui.search}
-					<input type="search" placeholder="搜索会话" @input=${this.#onSearchInput} />
+					<input type="search" placeholder="搜索会话" aria-label="搜索会话"
+						@input=${this.#onSearchInput} @keydown=${this.#onSearchKey} />
 				</div>
 				${this.#listTpl()}
 				${this.#statusTpl()}
@@ -263,7 +264,9 @@ export class SessionHistory extends PluginElement {
 				: state.sessions.length === 0
 					? "还没有会话\n点击上方「新建会话」开始。"
 					: "没有匹配的会话。";
-			return html`<div class="list"><div class="empty-list">${text}</div></div>`;
+			return html`<div class="list"><div class="empty-list" role="status">${text}${state.sessions.length && query
+				? html`<button type="button" @click=${this.#clearSearch}>清除搜索</button>`
+				: nothing}</div></div>`;
 		}
 		const ctx = { childrenOf, visible, query };
 		const pinned = shown.filter((session) => session.pinned);
@@ -331,6 +334,9 @@ export class SessionHistory extends PluginElement {
 			`;
 		}
 		const confirming = this.confirming === id;
+		const title = sessionTitle(session);
+		const match = this.query ? title.toLowerCase().indexOf(this.query.toLowerCase()) : -1;
+		const meta = sessionMeta(session, tree.childCount);
 		const actions = confirming
 			? html`
 				<div class="actions">
@@ -363,7 +369,8 @@ export class SessionHistory extends PluginElement {
 				</div>
 			`;
 		return html`
-			<div class="row${active ? " active" : ""}${confirming ? " confirming" : ""}" data-id=${id} role="button" tabindex="0">
+			<div class="row${active ? " active" : ""}${confirming ? " confirming" : ""}" data-id=${id}
+				?data-match=${match >= 0} role="button" tabindex="0">
 				<div class="row-main">
 					${tree.toggle ? html`
 						<button
@@ -382,10 +389,9 @@ export class SessionHistory extends PluginElement {
 							title=${session.parent_session_id ? `父会话：${session.parent_session_id}` : "Subagent session"}
 						>子代理</span>
 					` : nothing}
-					<span class="row-title" title=${sessionTitle(session)}>${sessionTitle(session)}</span>
+					<span class="row-title" title=${title}>${match < 0 ? title : html`${title.slice(0, match)}<mark>${title.slice(match, match + this.query.length)}</mark>${title.slice(match + this.query.length)}`}</span>
 				</div>
-				<div class="row-meta">${sessionMeta(session, tree.childCount)}</div>
-				${actions}
+				<div class="row-meta"><span title=${meta}>${meta}</span>${actions}</div>
 			</div>
 		`;
 	}
@@ -397,11 +403,40 @@ export class SessionHistory extends PluginElement {
 		this.#touch();
 	};
 
+	#clearSearch = () => {
+		const input = this.renderRoot.querySelector('input[type="search"]');
+		input.value = "";
+		this.query = "";
+		this.#touch();
+		input.focus();
+	};
+
+	#onSearchKey = (event) => {
+		if (event.isComposing || !this.query) return;
+		if (event.key === "Escape") {
+			event.preventDefault();
+			this.#clearSearch();
+		} else if (event.key === "Enter") {
+			event.preventDefault();
+			const first = this.renderRoot.querySelector(".row[data-match]");
+			if (first) this.#openChat(first.dataset.id);
+		}
+	};
+
 	#onWorkspaceChange = (event) => selectWorkspace(event.currentTarget.value);
 
 	#onAddWorkspace = () => addWorkspace();
 
-	#onNewChat = () => newChat();
+	#onNewChat = () => this.#openChat();
+
+	#openChat(id) {
+		this.editing = "";
+		this.confirming = "";
+		this.dispatchEvent(new CustomEvent("la-show-center", { bubbles: true, composed: true }));
+		if (id) selectSession(id);
+		else newChat();
+		this.#touch();
+	}
 
 	#onDismissStatus = () => {
 		if (state.error) clearError();
@@ -450,9 +485,7 @@ export class SessionHistory extends PluginElement {
 		}
 		const row = target.closest(".row[data-id]");
 		if (!row) return;
-		this.editing = "";
-		this.confirming = "";
-		selectSession(row.dataset.id);
+		this.#openChat(row.dataset.id);
 	};
 
 	#onListKey = (event) => {
@@ -461,7 +494,7 @@ export class SessionHistory extends PluginElement {
 		if (!row || row !== event.target) return;
 		if (event.key === "Enter" || event.key === " ") {
 			event.preventDefault();
-			selectSession(row.dataset.id);
+			this.#openChat(row.dataset.id);
 		}
 	};
 

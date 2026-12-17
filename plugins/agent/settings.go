@@ -25,10 +25,11 @@ const (
 var defaultParallelSafeTools = []string{"file_read", "file_glob", "file_grep", "subagent"}
 
 type config struct {
-	MaxSteps          int      `json:"max_steps"`
-	ToolParallelism   string   `json:"tool_parallelism,omitempty"`
-	MaxParallelTools  int      `json:"max_parallel_tools,omitempty"`
-	ParallelSafeTools []string `json:"parallel_safe_tools,omitempty"`
+	MaxSteps           int      `json:"max_steps"`
+	ToolParallelism    string   `json:"tool_parallelism,omitempty"`
+	MaxConcurrentTools int      `json:"max_concurrent_tools,omitempty"`
+	MaxParallelTools   int      `json:"max_parallel_tools,omitempty"`
+	ParallelSafeTools  []string `json:"parallel_safe_tools,omitempty"`
 }
 
 func defaultConfig() config {
@@ -105,7 +106,17 @@ func (c *config) normalize() {
 	}
 }
 
+func (c config) concurrentTools() int {
+	if c.MaxConcurrentTools == 0 {
+		return 32
+	}
+	return c.MaxConcurrentTools
+}
+
 func (c config) validate() error {
+	if c.MaxConcurrentTools < 0 {
+		return fmt.Errorf("max_concurrent_tools must be non-negative")
+	}
 	if c.MaxSteps <= 0 {
 		return fmt.Errorf("max_steps must be positive")
 	}
@@ -147,10 +158,11 @@ func (c config) safeToolSet() map[string]bool {
 }
 
 type agentSettingsValues struct {
-	MaxSteps          int      `json:"max_steps"`
-	ToolParallelism   string   `json:"tool_parallelism,omitempty"`
-	MaxParallelTools  int      `json:"max_parallel_tools,omitempty"`
-	ParallelSafeTools []string `json:"parallel_safe_tools,omitempty"`
+	MaxSteps           int      `json:"max_steps"`
+	ToolParallelism    string   `json:"tool_parallelism,omitempty"`
+	MaxConcurrentTools int      `json:"max_concurrent_tools,omitempty"`
+	MaxParallelTools   int      `json:"max_parallel_tools,omitempty"`
+	ParallelSafeTools  []string `json:"parallel_safe_tools,omitempty"`
 }
 
 type agentSettingsGetResp struct {
@@ -174,10 +186,11 @@ func (p *plugin) currentConfig() config {
 func (p *plugin) handleSettingsGet(_ context.Context, _ *pluginsdk.Request) (json.RawMessage, error) {
 	cfg := p.currentConfig()
 	return json.Marshal(agentSettingsGetResp{Values: agentSettingsValues{
-		MaxSteps:          cfg.MaxSteps,
-		ToolParallelism:   cfg.ToolParallelism,
-		MaxParallelTools:  cfg.MaxParallelTools,
-		ParallelSafeTools: append([]string(nil), cfg.ParallelSafeTools...),
+		MaxSteps:           cfg.MaxSteps,
+		MaxConcurrentTools: cfg.concurrentTools(),
+		ToolParallelism:    cfg.ToolParallelism,
+		MaxParallelTools:   cfg.MaxParallelTools,
+		ParallelSafeTools:  append([]string(nil), cfg.ParallelSafeTools...),
 	}})
 }
 
@@ -191,6 +204,9 @@ func (p *plugin) handleSettingsSave(_ context.Context, req *pluginsdk.Request) (
 		return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, "max_steps must be positive")
 	}
 	cfg.MaxSteps = input.Values.MaxSteps
+	if input.Values.MaxConcurrentTools != 0 {
+		cfg.MaxConcurrentTools = input.Values.MaxConcurrentTools
+	}
 	if mode := strings.TrimSpace(input.Values.ToolParallelism); mode != "" {
 		cfg.ToolParallelism = mode
 	}

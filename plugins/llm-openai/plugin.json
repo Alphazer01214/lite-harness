@@ -80,6 +80,12 @@
         "description": "连续多久没有收到 chunk 就中断，默认 120000（2 分钟）。"
       },
       {
+        "key": "max_concurrent_requests",
+        "label": "单端点并发上限",
+        "type": "number",
+        "description": "同一模型端点共享，默认 16。"
+      },
+      {
         "key": "max_response_bytes",
         "label": "单次响应上限 (bytes)",
         "type": "number",

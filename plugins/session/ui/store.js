@@ -73,6 +73,47 @@ async function hostCallRunning(callId) {
 const MESSAGE_PAGE = 80;
 const FACTS_PAGE = 200;
 
+// 只保留最近两个打开的会话窗口。复用附件引用，不序列化或写入浏览器存储。
+const recentViews = new Map();
+
+function rememberView() {
+	const id = state.sessionId;
+	if (!id || !state.tabs.includes(id) || !state.meta?.history_id || state.meta.session_id !== id
+		|| !state.messages.length || !state.facts.length || sessionState.factsGap) return;
+	const messages = state.messages.slice(-MESSAGE_PAGE);
+	const facts = state.facts.slice(-FACTS_PAGE);
+	let remaining = 16 * 1024 * 1024;
+	for (const row of [...messages, ...facts]) {
+		remaining -= (row.text || row.text_content || "").length + (row.reasoning || "").length;
+		for (const file of row.files || []) remaining -= file.data?.length || 0;
+		if (remaining < 0) return;
+	}
+	recentViews.delete(id);
+	recentViews.set(id, {
+		history: state.meta.history_id, workspace: state.workspace, messages, facts,
+		messageCount: state.messageCount, factsTotal: state.factsTotal,
+		moreMessages: state.messagesHasMore || messages.length < state.messages.length,
+		moreFacts: state.factsHasMore || facts.length < state.facts.length,
+	});
+	if (recentViews.size > 2) recentViews.delete(recentViews.keys().next().value);
+}
+
+function switchView(id, info) {
+	rememberView();
+	const view = recentViews.get(id);
+	recentViews.delete(id);
+	sessionState.reset(id);
+	// 旧请求的 finally 已被 epoch 隔离，不能让它的加载标志阻塞新窗口。
+	state.loading.messages = state.loading.facts = false;
+	const restore = view && view.workspace === state.workspace && view.history === info?.history_id;
+	if (restore) {
+		sessionState.installMessages(view.messages, { total: view.messageCount, hasMore: view.moreMessages });
+		sessionState.installFacts(view.facts, { total: view.factsTotal, hasMore: view.moreFacts });
+	}
+	syncSessionState();
+	return restore;
+}
+
 export const state = {
 	ready: false,
 	epoch: 0,
@@ -126,9 +167,11 @@ function publishActiveSession(force = false) {
 	const detail = {
 		session_id: String(state.sessionId || ""),
 		workspace: String(state.workspace || ""),
+		model: selectedModelForTurn(),
 	};
 	if (!force
 		&& detail.session_id === publishedSession.session_id
+		&& detail.model === publishedSession.model
 		&& detail.workspace === publishedSession.workspace) {
 		return;
 	}
@@ -141,6 +184,29 @@ function publishActiveSession(force = false) {
 }
 
 globalThis.addEventListener?.(ACTIVE_SESSION_REQUEST, () => publishActiveSession(true));
+
+// A plugin can request an editable session before the first user input.
+// Session Chat retains ownership of selection, tabs and the current model.
+let preparingSession = false;
+globalThis.addEventListener?.("liteharness:session-prepare", async () => {
+	if (preparingSession || state.sessionId || isBusy()) return;
+	if (!state.workspace) return reportError("创建会话", new Error("请先选择工作区"));
+	const epoch = selectionSeq;
+	preparingSession = true;
+	try {
+		const meta = await call("session", "create", {
+			workspace: state.workspace, model: selectedModelForTurn(), title: "新会话", origin: "agent",
+		});
+		await refreshSessions();
+		if (epoch === selectionSeq && !state.sessionId && !isBusy() && state.workspace === meta.workspace) {
+			await selectSession(meta.session_id);
+		}
+	} catch (error) {
+		reportError("创建会话", error);
+	} finally {
+		preparingSession = false;
+	}
+});
 
 function emit(type, detail) {
 	if (type === "state") publishActiveSession();
@@ -300,8 +366,7 @@ function rememberTab(key) {
 function resetCurrent() {
 	autoFollowUpTurn = null;
 	selectionSeq += 1;
-	sessionState.reset("");
-	syncSessionState();
+	switchView("", null);
 	state.sessionId = "";
 	pauseInactiveWatches();
 	state.meta = null;
@@ -340,7 +405,16 @@ export function resync() {
 		try {
 			await Promise.all([loadWorkspaces(), loadModels()]);
 			await refreshSessions();
-			if (state.sessionId) await refreshCurrent();
+			if (state.sessionId) {
+				const next = findSession(state.sessionId);
+				const reset = !!state.meta?.history_id && next && next.history_id !== state.meta.history_id;
+				if (reset) {
+					sessionState.reset(state.sessionId);
+					syncSessionState();
+					state.meta = next;
+				}
+				await refreshCurrent({ snapshot: reset });
+			}
 			await recoverCalls();
 		} catch (error) {
 			reportError("同步", error);
@@ -392,10 +466,27 @@ export async function refreshSessions() {
 	}
 }
 
+let listing = null;
+
 async function syncSessions() {
-	const payload = await call("session", "list", sessionListRequest(state.workspace));
-	state.sessions = Array.isArray(payload?.sessions) ? payload.sessions : [];
-	await pruneTabs();
+	const workspace = state.workspace;
+	if (listing?.workspace === workspace) return listing.promise;
+	const request = { workspace, changes: new Map() };
+	listing = request;
+	request.promise = (async () => {
+		const payload = await call("session", "list", sessionListRequest(workspace));
+		if (listing !== request || workspace !== state.workspace) return;
+		const sessions = new Map((payload?.sessions || []).map(item => [item.session_id, item]));
+		// A push received during a slow list request supersedes its snapshot.
+		for (const [id, info] of request.changes) {
+			if (!info) sessions.delete(id);
+			else if (!olderSummary(info, sessions.get(id))) sessions.set(id, info);
+		}
+		state.sessions = [...sessions.values()];
+		if (request.changes.size) state.sessions.sort(compareSessions);
+		await pruneTabs();
+	})().finally(() => { if (listing === request) listing = null; });
+	return request.promise;
 }
 
 export function sessionListRequest(workspace) {
@@ -478,6 +569,7 @@ export function closeTab(key) {
 	if (running) return false;
 	const index = state.tabs.indexOf(target);
 	if (index < 0) return false;
+	recentViews.delete(target);
 	const wasActive = target === state.sessionId;
 	state.tabs = state.tabs.filter((_, itemIndex) => itemIndex !== index);
 	saveTabState();
@@ -511,11 +603,11 @@ export async function selectSession(id) {
 	autoFollowUpTurn = null;
 	selectionSeq += 1;
 	const seq = selectionSeq;
-	sessionState.reset(sessionId);
-	syncSessionState();
+	const info = findSession(sessionId);
+	const restored = switchView(sessionId, info);
 	state.sessionId = sessionId;
 	pauseInactiveWatches();
-	state.meta = findSession(sessionId);
+	state.meta = info;
 	state.selectedModel = state.meta?.model || state.defaultModel;
 	state.modelTouched = false;
 	state.pendingRollbackSeq = 0;
@@ -523,11 +615,8 @@ export async function selectSession(id) {
 	saveTabState();
 	emit("state");
 	const epoch = sessionState.epoch;
-	await Promise.all([
-		loadMeta(sessionId, seq, epoch),
-		loadMessages(sessionId, seq, epoch),
-		loadFacts(sessionId, seq, epoch),
-	]);
+	await refreshCurrent({ snapshot: !restored });
+	if (seq !== selectionSeq || !sessionState.isCurrent(epoch, sessionId)) return;
 	const turn = state.turns.get(`s:${sessionId}`);
 	if (turn) {
 		reconcileTurnMessages(turn);
@@ -540,13 +629,12 @@ export async function selectSession(id) {
 			}
 		}
 		if (turn.status === "streaming" || turn.status === "stopping") {
-			startTurnPoll();
 			if (turn.recovered && !turn.watchActive && !turn.finished) void watchRecoveredCall(turn);
 		}
 		emit("state");
 	} else {
 		// 页面恢复或切换回来时，本地可能没有 turn 对象；主动查一次 Host
-		// 的 running call，避免只加载一次快照后不再增量轮询。
+		// 的 running call，避免只加载一次快照后丢失流式事件。
 		void ensureRunningTurn(sessionId);
 	}
 }
@@ -738,7 +826,6 @@ async function recoverCalls() {
 		// durable messages (or turn_end) are the source of truth.
 		void finishRecoveredTurn(turn, status ? "done" : "lost");
 	}
-	startTurnPoll();
 }
 
 function recoverCall(call) {
@@ -770,7 +857,6 @@ function recoverCall(call) {
 		watchFailed: false,
 	};
 	state.turns.set(key, turn);
-	startTurnPoll();
 	emit("state");
 	if (sessionId) {
 		rememberTab(sessionId);
@@ -809,8 +895,12 @@ async function attachRecoveredSession(turn) {
 // 切回来时会重新 watch 并从 lastCallSeq 续传。
 function pauseInactiveWatches() {
 	for (const turn of state.turns.values()) {
+		if (!turn.recovered && turn.callId && turn.sessionId) {
+			globalThis.LiteHarness?.setCallDetail?.(turn.callId,
+				turn.sessionId === state.sessionId && !globalThis.document?.hidden);
+		}
 		if (!turn?.watchActive || !turn.sessionId) continue;
-		if (turn.sessionId === state.sessionId) continue;
+		if (turn.sessionId === state.sessionId && !globalThis.document?.hidden) continue;
 		turn.watchFailed = true;
 		turn.watchAbort?.abort();
 	}
@@ -819,7 +909,10 @@ function pauseInactiveWatches() {
 async function watchRecoveredCall(turn) {
 	const api = bridge();
 	if (typeof api.watchCall !== "function" || turn.finished) return;
-	if (turn.watchActive) return;
+	if (turn.watchActive || globalThis.document?.hidden) return;
+	if (state.sessionId && turn.sessionId && state.sessionId !== turn.sessionId) return;
+	clearTimeout(turn.watchRetry);
+	turn.watchFailed = false;
 	turn.watchActive = true;
 	const controller = new AbortController();
 	turn.watchAbort = controller;
@@ -829,9 +922,9 @@ async function watchRecoveredCall(turn) {
 			(frame) => handleRecoveredCallFrame(turn, frame),
 			{ after: Number(turn.lastCallSeq) || 0, signal: controller.signal },
 		);
-		if (turn.finished) return;
+		if (turn.finished || controller.signal.aborted) return;
 		// 流断开不等于 Host call 结束。先核对 call 状态；仍在运行就交给
-		// 轮询重试 watch，而不是把 turn 删掉导致页面只能靠刷新恢复。
+		// 延时重试 watch，而不是把 turn 删掉导致页面只能靠刷新恢复。
 		if (await hostCallRunning(turn.callId)) {
 			turn.watchFailed = true;
 			emit("state");
@@ -845,6 +938,11 @@ async function watchRecoveredCall(turn) {
 	} finally {
 		turn.watchActive = false;
 		if (turn.watchAbort === controller) turn.watchAbort = null;
+		if (!turn.finished && turn.watchFailed && !globalThis.document?.hidden && state.sessionId === turn.sessionId) {
+			turn.watchRetry = setTimeout(() => {
+				if (state.turns.get(turn.key) === turn) void watchRecoveredCall(turn);
+			}, 2000);
+		}
 	}
 }
 
@@ -866,7 +964,7 @@ function updateTurnProgress(turn, payload) {
 		planDone: Number(payload.plan_done) || 0,
 		planTotal: Number(payload.plan_total) || 0,
 	};
-	if (changed && hadDraft && !turn.replaying && turn.sessionId && currentTurn() === turn) {
+	if (changed && hadDraft && !turn.replaying && turn.sessionId && currentTurn() === turn && !globalThis.document?.hidden) {
 		void loadNewMessages(turn.sessionId);
 	}
 	emit("state");
@@ -958,16 +1056,16 @@ async function refreshRecoveredSession(turn) {
 async function finishRecoveredTurn(turn, reason) {
 	if (!turn || turn.finished) return;
 	turn.finished = true;
+	clearTimeout(turn.watchRetry);
 	turn.watchAbort?.abort();
 	turn.watchAbort = null;
 	const sessionId = turn.sessionId;
-	await refreshSessions();
 	if (sessionId && state.sessionId === sessionId) {
-		await refreshCurrent();
+		await waitForIdleLoads();
+		if (state.sessionId === sessionId) await refreshCurrent();
 	}
 	notifyTurnSettled(sessionId, reason);
 	if (state.turns.get(turn.key) === turn) state.turns.delete(turn.key);
-	stopTurnPollIfIdle();
 	emit("state");
 	if (reason === "error" && sessionId && state.sessionId === sessionId) {
 		// The terminal turn_end fact carries the user-visible error; nothing
@@ -976,20 +1074,24 @@ async function finishRecoveredTurn(turn, reason) {
 	}
 }
 
-// 同一会话的 meta / messages / facts 会被选择、恢复、轮询并发刷新。
+// 同一会话的 meta / messages / facts 会被选择、恢复、推送并发刷新。
 // token 只保护“加载中”状态归谁；数据是否落库由 epoch + sessionId 决定。
 let metaLoadToken = 0;
 let messagesLoadToken = 0;
 let factsLoadToken = 0;
 
 async function loadMeta(id, seq = selectionSeq, epoch = sessionState.epoch) {
+	if (!sessionState.isCurrent(epoch, id)) return;
 	const token = ++metaLoadToken;
 	try {
 		const info = await call("session", "info", { session_id: id });
 		if (seq !== selectionSeq || token !== metaLoadToken || !sessionState.isCurrent(epoch, id)) return;
+		if (olderSummary(info, state.meta)) return;
+		const reset = state.meta?.history_id && info.history_id !== state.meta.history_id;
 		state.meta = info;
+		if (reset) requestCatchUp(info, true);
 		// 不用 info.message_count 推进 totals：它只用于侧边栏计数。
-		// 消息总数只由 messages 响应推进，避免“计数先涨、内容没加载”掩盖增量。
+		// 只有载入对应消息后才推进总数，避免“计数先涨、内容没加载”掩盖增量。
 		// 用户已主动切换模型时不覆盖；meta 会在下一次发送后由 agent 同步。
 		if (!state.modelTouched) {
 			state.selectedModel = info.model || state.selectedModel || state.defaultModel;
@@ -1002,13 +1104,32 @@ async function loadMeta(id, seq = selectionSeq, epoch = sessionState.epoch) {
 	}
 }
 
-async function loadMessages(id, seq = selectionSeq, epoch = sessionState.epoch) {
+async function loadMessages(id, seq, epoch, factsRequest) {
 	const token = ++messagesLoadToken;
 	if (!sessionState.isCurrent(epoch, id)) return;
 	state.loading.messages = true;
 	emit("state");
 	try {
-		const payload = await call("session", "messages", { session_id: id, limit: MESSAGE_PAGE });
+		// 完整的 facts 页已含全部消息及原图，避免再次传输、解析同一份 Base64。
+		const page = await factsRequest;
+		if (seq !== selectionSeq || token !== messagesLoadToken || !sessionState.isCurrent(epoch, id)) return;
+		let payload;
+		const rows = page?.history_id && Array.isArray(page.facts)
+			? page.facts.filter(f => f.type === "message" && f.role) : null;
+		const complete = rows && !page.has_more && page.facts.length === page.total;
+		// 分页时只有同一历史、同一长度的摘要才能提供准确的消息总数。
+		const knownTail = rows?.length && page.history_id === state.meta?.history_id &&
+			page.total === state.meta.fact_count && state.meta.message_count >= rows.length;
+		if (complete || knownTail) {
+			const total = complete ? rows.length : state.meta.message_count;
+			payload = {
+				messages: rows.slice(-MESSAGE_PAGE).map(f => ({ ...f, text: f.text_content || "" })),
+				total,
+				has_more: total > Math.min(rows.length, MESSAGE_PAGE),
+			};
+		} else {
+			payload = await call("session", "messages", { session_id: id, limit: MESSAGE_PAGE });
+		}
 		if (seq !== selectionSeq || token !== messagesLoadToken || !sessionState.isCurrent(epoch, id)) return;
 		sessionState.installMessages(payload?.messages, {
 			total: payload?.total,
@@ -1024,9 +1145,24 @@ async function loadMessages(id, seq = selectionSeq, epoch = sessionState.epoch) 
 	} finally {
 		if (seq === selectionSeq && token === messagesLoadToken && sessionState.isCurrent(epoch, id)) {
 			state.loading.messages = false;
+			queueMicrotask(drainChanges);
 			emit("state");
 		}
 	}
+}
+
+const snapshotReads = new Map();
+
+function readSnapshot(id) {
+	const info = state.meta;
+	const read = () => call("session", "facts", { session_id: id, limit: FACTS_PAGE });
+	if (!info?.history_id || info.session_id !== id || info.revision == null) return read();
+	// 在首屏返回前快速切出又切回时，共用相同版本的读取，不共用写入权限。
+	const key = JSON.stringify([state.workspace, id, info.history_id, info.revision]);
+	if (!snapshotReads.has(key)) {
+		snapshotReads.set(key, read().finally(() => snapshotReads.delete(key)));
+	}
+	return snapshotReads.get(key);
 }
 
 async function loadFacts(id, seq = selectionSeq, epoch = sessionState.epoch) {
@@ -1035,7 +1171,7 @@ async function loadFacts(id, seq = selectionSeq, epoch = sessionState.epoch) {
 	state.loading.facts = true;
 	emit("state");
 	try {
-		const payload = await call("session", "facts", { session_id: id, limit: FACTS_PAGE });
+		const payload = await readSnapshot(id);
 		if (seq !== selectionSeq || token !== factsLoadToken || !sessionState.isCurrent(epoch, id)) return;
 		sessionState.installFacts(payload?.facts, {
 			total: payload?.total,
@@ -1043,6 +1179,7 @@ async function loadFacts(id, seq = selectionSeq, epoch = sessionState.epoch) {
 		});
 		syncSessionState();
 		emit("state");
+		return payload;
 	} catch (error) {
 		if (seq === selectionSeq && token === factsLoadToken && sessionState.isCurrent(epoch, id)) {
 			reportError("Facts", error);
@@ -1050,6 +1187,7 @@ async function loadFacts(id, seq = selectionSeq, epoch = sessionState.epoch) {
 	} finally {
 		if (seq === selectionSeq && token === factsLoadToken && sessionState.isCurrent(epoch, id)) {
 			state.loading.facts = false;
+			queueMicrotask(drainChanges);
 			emit("state");
 		}
 	}
@@ -1111,6 +1249,7 @@ async function loadNewMessages(id, seq = selectionSeq, epoch = sessionState.epoc
 	} finally {
 		if (seq === selectionSeq && token === messagesLoadToken && sessionState.isCurrent(epoch, id)) {
 			state.loading.messages = false;
+			queueMicrotask(drainChanges);
 			emit("state");
 		}
 	}
@@ -1155,6 +1294,7 @@ async function loadNewFacts(id, seq = selectionSeq, epoch = sessionState.epoch) 
 	} finally {
 		if (seq === selectionSeq && token === factsLoadToken && sessionState.isCurrent(epoch, id)) {
 			state.loading.facts = false;
+			queueMicrotask(drainChanges);
 			emit("state");
 		}
 	}
@@ -1233,7 +1373,8 @@ export async function refreshCurrent({ snapshot = false } = {}) {
 	const seq = selectionSeq;
 	const epoch = sessionState.epoch;
 	if (snapshot || sessionState.factsCursor === 0) {
-		await Promise.all([loadMeta(id, seq, epoch), loadMessages(id, seq, epoch), loadFacts(id, seq, epoch)]);
+		const facts = loadFacts(id, seq, epoch);
+		await Promise.all([loadMeta(id, seq, epoch), loadMessages(id, seq, epoch, facts)]);
 		return;
 	}
 	await Promise.all([
@@ -1534,112 +1675,106 @@ function terminalTurnEnd() {
 
 
 
-let turnPollTimer = 0;
-let turnPollBusy = false;
-let turnPollTicks = 0;
+// State carries summaries only. One active view can have outstanding reads.
+// A newer notification must survive a concurrent snapshot or cursor read.
+let pendingChange = null;
+let changeRetry = 0;
+let retryDelay = 250;
 
-function runningTurns() {
-	return [...state.turns.values()].filter((turn) =>
-		turn.sessionId && (turn.status === "streaming" || turn.status === "stopping"));
+function requestCatchUp(info, snapshot = false) {
+	if (state.sessionId !== info.session_id) return;
+	const epoch = sessionState.epoch;
+	pendingChange = { info, epoch, snapshot: snapshot || (pendingChange?.epoch === epoch && pendingChange.snapshot) };
+	clearTimeout(changeRetry);
+	retryDelay = 250;
+	drainChanges();
 }
 
-function startTurnPoll() {
-	if (turnPollTimer) return;
-	turnPollTimer = setInterval(pollRunningTurns, 2000);
-}
-
-function stopTurnPollIfIdle() {
-	if (runningTurns().length > 0) return;
-	if (!turnPollTimer) return;
-	clearInterval(turnPollTimer);
-	turnPollTimer = 0;
-}
-
-async function pollRunningTurns() {
-	if (turnPollBusy) return;
-	const running = runningTurns();
-	if (running.length === 0) {
-		stopTurnPollIfIdle();
+function drainChanges() {
+	if (!pendingChange || globalThis.document?.hidden) return;
+	const { info, epoch, snapshot } = pendingChange;
+	const id = info.session_id;
+	if (!sessionState.isCurrent(epoch, id)) {
+		pendingChange = null;
 		return;
 	}
-	turnPollBusy = true;
-	let changed = false;
-	try {
-		// 先处理当前激活会话，避免多个 running turn 中某个慢响应拖住
-		// 用户正在看的会话。
-		const activeId = state.sessionId;
-		running.sort((a, b) => Number(b.sessionId === activeId) - Number(a.sessionId === activeId));
-		for (const turn of running) {
-			const id = turn.sessionId;
-			// 只为当前激活会话重连 watch，避免多个 running 会话各占一条
-			// 长连接，触发浏览器 6 连接上限。
-			if (turn.recovered && state.sessionId === id
-				&& !turn.watchActive && turn.watchFailed && !turn.finished) {
-				turn.watchFailed = false;
-				void watchRecoveredCall(turn);
-			}
-			let info = null;
-			try {
-				info = await call("session", "info", { session_id: id }, 5000);
-			} catch {
-				continue;
-			}
-			if (!info || typeof info !== "object") continue;
-			const factCount = Number(info.fact_count) || 0;
-			const messageCount = Number(info.message_count) || 0;
-			const session = findSession(id);
-			if (session && (Number(session.fact_count) || 0) !== factCount) {
-				session.fact_count = factCount;
-				session.session_usage = info.session_usage;
-				changed = true;
-			}
-			if (session && (Number(session.message_count) || 0) !== messageCount) {
-				session.message_count = messageCount;
-				changed = true;
-			}
-			if (state.sessionId !== id) continue;
-			const messagesIncreased = messageCount > sessionState.messagesTotal;
-			const factsIncreased = factCount > sessionState.factsTotal;
-			if (state.meta?.title !== info.title || state.meta?.next_seq !== info.next_seq) {
-				state.meta = info;
-				changed = true;
-			}
-			// Steps completed while the model is still streaming are already
-			// durable. Append only the new facts/messages; never replace the
-			// loaded window. 被 in-flight 加载挡住时保留 pending，下一轮继续，
-			// 不能因为 info 的总数先变就把增量信号丢掉。
-			const wantMessages = messagesIncreased || turn.messagesPending;
-			const wantFacts = factsIncreased || turn.factsPending;
-			if (wantMessages) {
-				const added = await loadNewMessages(id, selectionSeq, sessionState.epoch);
-				turn.messagesPending = added === null;
-			}
-			if (wantFacts) {
-				const added = await loadNewFacts(id, selectionSeq, sessionState.epoch);
-				turn.factsPending = added === null;
-			}
-			if (state.sessionId === id) {
-				reconcileTurnMessages(turn);
-				changed = true;
-				emit("state");
-			}
-		}
-	} finally {
-		// 会话列表不需要每 2 秒全量刷新；隔一轮同步一次，降低多会话
-		// 运行时的 list 扫描开销。
-		turnPollTicks += 1;
-		if (turnPollTicks % 2 === 0) {
-			try {
-				await syncSessions();
-				changed = true;
-			} catch {
-				// A transient list failure must not interrupt turn progress polling.
-			}
-		}
-		turnPollBusy = false;
-		if (changed) emit("progress");
-		stopTurnPollIfIdle();
+	if (!snapshot && (state.loading.messages || state.loading.facts)) return;
+	pendingChange = null;
+	if (snapshot) {
+		// Sequence numbers can be reused after rollback. Fence stale pages.
+		sessionState.reset(id);
+		syncSessionState();
+		void refreshCurrent({ snapshot: true });
+		return;
 	}
+	const jobs = [];
+	if (info.message_count > sessionState.messagesTotal) jobs.push(loadNewMessages(id));
+	if (info.fact_count > sessionState.factsTotal) jobs.push(loadNewFacts(id));
+	if (!jobs.length) return;
+	void Promise.all(jobs).then(results => {
+		if (!results.includes(null) || !sessionState.isCurrent(epoch, id) || pendingChange) return;
+		// Retry failed reads only. A healthy stream needs no timer.
+		clearTimeout(changeRetry);
+		changeRetry = setTimeout(() => {
+			if (!sessionState.isCurrent(epoch, id) || pendingChange) return;
+			pendingChange = { info: state.meta || info, epoch, snapshot: false };
+			drainChanges();
+		}, retryDelay);
+		retryDelay = Math.min(30000, retryDelay * 2);
+	});
+}
+
+globalThis.document?.addEventListener?.("visibilitychange", () => {
+	pauseInactiveWatches();
+	const turn = currentTurn();
+	if (turn?.recovered && !globalThis.document.hidden) void watchRecoveredCall(turn);
+	drainChanges();
+});
+
+function olderSummary(info, previous) {
+	return previous && info.history_id === previous.history_id && info.revision < previous.revision;
+}
+
+function compareSessions(a, b) {
+	return Number(!!b.pinned) - Number(!!a.pinned) || b.last_ts - a.last_ts ||
+		b.created_at - a.created_at || b.session_id.localeCompare(a.session_id);
+}
+
+export function applySessionChanges(batch) {
+	if (batch?.resync) return resync();
+	const deleted = new Set(batch?.deleted || []);
+	const updates = (batch?.sessions || []).filter(info => info.session_id && info.workspace === state.workspace);
+	if (!updates.length && !deleted.size) return;
+	const byID = new Map(state.sessions.map(item => [item.session_id, item]));
+	let changed = false;
+	for (const id of deleted) {
+		recentViews.delete(id);
+		listing?.changes.set(id, null);
+		if (byID.delete(id)) changed = true;
+	}
+	for (const info of updates) {
+		const id = info.session_id;
+		const previous = byID.get(id);
+		if (olderSummary(info, previous)) continue;
+		listing?.changes.set(id, info);
+		if (id === state.sessionId && !olderSummary(info, state.meta)) {
+			const reset = state.meta?.history_id && info.history_id !== state.meta.history_id;
+			metaLoadToken++;
+			state.meta = info;
+			if (!state.modelTouched) state.selectedModel = info.model || state.selectedModel || state.defaultModel;
+			requestCatchUp(info, reset);
+		}
+		if (previous && previous.history_id === info.history_id && previous.revision === info.revision) continue;
+		byID.set(id, info);
+		changed = true;
+		if (info.origin === "subagent" && info.parent_session_id === state.sessionId) {
+			globalThis.dispatchEvent?.(new CustomEvent("liteharness:child-summary", { detail: info }));
+		}
+	}
+	if (!changed) return;
+	state.sessions = [...byID.values()].sort(compareSessions);
+	if (deleted.size) void pruneTabs();
+	emit("state");
 }
 
 export function sendTurn(text, model = "", files = [], rollbackSeq = 0) {
@@ -1691,7 +1826,6 @@ async function submitTurn(text, model, files, rollbackSeq, queuedItem) {
 	};
 	state.turns.set(key, turn);
 	autoFollowUpTurn = queuedItem && pendingFollowUps().length ? turn : null;
-	startTurnPoll();
 	emit("state");
 
 	try {
@@ -1702,6 +1836,7 @@ async function submitTurn(text, model, files, rollbackSeq, queuedItem) {
 				workspace,
 				session_id: sessionId,
 				user_input: input,
+				compact_result: true,
 				model: selectedModel,
 				request_id: requestId,
 				...(attachments.length ? { files: attachments } : {}),
@@ -1714,12 +1849,13 @@ async function submitTurn(text, model, files, rollbackSeq, queuedItem) {
 					if (payload.turn_id) turn.turnId = String(payload.turn_id);
 					if (payload.request_id) turn.requestId = String(payload.request_id);
 					adopt(turn, String(payload.session_id));
+					pauseInactiveWatches();
 					emit("state");
-					refreshSessions();
-					pollRunningTurns();
 					// 新会话在 started 时已有 baseline facts；先加载一次，
 					// 避免记录面板在整个 turn 内显示“还没有 facts”。
-					if (state.sessionId === turn.sessionId) void refreshCurrent({ snapshot: boundary > 0 });
+					if (state.sessionId === turn.sessionId && !globalThis.document?.hidden) {
+						void refreshCurrent({ snapshot: boundary > 0 });
+					}
 					return;
 				}
 				if (event?.method === "progress") {
@@ -1733,7 +1869,7 @@ async function submitTurn(text, model, files, rollbackSeq, queuedItem) {
 				if (!delta) return;
 				if (channel === "thinking") turn.assistantReasoning += delta;
 				else turn.assistantText += delta;
-				emit("chunk", { key: turn.key, channel, delta });
+				if (currentTurn() === turn) emit("chunk", { key: turn.key, channel, delta });
 			},
 		);
 
@@ -1758,7 +1894,8 @@ async function submitTurn(text, model, files, rollbackSeq, queuedItem) {
 		if (currentTurn() === turn) state.modelTouched = false;
 		emit("state");
 
-		await refreshSessions();
+		// A short turn can finish before the coalesced create notification.
+		if (resultId && currentTurn() === turn && !findSession(resultId)) await refreshSessions();
 		if (resultId && currentTurn() === turn) {
 			await waitForIdleLoads();
 			if (currentTurn() === turn) await refreshCurrent({ snapshot: boundary > 0 });
@@ -1772,15 +1909,14 @@ async function submitTurn(text, model, files, rollbackSeq, queuedItem) {
 		// 只有 durable assistant 消息已经落地（或草稿为空）才移除 turn；
 		// 否则保留最终草稿，避免增量尚未加载时内容从界面消失。
 		const durableAssistant = latestAssistantMessageForTurn(turn);
-		if (state.turns.get(turn.key) === turn && (durableAssistant || (!turn.assistantText && !turn.assistantReasoning))) {
+		if (state.turns.get(turn.key) === turn && (currentTurn() !== turn || durableAssistant || (!turn.assistantText && !turn.assistantReasoning))) {
 			state.turns.delete(turn.key);
 		}
-		stopTurnPollIfIdle();
 		emit("state");
 	} catch (error) {
 		const cancelled = error?.code === "call_cancelled" || turn.status === "stopping";
 		// 浏览器的 job HTTP 流断开时，Host 侧 turn 可能还在继续。此时
-		// 不要把它标成 error 或删除，改为恢复 watch + 轮询 durable 消息。
+		// 不要把它标成 error 或删除，改为恢复 watch 并同步已落库消息。
 		const running = !cancelled && turn.callId && await hostCallRunning(turn.callId);
 		// 核对 Host 状态期间也可能有新追问入队，核对结束后再解除自动发送。
 		if (autoFollowUpTurn === turn) autoFollowUpTurn = null;
@@ -1789,7 +1925,6 @@ async function submitTurn(text, model, files, rollbackSeq, queuedItem) {
 			turn.watchFailed = false;
 			turn.finished = false;
 			emit("state");
-			startTurnPoll();
 			void watchRecoveredCall(turn);
 			return true;
 		}
@@ -1798,7 +1933,6 @@ async function submitTurn(text, model, files, rollbackSeq, queuedItem) {
 		turn.error = stopped ? "" : errorMessage(error);
 		turn.errorCode = stopped ? "" : errorCode(error);
 		emit("state");
-		await refreshSessions();
 		if (turn.sessionId && currentTurn() === turn) {
 			await waitForIdleLoads();
 			if (currentTurn() === turn) await refreshCurrent({ snapshot: boundary > 0 });
@@ -1815,10 +1949,8 @@ async function submitTurn(text, model, files, rollbackSeq, queuedItem) {
 		const visible = turn.sessionId ? state.sessionId === turn.sessionId : state.sessionId === "";
 		if (persisted && state.turns.get(turn.key) === turn) {
 			state.turns.delete(turn.key);
-			stopTurnPollIfIdle();
 			emit("state");
 		} else {
-			stopTurnPollIfIdle();
 			emit("state");
 			if (visible && stopped) notify("已停止生成");
 		}

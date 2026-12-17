@@ -9,6 +9,7 @@
 | `session.create` | 消费，补初始 system/runtime facts |
 | `llm.stream` | 消费，装配 messages/tools 后 Proceed |
 | `prompter.context.get` | 返回最近一次或派生的 LLM 可见上下文 |
+| `prompter.context.preview/message/apply/reset` | [上下文编辑接口](#22-上下文编辑接口) |
 | `prompter.compact` | 手动压缩指定会话 |
 | `prompter.resources.list` | 返回 Skills / MCP 状态 |
 | `prompter.resources.refresh` | 重新扫描 Skills、重连 MCP |
@@ -84,7 +85,7 @@ Context 面板始终传入当前活动会话的 `session_id`。
 `usage.cached_tokens` 仅在上报有效命中数据时返回。
 没有 `usage` Fact 时三个字段省略，`percent` 也为 0。
 `live` 视图只采用 `turn_id` 与缓存装配一致的用量。
-不返回 token 估算值，也不返回消息级 token 数；估算只用于压缩预算。
+`context.get` 仅展示真实用量，编辑区从 `context.preview` 单独读取估算值。
 
 ## 2.1 `prompter.compact`
 
@@ -110,9 +111,44 @@ Context 面板始终传入当前活动会话的 `session_id`。
 }
 ```
 
-没有可压缩区间、窗口未知或关闭压缩时返回 `{"compacted": false, "reason": "..."}`。
+没有可压缩区间或窗口未知时返回 `{"compacted": false, "reason": "..."}`。关闭自动压缩后仍可手动压缩。
 `method` 取 `model` 或 `deterministic`。
-压缩后追加 `context_compaction` Fact 并刷新 Context 面板缓存。
+压缩后追加 `context_compaction` Fact 并通知 Context 面板刷新预览，保留原来的上次装配视图。
+
+## 2.2 上下文编辑接口
+
+四个方法都要求 `session_id`。约定和使用范围见[上下文编辑](README.md#上下文编辑)。
+
+- `prompter.context.preview` 可带 `model`、`expanded` 和 `operations`。返回 `version`、`rows`、`tools`、`disabled_tools`、`count`、`estimated_tokens`、`window` 等。预览不写入记录，也不触发模型调用。
+- `prompter.context.message` 用同一组参数加 `key` 查询单条完整正文，附件仅返回描述符。
+- `prompter.context.apply` 按顺序执行 `operations`。使用预览返回的 `version` 作为 `expected`，由 Session 在写入锁内检查。冲突返回 `session_conflict`，不写入任何修改。
+- `prompter.context.reset` 使用同样的版本检查，清空自定义项并使旧摘要失效。两种写入均返回 `saved`、`invalidated`。
+
+以下请求示例排除一条历史消息，修改系统提示并在另一条消息前插入背景。
+
+```json
+{
+  "session_id": "s-1",
+  "expected": {"history_id": "history-1", "revision": 10},
+  "operations": [
+    {"op": "exclude", "key": "m:4", "value": true},
+    {"op": "edit", "key": "system_prompt", "text": "请使用中文。"},
+    {"op": "insert", "key": "c:example", "role": "user", "text": "项目背景", "before": "m:8"}
+  ]
+}
+```
+
+优先使用返回的 `row.key`。普通消息及摘要按 `m:<seq>` 定位，新增消息使用唯一的 `c:<id>`。固定来源使用 `system_prompt`、`runtime_context`、`plan`、`checkpoint`、`failure_guard`。
+
+| op | 字段与含义 |
+|---|---|
+| `edit` | 按需提供 `text`、`role`、从 0 开始的附件排除索引 `omit_files` 或 `tool_calls` |
+| `insert` / `move` | `before` 指向消息组首项，省略时追加至历史尾部。插入需提供角色和正文 |
+| `exclude` / `delete` / `hide` | `value` 控制排除、删除、隐藏工具结果，传 false 可恢复 |
+| `restore` | 清除指定原始消息或固定来源的自定义项 |
+| `tool` | `key` 为工具名，`value=true` 表示从目录排除 |
+
+每批最多 10000 项操作，保存的自定义状态按 JSON 编码限 4 MiB。调用参数必须为 JSON 对象，修改不触发工具执行。
 
 ## 3. Skills
 
@@ -366,4 +402,4 @@ sequenceDiagram
 
 已实现：skills 目录扫描、`skill_read`、MCP stdio client、`mcp_call`、MCP JSON 配置、资源面板、上下文查看和设置。
 已实现：预算触发的自动压缩、`prompter.compact` 手动压缩、模型摘要与确定性兜底。
-未实现：MCP HTTP、per-tool 工具定义、MCP 自动重连、用户选择可见 message、压缩后的多级检查点。
+未实现：MCP HTTP、per-tool 工具定义、MCP 自动重连、压缩后的多级检查点。

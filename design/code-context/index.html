@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Code Context · Lite Harness</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="icon" href="mark.svg" />
+  </head>
+  <body>
+    <header class="appbar">
+      <div class="brand">
+        <img src="mark.svg" width="30" height="30" alt="" />
+        Code Context
+      </div>
+      <span class="divider"></span>
+      <button class="repo" data-act="about" title="查看仓库快照与导出数据">
+        <i data-i="repo"></i>
+        <span>Lite Harness</span>
+        <i data-i="down" data-s="14"></i>
+      </button>
+      <button class="searchbar" data-act="search">
+        <i data-i="search"></i>
+        <span>搜索包、文件、符号…</span>
+        <kbd>Ctrl K</kbd>
+      </button>
+      <nav>
+        <button class="note-library" data-act="library" title="查看注释与待审批草稿">
+          <i data-i="book"></i>
+          <span>注释库</span>
+          <b id="pending" hidden></b>
+        </button>
+        <span class="divider"></span>
+        <button class="square" data-act="help" title="操作指南" aria-label="操作指南">
+          <i data-i="help" data-s="19"></i>
+        </button>
+      </nav>
+    </header>
+    <main>
+      <section class="workspace">
+        <div class="topline">
+          <div class="nav-crumbs">
+            <button class="square" data-act="back" id="back" title="返回上一位置" aria-label="返回上一位置">
+              <i data-i="left" data-s="19"></i>
+            </button>
+            <div id="crumbs"></div>
+            <div id="summary"></div>
+          </div>
+          <div class="map-actions">
+            <div class="switch" aria-label="视图">
+              <button data-act="map">
+                <i data-i="map"></i>
+                热力图
+              </button>
+              <button data-act="graph">
+                <i data-i="network"></i>
+                关系图
+              </button>
+            </div>
+            <span class="divider"></span>
+            <button class="square" data-act="select" id="multi" title="多选模式 (M)" aria-label="多选模式">
+              <i data-i="select" data-s="18"></i>
+            </button>
+            <button
+              class="square"
+              data-act="fullscreen"
+              id="expand"
+              aria-label="放大地图"
+              title="放大地图 (F)"
+            >
+              <i data-i="expand" data-s="17"></i>
+            </button>
+          </div>
+        </div>
+        <div id="stage">
+          <div id="canvas"></div>
+          <div id="lasso" hidden></div>
+        </div>
+        <div class="legend">
+          <span id="tips"></span>
+          <button id="mobile-detail" data-act="detail"></button>
+          <label id="measure">
+            <span>少</span>
+            <i class="scale"></i>
+            <span>多</span>
+            <select id="metric" aria-label="热力图颜色指标">
+              <option value="symbols">符号数</option>
+              <option value="lines">代码行数</option>
+              <option value="links">关联数</option>
+            </select>
+            <i data-i="down" data-s="12"></i>
+          </label>
+        </div>
+        <section class="composer" aria-label="需求编辑器">
+          <div class="targets">
+            <button class="target-title" data-act="scope" title="设置修改范围与参考项">
+              <i data-i="target"></i>
+              修改范围
+              <strong id="num">0</strong>
+            </button>
+            <div id="chips"></div>
+            <button class="small-link" data-act="clear" id="clear" hidden>清空</button>
+          </div>
+          <div class="compose-body">
+            <textarea
+              id="request"
+              rows="2"
+              placeholder="描述希望 Agent 如何修改选中的代码…"
+              aria-label="修改需求"
+            ></textarea>
+            <div class="composer-actions">
+              <button data-act="include" id="include" class="subtle"></button>
+              <button data-act="preview" class="primary" title="预览并复制提示词 (Ctrl + Enter)">
+                <i data-i="spark" data-s="16"></i>
+                生成提示词
+                <i data-i="arrow" data-s="15"></i>
+              </button>
+            </div>
+          </div>
+        </section>
+      </section>
+      <div id="shade" data-act="hide"></div>
+      <aside id="inspector" aria-label="节点详情"></aside>
+    </main>
+    <dialog id="dialog"></dialog>
+    <div id="tooltip" hidden></div>
+    <div id="toast" role="status" hidden></div>
+    <script src="data.js"></script>
+    <script src="icons.js"></script>
+    <script src="model.js"></script>
+    <script src="relations.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

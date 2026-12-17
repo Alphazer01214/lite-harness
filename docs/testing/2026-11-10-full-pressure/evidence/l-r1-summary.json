@@ -1,0 +1,36 @@
+{
+  "backendStillRunningAfterStorm": true,
+  "residualRunning": 0,
+  "factsReturned": 9,
+  "duplicateConsecutiveSeqs": 0,
+  "seqMin": 1,
+  "seqMax": 9,
+  "storm": [
+    {
+      "rounds": 30,
+      "reconnectCount": 30,
+      "latencyMs": {
+        "n": 30,
+        "min": 192,
+        "max": 224,
+        "avg": 208.2,
+        "p50": 208,
+        "p95": 223,
+        "p99": 224
+      }
+    },
+    {
+      "rounds": 100,
+      "reconnectCount": 100,
+      "latencyMs": {
+        "n": 100,
+        "min": 185,
+        "max": 226,
+        "avg": 206.87,
+        "p50": 208,
+        "p95": 220,
+        "p99": 225
+      }
+    }
+  ]
+}

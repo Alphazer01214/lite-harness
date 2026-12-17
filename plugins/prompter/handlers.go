@@ -63,7 +63,7 @@ func (p *plugin) handleCompact(ctx context.Context, req *pluginsdk.Request) (jso
 		return nil, prompterError("read session facts", err)
 	}
 	model := strings.TrimSpace(info.Model)
-	baseline, err := p.baselineFacts(info.Workspace, model, runtimeHints{})
+	baseline, err := p.renderBaseline(ctx, info.Workspace, model)
 	if err != nil {
 		return nil, prompterError("render prompt", err)
 	}
@@ -76,13 +76,19 @@ func (p *plugin) handleCompact(ctx context.Context, req *pluginsdk.Request) (jso
 		return nil, prompterError("load tool definitions", err)
 	}
 
-	messages := projectMessages(facts)
-	messages = trimToolImages(messages, p.currentConfig().maxContextImages())
+	o, err := overridesFrom(facts)
+	if err != nil {
+		return nil, err
+	}
+	tools = o.tools(tools)
+	visible, messages := o.messages(facts, p.currentConfig().maxContextImages())
 	result, _, compactedMessages, err := p.compactContext(ctx, compactRequest{
 		SessionID: sessionID,
 		Model:     model,
 		ContextID: contextID,
-		Facts:     facts,
+		Facts:     visible,
+		RawFacts:  facts,
+		HistoryID: info.HistoryID,
 		Messages:  messages,
 		Tools:     tools,
 		Manual:    true,
@@ -91,9 +97,9 @@ func (p *plugin) handleCompact(ctx context.Context, req *pluginsdk.Request) (jso
 		return nil, err
 	}
 	if result.Compacted {
-		snapshot := buildSnapshotMeta(sessionID, model, baseline, compactedMessages, tools)
+		snapshot := buildSnapshotMeta(sessionID, model, effectiveBaseline(visible), compactedMessages, tools)
 		p.writeSnapshot(ctx, sessionID, snapshot)
-		p.rememberContext(sessionID, "", model, compactedMessages, tools, snapshot)
+		p.publishContextState(contextView{SessionID: sessionID})
 	}
 	return json.Marshal(compactResp{
 		SessionID:      sessionID,
