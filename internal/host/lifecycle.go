@@ -2,6 +2,7 @@ package host
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Alphazer01214/lite-harness/internal/plugin"
@@ -13,6 +14,7 @@ type PluginLifecycle interface {
 	RescanPlugins() (plugin.Discoveries, error)
 	StartPlugin(name string) error
 	StopPlugin(name string) error
+	SetPluginAutostart(name string, enabled bool) error
 }
 
 func (h *Host) discoveryFor(name string) (plugin.Discovery, bool) {
@@ -48,6 +50,34 @@ func (h *Host) RescanPlugins() (plugin.Discoveries, error) {
 	h.hlog(fmt.Sprintf("plugins rescanned dir=%s plugins=%d diagnostics=%d",
 		dir, len(discoveries.Plugins), len(discoveries.Diagnostics)))
 	return discoveries, nil
+}
+
+// SetPluginAutostart changes the next startup only. Snapshots may still be
+// reading the previous discovery slice, so publish a copy after the file commit.
+func (h *Host) SetPluginAutostart(name string, enabled bool) error {
+	h.lifecycleMu.Lock()
+	defer h.lifecycleMu.Unlock()
+	if h.isClosed() {
+		return ErrHostClosed
+	}
+	d, ok := h.discoveryFor(name)
+	if !ok {
+		return fmt.Errorf("plugin %s is not discovered: %w", name, ErrPluginNotMounted)
+	}
+	if err := d.SaveAutostart(enabled); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	plugins := slices.Clone(h.discoveries.Plugins)
+	for i := range plugins {
+		if plugins[i].Manifest.Name == name {
+			plugins[i].Manifest.Autostart = enabled
+			break
+		}
+	}
+	h.discoveries.Plugins = plugins
+	return nil
 }
 
 // StartPlugin starts one discovered plugin. Dependencies must already be healthy.

@@ -63,7 +63,7 @@ func (p *plugin) sessionPath(id string) string {
 }
 
 // scanIndex 只读每个会话文件的首行 meta，建立 workspace 分类索引；
-// 不打开文件句柄，也不解析 facts。旧会话按路径登记 workspace（仅内存）。
+// 不打开文件句柄，也不解析 facts。旧会话按路径补登记未移除的 workspace。
 func (p *plugin) scanIndex() {
 	ents, err := os.ReadDir(p.dir)
 	if err != nil {
@@ -93,7 +93,7 @@ func (p *plugin) scanIndex() {
 	}
 }
 
-// normalizeWorkspace 按路径把会话登记进 workspace 注册表并规范化 path（仅内存）。
+// normalizeWorkspace 规范化会话路径，保留工作区的移除状态。
 func (p *plugin) normalizeWorkspace(meta Meta) Meta {
 	record, _, err := p.workspaces.ensure(meta.Workspace, "", false)
 	if err != nil {

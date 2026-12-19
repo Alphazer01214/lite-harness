@@ -110,6 +110,31 @@ export const HISTORY_STYLES = css`${BASE}
 	cursor: pointer;
 }
 .workspace-select:hover { background: var(--la-hover); }
+.workspace-form {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 8px;
+	margin-top: 6px;
+	padding: 10px;
+	border: 1px solid var(--la-border);
+	border-radius: 10px;
+	background: var(--la-panel);
+	font-size: 12px;
+}
+.workspace-path { overflow-wrap: anywhere; color: var(--la-muted); max-height: 6em; overflow: auto; }
+.workspace-form .path-row { display: flex; gap: 4px; }
+.workspace-form input {
+	width: 100%;
+	min-width: 0;
+	height: 28px;
+	padding: 0 7px;
+	border: 1px solid var(--la-border);
+	border-radius: 6px;
+	background: var(--la-bg);
+}
+.workspace-form .confirm { justify-content: flex-end; }
+.workspace-form .confirm button { min-height: 28px; font-size: 12px; }
+.workspace-form .confirm button[type=submit]:not(.danger) { color: var(--la-accent-strong); }
 .search { position: relative; margin: 4px 12px 6px; flex: none; }
 .search svg { position: absolute; left: 9px; top: 8px; color: var(--la-faint); pointer-events: none; }
 .search input {

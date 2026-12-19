@@ -7,7 +7,6 @@ const (
 	codeWorkspaceInvalid  = "workspace_invalid"
 	codeWorkspaceNotFound = "workspace_not_found"
 	codeWorkspaceRequired = "workspace_required"
-	codeWorkspaceNotEmpty = "workspace_not_empty"
 	codeSessionNotFound   = "session_not_found"
 )
 

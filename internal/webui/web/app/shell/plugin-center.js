@@ -12,6 +12,7 @@ export class LaPluginCenter extends LitElement {
 		graphSize: { state: true },
 		onStart: { attribute: false },
 		onStop: { attribute: false },
+		onAutostart: { attribute: false },
 		onRescan: { attribute: false },
 	};
 
@@ -255,6 +256,7 @@ export class LaPluginCenter extends LitElement {
 		this.graphSize = "fit";
 		this.onStart = null;
 		this.onStop = null;
+		this.onAutostart = null;
 		this.onRescan = null;
 	}
 
@@ -389,6 +391,7 @@ export class LaPluginCenter extends LitElement {
 							.selectedId=${store?.selectedPlugin || ""}
 							.onStart=${this.onStart}
 							.onStop=${this.onStop}
+							.onAutostart=${this.onAutostart}
 							@la-select-plugin=${(event) => this.#selectPlugin(event.detail?.name || "")}
 							@la-select-instance=${(event) => store?.setSelectedInstance(event.detail?.plugin, event.detail?.instanceId)}
 						></la-plugin-detail>

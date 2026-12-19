@@ -42,6 +42,8 @@ export class LaPluginDetail extends LitElement {
 		selectedId: { type: String },
 		onStart: { attribute: false },
 		onStop: { attribute: false },
+		onAutostart: { attribute: false },
+		savingAutostart: { state: true },
 	};
 
 	static styles = css`
@@ -157,7 +159,7 @@ export class LaPluginDetail extends LitElement {
 			font-size: 12px;
 			cursor: pointer;
 		}
-		button:hover:not(:disabled) {
+		button:not([role="switch"]):hover:not(:disabled) {
 			background: var(--la-hover);
 		}
 		button:disabled {
@@ -172,6 +174,35 @@ export class LaPluginDetail extends LitElement {
 			border-color: color-mix(in srgb, var(--la-danger) 45%, transparent);
 			color: var(--la-danger);
 		}
+		.autostart {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+			margin-top: 12px;
+			font-size: 13px;
+		}
+		.autostart small { display: block; margin-top: 3px; color: var(--la-muted); }
+		button[role="switch"] {
+			flex: none;
+			width: 34px;
+			height: 20px;
+			padding: 3px;
+			border: 0;
+			border-radius: 12px;
+			background: var(--la-muted);
+		}
+		button[role="switch"]::before {
+			content: "";
+			display: block;
+			width: 14px;
+			height: 14px;
+			border-radius: 50%;
+			background: white;
+		}
+		button[role="switch"][aria-checked="true"] { background: var(--la-accent); }
+		button[role="switch"][aria-checked="true"]::before { transform: translateX(14px); }
+		button[role="switch"]:hover:not(:disabled) { filter: brightness(0.9); }
 		.description {
 			margin: 10px 0;
 			color: var(--la-muted);
@@ -282,6 +313,7 @@ export class LaPluginDetail extends LitElement {
 		this.selectedId = "";
 		this.onStart = null;
 		this.onStop = null;
+		this.onAutostart = null;
 	}
 
 	#selectPlugin(name) {
@@ -298,6 +330,15 @@ export class LaPluginDetail extends LitElement {
 			composed: true,
 			detail: { plugin: pluginName, instanceId: instanceID },
 		}));
+	}
+
+	async #toggleAutostart(plugin) {
+		this.savingAutostart = true;
+		try {
+			await this.onAutostart(plugin);
+		} finally {
+			this.savingAutostart = false;
+		}
 	}
 
 	#action(plugin, action) {
@@ -520,6 +561,14 @@ export class LaPluginDetail extends LitElement {
 				</div>
 			</header>
 			${!missing && plugin?.description ? html`<p class="description">${plugin.description}</p>` : null}
+			${missing ? null : html`
+				<div class="autostart">
+					<div>自启动<small>下次启动服务时生效。关闭后仍可能随依赖方启动。</small></div>
+					<button type="button" role="switch" aria-label=${`${plugin.name} 自启动`}
+						aria-checked=${String(!!plugin.autostart)} ?disabled=${this.savingAutostart || !this.onAutostart}
+						@click=${() => this.#toggleAutostart(plugin)}></button>
+				</div>
+			`}
 			${!missing && instance?.failure_message
 				? html`<div class="failure">${instance.failure_code || "failed"}: ${instance.failure_message}</div>`
 				: null}

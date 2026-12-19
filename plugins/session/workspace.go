@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,22 +14,24 @@ import (
 	"time"
 )
 
-const workspaceRegistryVersion = 2
+const workspaceRegistryVersion = 3
 
-// workspaceRegistryState 的持久化 schema；v2 起以 path 为唯一标识，不再存 id。
+// v2 起以 path 为唯一标识，v3 用 Removed 记录已移除的工作区。
 // 旧版（v1）注册表带 workspace_id/selected_id，加载时由 migrateRegistry 迁移，
 // 因此 dist 里已有的注册表与 build 脚本的搬迁逻辑可以直接接上。
 type workspaceRegistryState struct {
-	Version    int         `json:"version"`
-	Selected   string      `json:"selected,omitempty"`
-	Workspaces []Workspace `json:"workspaces"`
+	Version    int                  `json:"version"`
+	Selected   string               `json:"selected,omitempty"`
+	Workspaces []Workspace          `json:"workspaces"`
+	Removed    map[string]Workspace `json:"removed,omitempty"`
 }
 
-// workspaceRegistryFile 是 v1→v2 迁移用的宽松解码结构，保留旧的 id 字段。
+// workspaceRegistryFile 兼容带 id 的 v1 注册表。
 type workspaceRegistryFile struct {
-	Version    int    `json:"version"`
-	Selected   string `json:"selected"`
-	SelectedId string `json:"selected_id"`
+	Version    int                  `json:"version"`
+	Selected   string               `json:"selected"`
+	SelectedId string               `json:"selected_id"`
+	Removed    map[string]Workspace `json:"removed"`
 	Workspaces []struct {
 		WorkspaceId string `json:"workspace_id"`
 		Name        string `json:"name"`
@@ -38,12 +41,12 @@ type workspaceRegistryFile struct {
 	} `json:"workspaces"`
 }
 
-// migrateRegistry 把 v1 注册表（带 workspace_id/selected_id）迁到 v2：
-// 丢弃 id 字段，选中项从 id 映射回 path。
+// migrateRegistry 丢弃旧 id 字段，选中项从 id 映射回 path。
 func migrateRegistry(file workspaceRegistryFile) workspaceRegistryState {
 	state := workspaceRegistryState{
 		Version:    workspaceRegistryVersion,
 		Selected:   file.Selected,
+		Removed:    file.Removed,
 		Workspaces: []Workspace{},
 	}
 	for _, item := range file.Workspaces {
@@ -186,7 +189,7 @@ func (s *workspaceStore) findByPath(path string) (Workspace, bool) {
 }
 
 // ensure 注册一个已存在的目录。路径重复时返回已有记录；
-// selectWorkspace 为 true 或当前没有选中项时，选中该 workspace。
+// 只有显式 workspace.create 会恢复已移除项，扫描日志和后台创建会话不改变其可见性。
 func (s *workspaceStore) ensure(path, name string, selectWorkspace bool) (Workspace, bool, error) {
 	canonical, err := canonicalWorkspacePath(path)
 	if err != nil {
@@ -212,18 +215,22 @@ func (s *workspaceStore) ensure(path, name string, selectWorkspace bool) (Worksp
 		return record, false, nil
 	}
 
-	name = strings.TrimSpace(name)
-	if name == "" {
-		name = defaultWorkspaceName(canonical)
-	}
-	now := time.Now().UnixMilli()
-	record := Workspace{
-		Name:      name,
-		Path:      canonical,
-		CreatedAt: now,
-		UpdatedAt: now,
+	key := workspacePathKey(canonical)
+	record, removed := s.state.Removed[key]
+	if removed && !selectWorkspace {
+		return record, false, nil
 	}
 	previous := cloneWorkspaceState(s.state)
+	now := time.Now().UnixMilli()
+	if removed {
+		delete(s.state.Removed, key)
+	} else {
+		record = Workspace{Path: canonical, Name: defaultWorkspaceName(canonical), CreatedAt: now}
+	}
+	if name = strings.TrimSpace(name); name != "" {
+		record.Name = name
+	}
+	record.UpdatedAt = now
 	s.state.Workspaces = append(s.state.Workspaces, record)
 	if selectWorkspace || s.state.Selected == "" {
 		s.state.Selected = record.Path
@@ -282,8 +289,7 @@ func (s *workspaceStore) rename(path, name string) (Workspace, error) {
 	return record, nil
 }
 
-// remove 删除注册项；调用方负责先确认该 workspace 没有绑定会话。
-// remove 删除注册项；调用方负责先确认该 workspace 没有绑定会话。
+// remove 只移出可见列表，保留显示名和路径，供重新添加时恢复。
 func (s *workspaceStore) remove(path string) (bool, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -293,6 +299,10 @@ func (s *workspaceStore) remove(path string) (bool, string, error) {
 	}
 	previous := cloneWorkspaceState(s.state)
 	removed := s.state.Workspaces[index]
+	if s.state.Removed == nil {
+		s.state.Removed = make(map[string]Workspace)
+	}
+	s.state.Removed[workspacePathKey(removed.Path)] = removed
 	s.state.Workspaces = append(s.state.Workspaces[:index], s.state.Workspaces[index+1:]...)
 	if s.state.Selected == removed.Path {
 		s.state.Selected = ""
@@ -315,6 +325,7 @@ func (s *workspaceStore) remove(path string) (bool, string, error) {
 
 func cloneWorkspaceState(state workspaceRegistryState) workspaceRegistryState {
 	state.Workspaces = append([]Workspace(nil), state.Workspaces...)
+	state.Removed = maps.Clone(state.Removed)
 	return state
 }
 

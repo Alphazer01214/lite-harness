@@ -97,6 +97,13 @@ Component 由插件拥有。Host 只负责装载和连接。Component 的业务�
 窗口宽度不超过 850 像素时，插件中心分开展示列表、依赖图和详情。
 依赖图支持适应宽度和原始大小两种显示方式。
 
+插件中心的「自启动」开关对已发现的插件可用，包括未运行的插件。
+插件快照的 `autostart` 对应清单中的同名字段，缺省为 `false`。
+`POST /bridge/plugins/{plugin}/autostart` 接受 `{"autostart": true}` 或 `{"autostart": false}`。
+Host 直接写入运行目录的 `plugin.json`，返回更新后的 Bootstrap，当前实例保持原状。
+下次启动服务时，Host 会启动勾选的插件及其 `depends_on` 依赖，因此关闭自启动的插件仍可能随依赖方启动。
+重新构建对应插件时，构建脚本会用源码清单覆盖运行目录的清单。
+
 Web Bridge 在每个页面复用一条 WebSocket。
 `ui` 通道接收 State、Command 和调用生命周期。
 `call:<id>` 通道通过 `after` 恢复增量。
