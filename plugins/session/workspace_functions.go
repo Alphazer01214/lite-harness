@@ -95,9 +95,6 @@ func (p *plugin) deleteWorkspace(ctx context.Context, req *workspaceReq) (*works
 	if _, ok := p.workspaces.info(path); !ok {
 		return nil, errWorkspaceNotFound(path)
 	}
-	if p.hasSessionsInWorkspace(path) {
-		return nil, errCoded(codeWorkspaceNotEmpty, "workspace still has sessions: "+path)
-	}
 	removed, selected, err := p.workspaces.remove(path)
 	if err != nil {
 		return nil, errHandler(err)
@@ -119,16 +116,4 @@ func (p *plugin) currentWorkspace(ctx context.Context) (*workspaceCurrentResp, e
 		return &workspaceCurrentResp{}, nil
 	}
 	return &workspaceCurrentResp{Workspace: record}, nil
-}
-
-func (p *plugin) hasSessionsInWorkspace(path string) bool {
-	key := workspacePathKey(path)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for _, meta := range p.index {
-		if workspacePathKey(meta.Workspace) == key {
-			return true
-		}
-	}
-	return false
 }

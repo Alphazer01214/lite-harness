@@ -14,6 +14,9 @@ import {
 	newChat,
 	selectWorkspace,
 	addWorkspace,
+	pickWorkspaceDirectory,
+	renameWorkspace,
+	removeWorkspace,
 	renameSession,
 	togglePin,
 	deleteSession,
@@ -92,6 +95,8 @@ function searchVisible(sessions, childrenOf, query) {
 export class SessionHistory extends PluginElement {
 	static styles = HISTORY_STYLES;
 
+	#workspaceAction = "";
+	#workspaceTarget = "";
 	#sig = "";
 	#dirty = false;
 	#observer = null;
@@ -107,6 +112,8 @@ export class SessionHistory extends PluginElement {
 		this.#ui = {
 			plus15: icon("plus", 15),
 			folder: icon("folder", 16),
+			edit: icon("edit", 15),
+			trash: icon("trash", 15),
 			search: icon("search", 14),
 			x12: icon("x", 12),
 		};
@@ -159,6 +166,9 @@ export class SessionHistory extends PluginElement {
 	}
 
 	#onState() {
+		if (this.#workspaceTarget !== state.workspace && this.#workspaceAction !== "add") {
+			this.#workspaceAction = "";
+		}
 		const sig = this.#signature();
 		if (sig === this.#sig) return;
 		this.#sig = sig;
@@ -169,6 +179,7 @@ export class SessionHistory extends PluginElement {
 	#signature() {
 		return JSON.stringify({
 			workspace: state.workspace,
+			workspaceBusy: state.loading.workspace,
 			workspaces: state.workspaces.map((workspace) => `${workspace.path}\u0000${workspace.name || ""}`),
 			error: state.error,
 			notice: state.notice,
@@ -220,26 +231,53 @@ export class SessionHistory extends PluginElement {
 
 	#workspaceTpl() {
 		const workspaces = Array.isArray(state.workspaces) ? state.workspaces : [];
-		const options = workspaces.length
-			? workspaces.map((workspace) => ({
-				path: workspace.path,
-				label: workspace.name || shortPath(workspace.path) || workspace.path,
-			}))
-			: [{ path: "", label: "未选择工作区" }];
+		const current = workspaces.find(item => item.path === state.workspace);
+		const busy = state.loading.workspace;
+		const action = this.#workspaceAction;
+		const adding = action === "add";
+		const removing = action === "remove";
+		const label = adding ? "添加" : removing ? "移除" : "重命名";
 		return html`
 			<div class="workspace-row">
-				<select
-					class="workspace-select"
-					title="选择工作区"
-					?disabled=${workspaces.length === 0}
-					@change=${this.#onWorkspaceChange}
-				>
-					${repeat(options, (option) => option.path, (option) => html`
-						<option value=${option.path} title=${option.path}>${option.label}</option>
+				<select class="workspace-select" aria-label="选择工作区" title=${state.workspace || "选择工作区"}
+					?disabled=${busy || !workspaces.length} @change=${this.#onWorkspaceChange}>
+					${current ? nothing : html`<option value="">未选择工作区</option>`}
+					${repeat(workspaces, item => item.path, item => html`
+						<option value=${item.path} title=${item.path}>${item.name || shortPath(item.path)}</option>
 					`)}
 				</select>
-				<button class="icon-button" type="button" title="添加工作区" @click=${this.#onAddWorkspace}>${this.#ui.folder}</button>
+				<button class="icon-button" type="button" title="添加工作区" ?disabled=${busy}
+					@click=${() => this.#workspaceForm("add")}>${this.#ui.folder}</button>
+				${current ? html`
+					<button class="icon-button" type="button" title="重命名工作区" ?disabled=${busy}
+						@click=${() => this.#workspaceForm("rename")}>${this.#ui.edit}</button>
+					<button class="icon-button" type="button" title="移除工作区" ?disabled=${busy}
+						@click=${() => this.#workspaceForm("remove")}>${this.#ui.trash}</button>
+				` : nothing}
 			</div>
+			${!action || (!adding && !current) ? nothing : html`
+				<form class="workspace-form" @submit=${this.#submitWorkspace}
+					@keydown=${event => { if (event.key === "Escape" && !busy) this.#workspaceForm(""); }}>
+					<strong>${label}工作区</strong>
+					${adding ? html`
+						<div class="path-row">
+							<input name="path" aria-label="工作区路径" placeholder="目录绝对路径" required pattern=".*\\S.*" />
+							<button type="button" class="icon-button" title="选择目录" ?disabled=${busy}
+								@click=${this.#pickDirectory}>${icon("folder")}</button>
+						</div>
+					` : html`<span class="workspace-path">${current.path}</span>`}
+					${removing ? html`<span>文件和会话会保留，重新添加此目录即可恢复。</span>` : html`
+						<input name="label" aria-label="工作区名称" placeholder=${adding ? "名称（可选）" : "工作区名称"}
+							.value=${adding ? "" : current.name} ?required=${!adding} pattern=".*\\S.*" />
+					`}
+					<div class="confirm">
+						<button type="button" ?disabled=${busy} @click=${() => this.#workspaceForm("")}>取消</button>
+						<button type="submit" class=${removing ? "danger" : ""} ?disabled=${busy}>
+							${removing ? "确认移除" : adding ? "添加" : "保存"}
+						</button>
+					</div>
+				</form>
+			`}
 		`;
 	}
 
@@ -423,9 +461,39 @@ export class SessionHistory extends PluginElement {
 		}
 	};
 
-	#onWorkspaceChange = (event) => selectWorkspace(event.currentTarget.value);
+	#onWorkspaceChange = (event) => {
+		this.#workspaceForm("");
+		selectWorkspace(event.currentTarget.value);
+	};
 
-	#onAddWorkspace = () => addWorkspace();
+	async #workspaceForm(action) {
+		this.#workspaceAction = action;
+		this.#workspaceTarget = state.workspace;
+		this.#touch();
+		await this.updateComplete;
+		const input = this.renderRoot.querySelector(".workspace-form input");
+		input?.focus();
+		input?.select();
+	}
+
+	#pickDirectory = async (event) => {
+		const input = event.currentTarget.form.elements.path;
+		const path = await pickWorkspaceDirectory();
+		if (path) input.value = path;
+	};
+
+	#submitWorkspace = async (event) => {
+		event.preventDefault();
+		const fields = event.currentTarget.elements;
+		const action = this.#workspaceAction;
+		if (!action || (action !== "add" && state.workspace !== this.#workspaceTarget)) return;
+		const saved = action === "add"
+			? await addWorkspace(fields.path.value, fields.label.value)
+			: action === "rename"
+				? await renameWorkspace(state.workspace, fields.label.value)
+				: await removeWorkspace(state.workspace);
+		if (saved) this.#workspaceForm("");
+	};
 
 	#onNewChat = () => this.#openChat();
 

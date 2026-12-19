@@ -150,6 +150,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /bridge/bootstrap", s.serveBootstrap)
 	mux.HandleFunc("POST /bridge/plugins/rescan", sameOriginHandler(s.servePluginRescan))
+	mux.HandleFunc("POST /bridge/plugins/{plugin}/autostart", sameOriginHandler(s.servePluginAutostart))
 	mux.HandleFunc("POST /bridge/plugins/{plugin}/start", sameOriginHandler(s.servePluginStart))
 	mux.HandleFunc("POST /bridge/plugins/{plugin}/stop", sameOriginHandler(s.servePluginStop))
 	mux.HandleFunc("GET /bridge/events", s.serveEvents)

@@ -3,6 +3,7 @@ package webui
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/Alphazer01214/lite-harness/internal/host"
@@ -10,12 +11,7 @@ import (
 )
 
 // PluginLifecycle is the Host management seam used by the unified plugin menu.
-type PluginLifecycle interface {
-	PluginSnapshot() []host.PluginSnapshot
-	RescanPlugins() (plugin.Discoveries, error)
-	StartPlugin(name string) error
-	StopPlugin(name string) error
-}
+type PluginLifecycle = host.PluginLifecycle
 
 func (s *Server) servePluginRescan(w http.ResponseWriter, _ *http.Request) {
 	manager := s.manager()
@@ -34,6 +30,10 @@ func (s *Server) servePluginRescan(w http.ResponseWriter, _ *http.Request) {
 	s.diagnostics = combineDiagnostics(s.discovery, s.runtime)
 	s.mu.Unlock()
 	writeManagementBootstrap(w, s.Bootstrap())
+}
+
+func (s *Server) servePluginAutostart(w http.ResponseWriter, r *http.Request) {
+	s.servePluginAction(w, r, "autostart")
 }
 
 func (s *Server) servePluginStart(w http.ResponseWriter, r *http.Request) {
@@ -58,6 +58,16 @@ func (s *Server) servePluginAction(w http.ResponseWriter, r *http.Request, actio
 
 	var err error
 	switch action {
+	case "autostart":
+		var input struct {
+			Autostart *bool `json:"autostart"`
+		}
+		body, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 1024))
+		if readErr != nil || json.Unmarshal(body, &input) != nil || input.Autostart == nil {
+			writeManagementError(w, http.StatusBadRequest, "bad_arguments", "autostart must be a boolean")
+			return
+		}
+		err = manager.SetPluginAutostart(name, *input.Autostart)
 	case "start":
 		err = manager.StartPlugin(name)
 	case "stop":

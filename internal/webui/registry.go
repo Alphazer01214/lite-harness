@@ -72,6 +72,7 @@ func NewRegistry(discoveries plugin.Discoveries) (*Registry, []plugin.Diagnostic
 		registry.plugins[pluginName] = BootstrapPlugin{PluginSnapshot: host.PluginSnapshot{
 			Name:        pluginName,
 			Version:     discovery.Manifest.Version,
+			Autostart:   discovery.Manifest.Autostart,
 			Description: discovery.Manifest.Description,
 			State:       host.ProviderStateInactive,
 			Enabled:     true,

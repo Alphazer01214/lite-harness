@@ -139,7 +139,7 @@ export const state = {
 	// pendingRollbackSeq 非零时，下一次发送先就地回退到该 user message。
 	pendingRollbackSeq: 0,
 	turns: new Map(),
-	loading: { sessions: false, messages: false, facts: false, models: false },
+	loading: { workspace: false, sessions: false, messages: false, facts: false, models: false },
 	error: "",
 	notice: "",
 };
@@ -240,6 +240,8 @@ function errorMessage(error) {
 }
 
 const ERROR_MESSAGES = {
+	workspace_invalid: "请填写服务端已存在的目录绝对路径",
+	workspace_not_found: "工作区不存在，请重新添加",
 	llm_upstream_error: "模型服务请求失败，请检查模型端点或网络",
 	llm_timeout: "模型响应超时，请重试或换用更快的模型",
 	llm_output_limit_exceeded: "模型输出超过上限，请缩小任务后重试",
@@ -403,8 +405,9 @@ export function resync() {
 	if (resyncPromise) return resyncPromise;
 	resyncPromise = (async () => {
 		try {
-			await Promise.all([loadWorkspaces(), loadModels()]);
+			const [changed] = await Promise.all([loadWorkspaces(), loadModels()]);
 			await refreshSessions();
+			if (changed) await restoreTabState();
 			if (state.sessionId) {
 				const next = findSession(state.sessionId);
 				const reset = !!state.meta?.history_id && next && next.history_id !== state.meta.history_id;
@@ -441,16 +444,24 @@ async function loadModels() {
 	}
 }
 
+function changeWorkspace(path) {
+	if (state.workspace === path) return false;
+	saveTabState();
+	resetCurrent();
+	state.workspace = path;
+	state.tabs = [];
+	state.sessions = [];
+	return true;
+}
+
 async function loadWorkspaces() {
+	const previous = state.workspaces;
 	const payload = await call("workspace", "list", {});
+	if (previous !== state.workspaces) return;
 	state.workspaces = Array.isArray(payload?.workspaces) ? payload.workspaces : [];
-	const selected = typeof payload?.selected === "string" ? payload.selected : "";
-	if (selected) state.workspace = selected;
-	if (!state.workspace) {
-		const current = await call("workspace", "current", {});
-		state.workspace = current?.workspace?.path || "";
-	}
+	const changed = changeWorkspace(payload?.selected || "");
 	emit("state");
+	return changed;
 }
 
 export async function refreshSessions() {
@@ -837,6 +848,7 @@ function recoverCall(call) {
 	const turn = {
 		key,
 		sessionId,
+		workspace: request.workspace || findSession(sessionId)?.workspace,
 		callId,
 		requestId: String(request.request_id || ""),
 		turnId: "",
@@ -858,7 +870,7 @@ function recoverCall(call) {
 	};
 	state.turns.set(key, turn);
 	emit("state");
-	if (sessionId) {
+	if (sessionId && findSession(sessionId)) {
 		rememberTab(sessionId);
 		// 只为当前会话（或页面还没有活动会话时）建立 watch/数据绑定。
 		// 其他 running 会话只保留 turn 状态，等用户切过去再 watch，
@@ -875,10 +887,10 @@ function recoverCall(call) {
 // buffer no longer contains the loop.started event that announced it.
 async function attachRecoveredSession(turn) {
 	const sessionId = turn.sessionId;
-	if (!sessionId || turn.finished) return;
-	rememberTab(sessionId);
+	if (!sessionId || turn.finished || (turn.workspace && turn.workspace !== state.workspace)) return;
 	await refreshSessions();
-	if (turn.finished) return;
+	if (turn.finished || !findSession(sessionId)) return;
+	rememberTab(sessionId);
 	if (state.sessionId === sessionId) {
 		await refreshRecoveredSession(turn);
 		return;
@@ -1384,44 +1396,61 @@ export async function refreshCurrent({ snapshot = false } = {}) {
 	]);
 }
 
-export async function selectWorkspace(path) {
-	const next = String(path || "");
-	if (!next || next === state.workspace) return;
+async function manageWorkspace(scope, method, params) {
+	if (state.loading.workspace) return false;
+	state.loading.workspace = true;
 	clearError();
-	const previous = state.workspace;
-	if (previous) saveTabState(previous);
+	emit("state");
 	try {
-		await call("workspace", "select", { path: next });
-		state.workspace = next;
-		state.tabs = [];
-		resetCurrent();
-		emit("state");
-		await refreshSessions();
-		await restoreTabState();
+		const result = await call("workspace", method, params);
+		const record = result.workspace;
+		const path = record?.path || result.path;
+		state.workspaces = state.workspaces.filter(item => item.path !== path);
+		if (record) state.workspaces.unshift(record);
+		if (changeWorkspace(result.selected ?? state.workspace)) {
+			emit("state");
+			if (state.workspace) {
+				await refreshSessions();
+				await restoreTabState();
+			}
+		}
+		if (method === "create") notify(`${result.created ? "已添加" : "已选择"}工作区：${record.name}`);
+		if (method === "update") notify("已重命名工作区");
+		if (method === "delete") notify("已移除工作区，文件和会话已保留");
+		return true;
 	} catch (error) {
-		reportError("切换工作区", error);
+		reportError(scope, error);
+		return false;
+	} finally {
+		state.loading.workspace = false;
+		emit("state");
 	}
 }
 
-export async function addWorkspace() {
+export function selectWorkspace(path) {
+	if (!path || path === state.workspace) return;
+	return manageWorkspace("切换工作区", "select", { path });
+}
+
+export function addWorkspace(path, name = "") {
+	return manageWorkspace("添加工作区", "create", { path: path.trim(), name: name.trim() });
+}
+
+export function renameWorkspace(path, name) {
+	return manageWorkspace("重命名工作区", "update", { path, name: name.trim() });
+}
+
+export function removeWorkspace(path) {
+	return manageWorkspace("移除工作区", "delete", { path });
+}
+
+export async function pickWorkspaceDirectory() {
 	clearError();
 	try {
 		const picked = await bridge().pickDirectory();
-		if (!picked || picked.cancelled || !picked.path) return;
-		const payload = await call("workspace", "create", { path: picked.path });
-		const selected = payload?.selected || payload?.workspace?.path || picked.path;
-		const previous = state.workspace;
-		if (previous) saveTabState(previous);
-		state.workspace = selected;
-		state.tabs = [];
-		resetCurrent();
-		emit("state");
-		await loadWorkspaces();
-		await refreshSessions();
-		await restoreTabState();
-		notify(`已添加工作区：${payload?.workspace?.name || selected}`);
+		if (!picked?.cancelled) return picked?.path;
 	} catch (error) {
-		reportError("添加工作区", error);
+		reportError("选择目录", error);
 	}
 }
 
@@ -1573,7 +1602,7 @@ export function currentTurn() {
 	if (state.sessionId) return state.turns.get(`s:${state.sessionId}`) || null;
 	let latest = null;
 	for (const turn of state.turns.values()) {
-		if (turn.key.startsWith("new:")) latest = turn;
+		if (turn.key.startsWith("new:") && (!turn.workspace || turn.workspace === state.workspace)) latest = turn;
 	}
 	return latest;
 }
@@ -1642,7 +1671,7 @@ function adopt(turn, sessionId) {
 	turn.key = `s:${sessionId}`;
 	state.turns.delete(oldKey);
 	state.turns.set(turn.key, turn);
-	if (wasNew) {
+	if (wasNew && (!turn.workspace || turn.workspace === state.workspace)) {
 		const newIndex = state.tabs.indexOf("");
 		if (newIndex >= 0) {
 			state.tabs.splice(newIndex, 1, sessionId);
@@ -1808,6 +1837,7 @@ async function submitTurn(text, model, files, rollbackSeq, queuedItem) {
 	const turn = {
 		key,
 		sessionId,
+		workspace,
 		callId: "",
 		requestId,
 		turnId: "",

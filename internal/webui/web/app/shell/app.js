@@ -111,6 +111,7 @@ class LaApp extends LitElement {
 		this.theme = initTheme();
 		this.store = new AppStore();
 		this.registry = new MountRegistry();
+		this.onAutostart = (plugin) => this.#managePlugin(plugin, "autostart");
 		this.onStart = (plugin) => { void this.#managePlugin(plugin, "start"); };
 		this.onStop = (plugin) => { void this.#managePlugin(plugin, "stop"); };
 		this.onRescan = () => { void this.#rescan(); };
@@ -195,7 +196,8 @@ class LaApp extends LitElement {
 
 	async #refresh({ resync = false } = {}) {
 		try {
-			const payload = await bridge.bootstrap();
+			// The HTTP listener can be ready before plugin routes are registered.
+			const payload = await this.#waitForSettled(await bridge.bootstrap());
 			this.store.setBootstrap(payload);
 			this.#notice = "";
 			if (resync) await this.#resyncSlots();
@@ -223,33 +225,38 @@ class LaApp extends LitElement {
 		return payload;
 	}
 
-	async #waitForSettled(name) {
+	async #waitForSettled(payload, name) {
 		const deadline = Date.now() + 5000;
-		let payload = null;
-		while (Date.now() < deadline) {
+		while (Date.now() < deadline && payload?.plugins?.some(entry =>
+			entry.state === "loading" && (!name || entry.name === name))) {
 			await new Promise((resolve) => setTimeout(resolve, 150));
 			try {
 				payload = await bridge.bootstrap();
 			} catch {
 				return payload;
 			}
-			const plugin = payload?.plugins?.find((entry) => entry.name === name);
-			if (!plugin || plugin.state !== "loading") return payload;
 		}
 		return payload;
 	}
 
 	async #managePlugin(plugin, action) {
 		if (!plugin?.name) return;
-		this.store.setActionStatus(`${action === "start" ? "启动" : "停止"} ${plugin.name}…`, "info");
+		const saving = action === "autostart";
+		const label = saving ? "保存自启动设置" : action === "start" ? "启动" : "停止";
+		this.store.setActionStatus(`${label} ${plugin.name}…`, "info");
 		try {
 			const response = await fetch(`/bridge/plugins/${encodeURIComponent(plugin.name)}/${action}`, {
 				method: "POST",
-				headers: { Accept: "application/json" },
+				headers: { Accept: "application/json", "Content-Type": "application/json" },
+				body: saving ? JSON.stringify({ autostart: !plugin.autostart }) : undefined,
 			});
 			let payload = await this.#parseManagement(response);
-			if (action === "start") payload = (await this.#waitForSettled(plugin.name)) || payload;
+			if (action === "start") payload = await this.#waitForSettled(payload, plugin.name);
 			if (payload) this.store.setBootstrap(payload);
+			if (saving) {
+				this.store.setActionStatus(`${plugin.name} 已${plugin.autostart ? "关闭" : "开启"}自启动，下次启动服务时生效`, "success");
+				return;
+			}
 			await this.#resyncSlots();
 			const state = payload?.plugins?.find((entry) => entry.name === plugin.name)?.state;
 			if (action === "start" && state !== "active") {
@@ -330,6 +337,7 @@ class LaApp extends LitElement {
 				.open=${this.pluginDrawerOpen}
 				.onStart=${this.onStart}
 				.onStop=${this.onStop}
+				.onAutostart=${this.onAutostart}
 				.onRescan=${this.onRescan}
 				@la-close-plugins=${() => { this.pluginDrawerOpen = false; }}
 			></la-plugin-center>

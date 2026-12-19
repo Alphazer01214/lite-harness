@@ -102,8 +102,11 @@ func TestWorkspaceRegistryAndSessionScoping(t *testing.T) {
 		t.Fatalf("current = %+v", current)
 	}
 
-	if _, err := p.deleteWorkspace(ctx, &workspaceReq{Path: canonicalOne}); pluginsdk.Code(err) != codeWorkspaceNotEmpty {
-		t.Fatalf("delete non-empty error = %v", err)
+	if removed, err := p.deleteWorkspace(ctx, &workspaceReq{Path: canonicalOne}); err != nil || !removed.Deleted || removed.Selected != canonicalTwo {
+		t.Fatalf("remove non-empty workspace = %+v, %v", removed, err)
+	}
+	if _, err := p.listSessions(ctx, &listReq{Workspace: canonicalOne}); pluginsdk.Code(err) != codeWorkspaceNotFound {
+		t.Fatalf("removed workspace list error = %v", err)
 	}
 
 	wsThreePath := t.TempDir()
@@ -142,14 +145,8 @@ func TestWorkspaceRegistryAndSessionScoping(t *testing.T) {
 	if selected != canonicalTwo {
 		t.Fatalf("selected after reopen = %q, want %q", selected, canonicalTwo)
 	}
-	foundRenamed := false
-	for _, record := range workspaces {
-		if record.Path == canonicalOne && record.Name == "renamed" {
-			foundRenamed = true
-		}
-	}
-	if !foundRenamed {
-		t.Fatalf("rename was not persisted: %+v", workspaces)
+	if len(workspaces) != 1 || workspaces[0].Path != canonicalTwo {
+		t.Fatalf("scan restored removed workspace: %+v", workspaces)
 	}
 	list, err := reopened.listSessions(ctx, &listReq{})
 	if err != nil {
@@ -157,6 +154,14 @@ func TestWorkspaceRegistryAndSessionScoping(t *testing.T) {
 	}
 	if list.Workspace != canonicalTwo || len(list.Sessions) != 2 {
 		t.Fatalf("list after reopen = %+v", list)
+	}
+	restored, err := reopened.createWorkspace(ctx, &workspaceReq{Path: wsOnePath})
+	if err != nil || restored.Selected != canonicalOne || restored.Workspace.Name != "renamed" {
+		t.Fatalf("restore = %+v, %v", restored, err)
+	}
+	list, err = reopened.listSessions(ctx, &listReq{})
+	if err != nil || len(list.Sessions) != 1 || list.Sessions[0].SessionId != first.SessionId {
+		t.Fatalf("restored sessions = %+v, %v", list, err)
 	}
 }
 
@@ -268,5 +273,46 @@ func TestLegacySessionRegistersWorkspaceByPath(t *testing.T) {
 	}
 	if len(list.Sessions) != 1 || list.Sessions[0].SessionId != id {
 		t.Fatalf("legacy list = %+v", list)
+	}
+}
+
+func TestRemovedLastWorkspaceStaysHiddenDuringBackgroundWrites(t *testing.T) {
+	dir, workspace := t.TempDir(), t.TempDir()
+	p := newPluginAtDir(dir)
+	defer p.close()
+	ctx := context.Background()
+	created, err := p.create(ctx, &createReq{Workspace: workspace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed, err := p.deleteWorkspace(ctx, &workspaceReq{Path: created.Workspace})
+	if err != nil || !removed.Deleted || removed.Selected != "" {
+		t.Fatalf("remove last workspace = %+v, %v", removed, err)
+	}
+	if _, err := p.appendFacts(ctx, &appendReq{SessionId: created.SessionId, Facts: []factIn{{Type: "message", Role: "user", TextContent: "retained"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.create(ctx, &createReq{Workspace: workspace, Origin: "subagent", ParentSessionID: created.SessionId}); err != nil {
+		t.Fatal(err)
+	}
+	if items, selected := p.workspaces.list(); len(items) != 0 || selected != "" {
+		t.Fatalf("background writes restored workspace: %+v, %q", items, selected)
+	}
+	p.close()
+	reopened := newPluginAtDir(dir)
+	defer reopened.close()
+	if items, selected := reopened.workspaces.list(); len(items) != 0 || selected != "" {
+		t.Fatalf("restart restored workspace: %+v, %q", items, selected)
+	}
+	if _, err := reopened.createWorkspace(ctx, &workspaceReq{Path: workspace}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := reopened.listSessions(ctx, &listReq{IncludeSubagents: true})
+	if err != nil || len(list.Sessions) != 2 {
+		t.Fatalf("restored sessions = %+v, %v", list, err)
+	}
+	info, err := reopened.info(ctx, &infoReq{SessionId: created.SessionId})
+	if err != nil || info.FactCnt != 1 {
+		t.Fatalf("restored history = %+v, %v", info, err)
 	}
 }

@@ -13,6 +13,7 @@ type PluginSnapshot struct {
 	State              string                   `json:"state"`
 	SelectedInstanceID string                   `json:"selected_instance_id,omitempty"`
 	Instances          []PluginInstanceSnapshot `json:"instances,omitempty"`
+	Autostart          bool                     `json:"autostart"`
 	Enabled            bool                     `json:"enabled"`
 	Missing            bool                     `json:"missing,omitempty"`
 	Provides           []string                 `json:"provides,omitempty"`
@@ -87,6 +88,7 @@ func (h *Host) PluginSnapshot() []PluginSnapshot {
 		items = append(items, PluginSnapshot{
 			Name:               manifest.Name,
 			Version:            manifest.Version,
+			Autostart:          manifest.Autostart,
 			Description:        manifest.Description,
 			State:              state,
 			SelectedInstanceID: selectedID,
