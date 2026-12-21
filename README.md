@@ -121,6 +121,18 @@ powershell -File scripts\build.ps1
 
 打开 <http://127.0.0.1:2333>。
 
+### Windows 桌面版
+
+在仓库根目录执行以下命令，构建桌面版、独立 Server 和插件。桌面版使用独立的 Go 模块，首次构建需要 Go 1.27.3+ 或允许 Go 自动下载工具链。运行需要 WebView2 Runtime。
+
+```powershell
+powershell -File scripts\build.ps1 -Desktop
+```
+
+双击 `dist\lite-harness.exe` 即可启动 Host、WebUI 和 [MyGo](https://github.com/egoist/mygo) 窗口。保留同目录的 `plugins\` 文件夹。再次启动会激活已有窗口，关闭窗口会结束本次启动的服务和插件。需要独立运行服务时，使用 `dist\lite-harness-server.exe`。两种入口共享同目录的插件数据，建议一次只运行一种。
+
+桌面版默认由系统分配本机回环端口。主题、侧栏宽度等浏览器偏好按端口保存。如需固定端口，可在启动前设置 `$env:LITEHARNESS_HTTP_ADDR = "127.0.0.1:8080"`。固定端口被占用时会提示启动失败。
+
 ## 技术栈
 
 - **Host**：Go 1.25，薄内核，负责插件生命周期、Frame 路由和 WebUI 壳。

@@ -1,4 +1,5 @@
-package main
+// Package app owns the Host, WebUI and HTTP listener shared by both entry points.
+package app
 
 import (
 	"context"
@@ -8,12 +9,11 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -24,31 +24,41 @@ import (
 	"github.com/Alphazer01214/lite-harness/protocol"
 )
 
-const defaultHTTPAddress = "127.0.0.1:2333"
+type Server struct {
+	URL string
+	// Errors reports an unexpected Serve failure and closes on shutdown.
+	Errors <-chan error
+	close  func()
+}
 
-// run 启动 Host 和 WebUI 并保持运行。纯 WebUI 方案：无命令行交互，日志默认展示到 stderr。
-// 退出码：0 正常；1 启动或 HTTP 服务失败。
-func run() int {
+// Close waits for the plugins and the HTTP server to stop.
+func (s *Server) Close() { s.close() }
+
+// Start binds the listener before launching any plugins. Port zero lets the
+// operating system choose the port without a separate availability check.
+func Start(address, version string) (*Server, error) {
+	return start(address, version, pluginsDir())
+}
+
+func start(address, version, pluginDir string) (*Server, error) {
 	logOut, closeLog := setupLogOutput()
-	defer closeLog()
 	logf := func(level, format string, args ...any) {
 		logLine(logOut, level, format, args...)
 	}
 
-	logf("INFO", "lite-harness-server %s", version)
-	pluginDir := pluginsDir()
+	logf("INFO", "%s %s", strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"), version)
 	discoveries := plugin.ScanRoot(pluginDir)
 	registry, diagnostics := webui.NewRegistry(discoveries)
 	for _, diagnostic := range diagnostics {
 		logf("WARN", "scan: %s", diagnostic)
 	}
 
-	listener, err := net.Listen("tcp", httpAddress())
+	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		logf("ERROR", "webui listen: %v", err)
-		return 1
+		closeLog()
+		return nil, fmt.Errorf("webui listen: %w", err)
 	}
-	defer listener.Close()
 
 	// Build the Host first and start it only after the UI publisher is wired in:
 	// plugins publish ui.state as soon as they boot, and an unmounted publisher
@@ -56,7 +66,6 @@ func run() int {
 	h := host.New(discoveries, func(message string) {
 		logf("INFO", "%s", message)
 	})
-	defer h.Close()
 	h.SetPluginDir(pluginDir)
 	h.SetTraceFunc(traceTo(logOut, traceMode()))
 
@@ -80,42 +89,36 @@ func run() int {
 	}
 	serverErrors := make(chan error, 1)
 	go func() {
-		serverErrors <- server.Serve(listener)
+		defer close(serverErrors)
+		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logf("ERROR", "webui serve: %v", err)
+			serverErrors <- err
+		}
 	}()
 
-	logf("INFO", "webui: %s", serverURL(listener.Addr().String()))
+	url := serverURL(listener.Addr().String())
+	logf("INFO", "webui: %s", url)
+	shutdown := sync.OnceFunc(func() {
+		defer closeLog()
+		// Shut down in dependency order. Host.Close marks the Host closed before
+		// closing plugin stdin, so plugin exits are expected and not logged as
+		// failures. It has its own grace period for plugin exit.
+		h.Close()
 
-	signals := make(chan os.Signal, 1)
-	// SIGTERM matters on Linux/container stop: without it the process is killed
-	// outright and defer h.Close() never runs, leaving plugin processes behind.
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	select {
-	case <-signals:
-	case err := <-serverErrors:
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logf("ERROR", "webui serve: %v", err)
-			return 1
+		// SSE and call attach connections never go idle on their own; retire them
+		// so http.Server.Shutdown does not wait for browser streams until timeout.
+		uiServer.Close()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := server.Shutdown(ctx); err != nil {
+			// A handler that failed to drain must not keep the process alive: drop
+			// the remaining connections and finish the shutdown.
+			_ = server.Close()
 		}
-	}
-
-	// Shut down in dependency order. Host.Close marks the Host closed before
-	// closing plugin stdin, so plugin exits are expected and not logged as
-	// failures. It has its own grace period for plugin exit.
-	h.Close()
-
-	// SSE and call attach connections never go idle on their own; retire them
-	// so http.Server.Shutdown does not wait for browser streams until timeout.
-	uiServer.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := server.Shutdown(ctx); err != nil {
-		// A handler that failed to drain must not keep the process alive: drop
-		// the remaining connections and finish the shutdown.
-		_ = server.Close()
-	}
-	logf("INFO", "shutting down…")
-	return 0
+		logf("INFO", "shutting down…")
+	})
+	return &Server{URL: url, Errors: serverErrors, close: shutdown}, nil
 }
 
 func setupLogOutput() (io.Writer, func()) {
@@ -161,13 +164,6 @@ func traceMode() string {
 	default:
 		return "summary"
 	}
-}
-
-func httpAddress() string {
-	if address := os.Getenv("LITEHARNESS_HTTP_ADDR"); address != "" {
-		return address
-	}
-	return defaultHTTPAddress
 }
 
 func serverURL(address string) string {

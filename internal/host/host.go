@@ -303,22 +303,13 @@ func (h *Host) Close() {
 	}
 
 	// stdin EOF → 插件 SDK Listen 退出；回程 write 因 closed 被 alive() 拒绝，不再投递
+	// Give every plugin its own grace timer in parallel. A single timer
+	// channel only fires once and can strand a second unresponsive plugin.
+	var stopping sync.WaitGroup
 	for _, p := range procs {
-		_ = p.stdin.Close()
+		stopping.Go(func() { stopProc(p) })
 	}
-
-	// grace 后强杀未退出的进程（Windows 下不 Kill 会残留）
-	deadline := time.NewTimer(DefaultShutdownGrace)
-	defer deadline.Stop()
-	for _, p := range procs {
-		select {
-		case <-p.done:
-		case <-deadline.C:
-			if p.cmd != nil && p.cmd.Process != nil {
-				_ = p.cmd.Process.Kill()
-			}
-		}
-	}
+	stopping.Wait()
 }
 
 // defaultLogFunc logs to stderr: stdout is reserved for the conversation surface.

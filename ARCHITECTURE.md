@@ -7,6 +7,7 @@ Lite Harness 采用 Host 薄内核加进程外 Plugin 的结构。Host 只负责
 ```mermaid
 flowchart TB
     Browser[Browser] --> Bridge[Host Web Bridge]
+    Desktop[MyGo WebView] --> Bridge
     Bridge --> Host[Host]
     Host --> SDK[pluginsdk]
     SDK --> PA[Plugin A]
@@ -28,7 +29,9 @@ Plugin A、Plugin B 和 Plugin C 只是结构示例。项目不指定插件种�
 | `internal/host` | Plugin Instance、执行上下文、Frame 路由、pending 和外部 Call 入口 | 业务策略 |
 | `internal/plugin` | Manifest 发现和 autostart 排序 | 运行业务 |
 | `internal/webui` | Shell、Mount Bootstrap、静态资源和 Browser Bridge | 插件业务状态 |
-| `cmd/lite-harness-server` | 组装 Host 与 WebUI，管理 HTTP 生命周期 | 业务实现 |
+| `internal/app` | 组装 Host 和 WebUI，建立 HTTP 监听，协调插件、长连接和服务退出 | 窗口与系统信号 |
+| `cmd/lite-harness-server` | 启动独立服务，接收退出信号 | 桌面窗口 |
+| `cmd/lite-harness-desktop` | 在进程内启动服务，管理 MyGo 窗口、外链和下载，窗口退出时关闭服务 | 插件业务 |
 
 `plugins/` 是扩展层。插件能力、数据模型和 UI 由各自目录定义。
 
@@ -91,6 +94,10 @@ Plugin Web Component
 ```
 
 Component 由插件拥有。Host 只负责装载和连接。Component 的业务状态契约写在插件文档中。
+
+桌面版与独立 Server 复用 `internal/app` 的启动和关闭流程。桌面版仅监听本机回环地址，WebView 直接加载本进程实际监听的 URL。关闭最后一个窗口后，桌面进程等待 Host 和 WebUI 关闭再退出。独立 Server 的生命周期由其自身的退出信号控制。
+
+WebView 与浏览器共用同一套 HTTP 和 WebSocket 接口。窗口使用 MyGo 的 `Untrusted` 模式，插件页面无法直接调用 MyGo 原生方法。用户点击新窗口打开的 HTTP(S) 链接时，由系统浏览器处理。文件下载由用户选择保存位置。
 
 窗口宽度不超过 900 像素时，Host Shell 默认显示主视图。
 顶部按钮可切换左右侧栏和主视图。切换时保留已挂载的组件。

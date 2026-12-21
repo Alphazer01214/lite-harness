@@ -41,7 +41,7 @@ type Server struct {
 }
 
 // NewServer creates the WebUI transport around one Host call backend.
-// cmd/lite-harness-server owns the HTTP server lifecycle.
+// internal/app owns the HTTP server lifecycle.
 func NewServer(registry *Registry, backend CallBackend) *Server {
 	if registry == nil {
 		registry, _ = NewRegistry(plugin.Discoveries{})

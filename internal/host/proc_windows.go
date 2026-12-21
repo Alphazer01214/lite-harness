@@ -15,4 +15,8 @@ import (
 // failed instances.
 func isolatePluginConsole(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
+	// A GUI parent has no console for its console-mode plugins to inherit.
+	if cp, _ := windows.GetConsoleCP(); cp == 0 {
+		cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
+	}
 }

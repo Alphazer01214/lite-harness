@@ -35,7 +35,10 @@ func (h *Host) launchInstance(instanceID string, discovery plugin.Discovery, con
 		cmd.Dir = discovery.Dir
 	}
 	cmd.Env = os.Environ()
-	cmd.Stderr = os.Stderr
+	// A desktop process started from Explorer may have no stderr handle.
+	if _, err := os.Stderr.Stat(); err == nil {
+		cmd.Stderr = os.Stderr
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -45,10 +48,15 @@ func (h *Host) launchInstance(instanceID string, discovery plugin.Discovery, con
 		return err
 	}
 	h.mu.Lock()
-	if _, exists := h.plugins[instanceID]; exists {
+	_, exists := h.plugins[instanceID]
+	closed := h.closed
+	if closed || exists {
 		h.mu.Unlock()
 		_ = stdin.Close()
 		_ = stdout.Close()
+		if closed {
+			return ErrHostClosed
+		}
 		return fmt.Errorf("instance %s already exists: %w", instanceID, ErrInstanceExists)
 	}
 	h.gen[instanceID]++

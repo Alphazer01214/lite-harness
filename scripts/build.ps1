@@ -3,6 +3,7 @@
 #   powershell -File scripts\build.ps1            # incremental (skip unchanged binaries)
 #   powershell -File scripts\build.ps1 -Clean     # wipe dist and rebuild everything
 #   powershell -File scripts\build.ps1 -Only agent,session
+#   powershell -File scripts\build.ps1 -Desktop  # include MyGo desktop app
 #   powershell -File scripts\build.ps1 -Verify   # go vet before building
 #   powershell -File scripts\build.ps1 -List
 #
@@ -30,6 +31,7 @@
 # from the repo-local config.json or config.example.json.
 param(
     [switch]$Clean,
+    [switch]$Desktop,
     [switch]$List,
     [switch]$Verify,
     [string[]]$Only = @()
@@ -75,6 +77,9 @@ foreach ($n in $Only) {
     }
 }
 
+$buildDesktop = ($Desktop -and $onlySet.Count -eq 0) -or $onlySet["lite-harness"]
+$desktopDir = Join-Path $root "cmd\lite-harness-desktop"
+
 function Should-Build([string]$target) {
     if ($onlySet.Count -eq 0) { return $true }
     if ($onlySet[$target]) { return $true }
@@ -103,6 +108,10 @@ if ($Verify) {
     Write-Host "verify: go vet ./..."
     & $go vet ./...
     if ($LASTEXITCODE -ne 0) { throw "go vet failed" }
+    if ($buildDesktop) {
+        & $go -C $desktopDir vet ./...
+        if ($LASTEXITCODE -ne 0) { throw "desktop go vet failed" }
+    }
 }
 if ($missingPlugins.Count -gt 0) {
     Write-Warning ("shipped-plugins.conf lists plugin(s) without plugins/<name>/plugin.json: " + ($missingPlugins -join ", "))
@@ -356,6 +365,7 @@ function Install-PluginDir([string]$name) {
 if ($List) {
     Write-Host "Shipped targets:"
     Write-Host "  lite-harness-server"
+    Write-Host "  lite-harness (-Desktop)"
     foreach ($name in $shippedPlugins) {
         $hasEntry = $false
         $manifest = Join-Path $root "plugins\$name\plugin.json"
@@ -375,6 +385,14 @@ if ($List) {
 Push-Location $root
 try {
     Build-Pkg "lite-harness-server" "./cmd/lite-harness-server" (Join-Path $dist "lite-harness-server.exe")
+    if ($buildDesktop) {
+        # The nested module uses its own Go toolchain and build cache.
+        $desktopExe = Join-Path $dist "lite-harness.exe"
+        Write-Host "build $desktopDir -> $desktopExe"
+        & $go -C $desktopDir build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$version" -o $desktopExe .
+        if ($LASTEXITCODE -ne 0) { throw "desktop go build failed" }
+        $script:rebuildCount++
+    }
 
     # ── plugins ─────────────────────────────────────────────────────────────
     foreach ($name in $shippedPlugins) {
