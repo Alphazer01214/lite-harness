@@ -5,7 +5,6 @@
   "entry": "llm-openai",
   "provides": ["llm"],
   "requires": [],
-  "depends_on": [],
   "autostart": true,
   "ui": {
     "entry": "ui/main.js"
@@ -71,7 +70,7 @@
         "key": "request_timeout_ms",
         "label": "请求总超时 (ms)",
         "type": "number",
-        "description": "单次 LLM 请求的总时限，默认 900000（15 分钟）。"
+        "description": "单次 LLM 请求的总时限，默认 1500000（25 分钟）。"
       },
       {
         "key": "stream_idle_timeout_ms",

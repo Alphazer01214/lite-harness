@@ -186,11 +186,7 @@ button {
   width: 30px;
   height: 30px;
   flex: none;
-  color: var(--text);
-}
-
-.brand-mark .logo-accent {
-  fill: var(--accent-2);
+  object-fit: contain;
 }
 
 .nav {

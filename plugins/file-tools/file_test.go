@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -69,6 +71,13 @@ func TestWriteReadEdit(t *testing.T) {
 	}
 	if read.Content != "there\n" {
 		t.Fatalf("range content = %q", read.Content)
+	}
+	var meta struct {
+		Digest string `json:"range_sha256"`
+	}
+	sum := sha256.Sum256([]byte("there\n"))
+	if err := json.Unmarshal(read.Meta, &meta); err != nil || meta.Digest != hex.EncodeToString(sum[:]) {
+		t.Fatalf("unexpected range digest %s", read.Meta)
 	}
 }
 

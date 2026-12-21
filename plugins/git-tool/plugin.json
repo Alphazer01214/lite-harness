@@ -5,7 +5,6 @@
   "entry": "git-tool",
   "provides": ["git"],
   "requires": ["workspace"],
-  "depends_on": ["session"],
   "autostart": true,
   "priority": 0,
   "description": "Workspace Git panel: status, branches and diffs",

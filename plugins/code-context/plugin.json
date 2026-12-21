@@ -1,13 +1,12 @@
 {
   "name": "code-context",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "protocol": 1,
   "entry": "code-context",
-  "description": "代码地图、依赖关系、注释审批与修改范围选择",
+  "description": "代码地图、依赖关系、注释审批、修改范围与 Go 代码上下文建议",
   "autostart": false,
   "provides": ["code-context"],
   "requires": ["workspace", "session", "llm"],
-  "depends_on": ["session", "llm-openai"],
   "tool_providers": ["code-context"],
   "ui": {
     "entry": "ui/main.js",

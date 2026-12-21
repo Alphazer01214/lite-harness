@@ -197,8 +197,8 @@ func TestBuildChatRequestIncludesMaxTokens(t *testing.T) {
 
 func TestConfigTimeoutsHaveDefaults(t *testing.T) {
 	cfg := config{}
-	if got := cfg.requestTimeout(); got != 15*time.Minute {
-		t.Fatalf("request timeout = %s, want 15m", got)
+	if got := cfg.requestTimeout(); got != 25*time.Minute {
+		t.Fatalf("request timeout = %s, want 25m", got)
 	}
 	if got := cfg.streamIdleTimeout(); got != 2*time.Minute {
 		t.Fatalf("idle timeout = %s, want 2m", got)

@@ -111,3 +111,43 @@ func TestAgentSettingsRejectsNonPositiveMaxSteps(t *testing.T) {
 		t.Fatal("expected invalid max_steps error")
 	}
 }
+
+func TestToolCheckpointSettings(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile(agentConfigPath, []byte(`{"max_steps":42}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfig(agentConfigPath)
+	if err != nil || cfg.RepeatSteps != 8 || cfg.RepeatErrors != 3 {
+		t.Fatalf("old config: %+v, %v", cfg, err)
+	}
+	p := &plugin{cfg: cfg}
+	save := func(body string) error {
+		_, err := p.handleSettingsSave(t.Context(), &pluginsdk.Request{Payload: json.RawMessage(body)})
+		return err
+	}
+	if err := save(`{"values":{"max_steps":42,"checkpoint_repeat_steps":0,"checkpoint_repeat_errors":5}}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := save(`{"values":{"max_steps":43}}`); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		`{"values":{"max_steps":42,"checkpoint_repeat_steps":-1}}`,
+		`{"values":{"max_steps":42,"checkpoint_repeat_errors":-1}}`,
+	} {
+		if err := save(bad); err == nil {
+			t.Fatal("accepted negative threshold")
+		}
+	}
+	cfg, err = loadConfig(agentConfigPath)
+	if err != nil || cfg.MaxSteps != 43 || cfg.RepeatSteps != 0 || cfg.RepeatErrors != 5 {
+		t.Fatalf("saved config: %+v, %v", cfg, err)
+	}
+	raw, err := p.handleSettingsGet(t.Context(), &pluginsdk.Request{})
+	var resp agentSettingsGetResp
+	if err != nil || json.Unmarshal(raw, &resp) != nil || resp.Values.RepeatSteps == nil ||
+		*resp.Values.RepeatSteps != 0 || resp.Values.RepeatErrors == nil || *resp.Values.RepeatErrors != 5 {
+		t.Fatalf("settings.get: %s, %v", raw, err)
+	}
+}

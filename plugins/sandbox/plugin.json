@@ -8,7 +8,7 @@
   "priority": 500,
   "provides": ["sandbox"],
   "requires": ["session", "tool"],
-  "depends_on": ["session", "tools"],
+  "consumes": ["tool", "file", "shell"],
   "settings": {
     "get": { "capability": "sandbox", "method": "settings.get" },
     "save": { "capability": "sandbox", "method": "settings.save" },

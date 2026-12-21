@@ -129,16 +129,17 @@ type compactionPlan struct {
 }
 
 type compactRequest struct {
-	RawFacts  []sessionFact
-	HistoryID string
-	SessionID string
-	Model     string
-	ContextID string
-	TurnID    string
-	Facts     []sessionFact
-	Messages  []pluginsdk.ChatMessage
-	Tools     toolCatalog
-	Manual    bool
+	ModelWindow int
+	RawFacts    []sessionFact
+	HistoryID   string
+	SessionID   string
+	Model       string
+	ContextID   string
+	TurnID      string
+	Facts       []sessionFact
+	Messages    []pluginsdk.ChatMessage
+	Tools       toolCatalog
+	Manual      bool
 }
 
 type summaryValidationError struct {
@@ -524,7 +525,7 @@ func (p *plugin) compactContext(
 	if !in.Manual && !compactionEnabled(cfg) {
 		return noop("compaction disabled")
 	}
-	window := compactWindow(cfg, p.modelContextWindow(ctx, in.Model))
+	window := compactWindow(cfg, in.ModelWindow)
 	if window <= 0 {
 		return noop("model context window is unknown")
 	}

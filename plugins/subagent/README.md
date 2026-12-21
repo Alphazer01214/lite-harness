@@ -130,4 +130,4 @@ Subagent 把一段自足任务交给子会话执行，并把子代理的最终�
 
 ## 接入
 
-`tools` 的 `config.json` 的 `capabilities` 必须包含 `subagent`，模型才会看到该工具。不要给 `tools` 增加 `depends_on: ["subagent"]`，否则会与 `subagent -> agent -> tools` 形成启动环。
+通过 `tool_providers` 声明 `subagent`，供 [Tools 动态发现](../tools/README.md#provider-发现)。运行时调用 `session` 和 `loop`，无需指定提供它们的插件名。

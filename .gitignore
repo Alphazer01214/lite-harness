@@ -29,3 +29,10 @@ release/
 # Presentation deliverables (slides, script, screenshots)
 presentation/
 marketing/
+
+# Keep any old local datasets out of source control.
+benchmark/terminal-bench-2/
+benchmark/featurebench/upstream/
+benchmark/featurebench/dataset/
+benchmark/swe-bench-live/upstream/
+benchmark/swe-bench-live/dataset/

@@ -128,7 +128,7 @@ func TestContextViewForReturnsCachedView(t *testing.T) {
 	p := &plugin{contexts: make(map[string]contextCacheEntry)}
 	tools := testToolCatalog()
 	p.rememberContext("s-1", "t-1", "m", []pluginsdk.ChatMessage{{Role: pluginsdk.RoleUser, Text: "hello"}}, tools, snapshotMeta{})
-	view, err := p.contextViewFor(context.Background(), "s-1")
+	view, err := p.contextViewFor(context.Background(), "s-1", "")
 	if err != nil {
 		t.Fatalf("contextViewFor: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestContextViewForReturnsCachedView(t *testing.T) {
 
 func TestContextViewForEmpty(t *testing.T) {
 	p := &plugin{contexts: make(map[string]contextCacheEntry)}
-	view, err := p.contextViewFor(context.Background(), "")
+	view, err := p.contextViewFor(context.Background(), "", "")
 	if err != nil {
 		t.Fatalf("contextViewFor: %v", err)
 	}

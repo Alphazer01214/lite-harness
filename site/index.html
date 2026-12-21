@@ -21,13 +21,7 @@
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="#top" aria-label="Lite Harness 首页">
-        <svg class="brand-mark" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
-          <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"></path>
-          <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"></path>
-          <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"></circle>
-          <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"></rect>
-          <circle class="logo-accent" cx="92" cy="80" r="10"></circle>
-        </svg>
+        <img class="brand-mark" src="assets/logo-l-core.svg" alt="">
         <span>Lite Harness</span>
       </a>
       <div class="header-actions">
@@ -276,12 +270,12 @@ func main() {
         <div class="preview reveal">
           <div class="preview-copy">
             <span class="preview-index">03</span>
-            <h3>能力在运行时组网</h3>
-            <p>Host 启动时扫描 manifest，画出插件依赖图。插件可启停、可替换；路由只看 capability.method。</p>
+            <h3>集中管理插件</h3>
+            <p>按名称或能力查找插件，查看运行状态、管理自启动并调整设置。</p>
           </div>
           <figure class="preview-shot">
-            <button class="shot-btn" type="button" data-full="assets/screenshots/app-plugins.png" data-caption="插件中心：Host 与 12 个原生插件的运行时依赖图。">
-              <img src="assets/screenshots/app-plugins.png" width="1440" height="810" loading="lazy" alt="Lite Harness 插件中心，显示 Host 与 12 个原生插件的依赖图">
+            <button class="shot-btn" type="button" data-full="assets/screenshots/app-plugins.png" data-caption="插件中心：插件列表与能力详情。">
+              <img src="assets/screenshots/app-plugins.png" width="1440" height="810" loading="lazy" alt="Lite Harness 插件中心，显示插件状态和设置">
             </button>
           </figure>
         </div>

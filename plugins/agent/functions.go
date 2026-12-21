@@ -115,10 +115,13 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 	}
 
 	seqs := append([]int(nil), userSeqs...)
+	user := pluginsdk.ChatMessage{Role: pluginsdk.RoleUser, Text: input, Files: attachments}
 	modelMessages := make([]pluginsdk.ChatMessage, 0)
 	assistantCount := 0
-	maxSteps := p.currentConfig().MaxSteps
+	cfg := p.currentConfig()
+	maxSteps := cfg.MaxSteps
 	checkpoints := newCheckpointTracker()
+	repeats := newToolCheckpoints(cfg)
 	planSeq, planStep := 0, 0
 	planGateUsed := false
 	pendingGate := ""
@@ -144,7 +147,7 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 			checkpoint = joinHints(checkpoint, pendingGate)
 			pendingGate = ""
 		}
-		budget.Checkpoint = checkpoint
+		budget.Checkpoint = joinHints(checkpoint, repeats.next())
 
 		progress := loopProgressEvent{
 			Step:      step,
@@ -161,7 +164,7 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 			}
 		}
 
-		reply, err := p.callLLM(turnCtx, r.ID, sessionID, turnID, workspace, model, budget, in.FinalOnly)
+		reply, err := p.callLLM(turnCtx, r.ID, sessionID, turnID, workspace, model, user, budget, in.FinalOnly)
 		if err != nil {
 			return nil, err
 		}
@@ -187,6 +190,8 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 				}
 				seqs = append(seqs, usageSeqs...)
 				planGateUsed = true
+				// 被计划门拦截的模型步没有工具调用，打断连续重复步骤。
+				repeats.steps.count = 0
 				pendingGate = fmt.Sprintf(
 					"final answer blocked: the plan still has %d of %d items unfinished; check the results, complete what remains or explain specific blockers, and keep the plan accurate",
 					unfinished, total)
@@ -242,7 +247,7 @@ func (p *plugin) turn(ctx context.Context, r *pluginsdk.Request, in *fromWebUI) 
 			)
 		}
 
-		resultSeqs, execErr := p.executeToolCalls(turnCtx, sessionID, workspace, toolCalls)
+		resultSeqs, execErr := p.executeToolCalls(turnCtx, sessionID, workspace, toolCalls, repeats)
 		seqs = append(seqs, resultSeqs...)
 		if execErr != nil {
 			return nil, execErr
@@ -355,10 +360,23 @@ func compactAnswer(messages []pluginsdk.ChatMessage, finalOnly bool) []pluginsdk
 func (p *plugin) callLLM(
 	ctx context.Context,
 	callerID, sessionID, turnID, workspace, model string,
-	budget llmBudgetMeta, finalOnly bool,
+	user pluginsdk.ChatMessage, budget llmBudgetMeta, finalOnly bool,
 ) (*llmStreamResp, error) {
+	messages, err := p.baseMessages(ctx, sessionID, user)
+	if err != nil {
+		return nil, err
+	}
+	var tools []pluginsdk.Tool
+	if budget.Step < budget.MaxSteps {
+		tools, err = p.baseTools(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
 	payload, err := json.Marshal(llmStreamReq{
-		Model: model,
+		Model:    model,
+		Messages: messages,
+		Tools:    tools,
 		Meta: llmStreamMeta{
 			FinalOnly: finalOnly,
 			SessionId: sessionID,
@@ -568,6 +586,7 @@ func (p *plugin) executeToolCalls(
 	ctx context.Context,
 	sessionID, workspace string,
 	calls []pluginsdk.ToolCall,
+	repeats *toolCheckpoints,
 ) ([]int, error) {
 	cfg := p.currentConfig()
 	var safe map[string]bool
@@ -594,7 +613,9 @@ func (p *plugin) executeToolCalls(
 		if execErr != nil {
 			return seqs, execErr
 		}
+		repeats.observe(batch, facts)
 	}
+	repeats.finishStep()
 	return seqs, nil
 }
 

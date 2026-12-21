@@ -7,7 +7,6 @@
   "priority": 0,
   "provides": ["shell"],
   "requires": [],
-  "depends_on": [],
   "tool_providers": ["shell"],
   "description": "Shell tool provider; exposes shell_execute"
 }

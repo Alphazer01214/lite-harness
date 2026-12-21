@@ -36,13 +36,14 @@ type pkg struct {
 }
 
 type file struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Language string   `json:"language,omitempty"`
-	Lines    int      `json:"lines"`
-	Symbols  []symbol `json:"symbols"`
-	Imports  []string `json:"imports"`
-	External []string `json:"external"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Language    string   `json:"language,omitempty"`
+	Lines       int      `json:"lines"`
+	Symbols     []symbol `json:"symbols"`
+	Imports     []string `json:"imports"`
+	FileImports []string `json:"fileImports,omitempty"`
+	External    []string `json:"external"`
 }
 
 type symbol struct {
@@ -110,6 +111,7 @@ type goIndex struct {
 	packages []*goPackage
 	local    map[string]*goPackage // import path -> workspace package
 	uses     map[*ast.Ident]types.Object
+	values   map[ast.Expr]types.TypeAndValue
 	ids      map[token.Pos]string // declaration position -> symbol ID
 	decls    map[string]ast.Node
 }
@@ -127,7 +129,8 @@ func analyzeGo(ctx context.Context, root string) (*snapshot, error) {
 	idx := &goIndex{
 		ctx: ctx, result: &snapshot{Name: filepath.Base(filepath.Clean(root)), Packages: []pkg{}, sources: map[string]string{}},
 		fset: token.NewFileSet(), modules: map[string]string{}, local: map[string]*goPackage{},
-		uses: map[*ast.Ident]types.Object{}, ids: map[token.Pos]string{}, decls: map[string]ast.Node{},
+		uses: map[*ast.Ident]types.Object{}, values: map[ast.Expr]types.TypeAndValue{},
+		ids: map[token.Pos]string{}, decls: map[string]ast.Node{},
 	}
 	if err := idx.parse(r.FS()); err != nil {
 		return nil, err
@@ -311,7 +314,7 @@ func (g *goIndex) check(p *goPackage) *types.Package {
 	if p.checked == nil {
 		p.checking = true
 		cfg := types.Config{Importer: g, Error: func(error) {}}
-		info := types.Info{Uses: g.uses}
+		info := types.Info{Uses: g.uses, Types: g.values}
 		p.checked, _ = cfg.Check(p.importPath, g.fset, p.files, &info)
 		p.checking = false
 	}

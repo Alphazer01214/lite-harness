@@ -104,7 +104,7 @@ func (d *editor) visit(fn func(sessionFact, string, bool, int)) {
 	if f := latestFact(d.facts, factTypePlan); f != nil {
 		fn(*f, "", false, 0)
 	}
-	for _, kind := range []string{"checkpoint", "failure_guard"} {
+	for _, kind := range []string{"checkpoint", "failure_guard", codeAdviceKey} {
 		fn(sessionFact{Type: kind, Role: "user"}, "", false, 0)
 	}
 }
@@ -204,6 +204,9 @@ func (d *editor) operate(ops []contextOperation) error {
 			}
 			e.HideResult = op.Value
 		case "edit":
+			if k == codeAdviceKey {
+				return fmt.Errorf("代码建议由当前代码状态生成，只能排除或恢复")
+			}
 			if op.Role != "" && op.Role != f.Role {
 				if f.Type != factTypeMessage || f.Role == "tool" || len(f.ToolCalls) > 0 || !validRole(op.Role) {
 					return fmt.Errorf("不允许拆分工具调用或修改固定角色")
@@ -340,7 +343,7 @@ func (p *plugin) editorHandler(method string) pluginsdk.HandleFunc {
 		if in.Model != "" {
 			model = in.Model
 		}
-		baseline, err := p.renderBaseline(ctx, info.Workspace, model)
+		baseline, modelWindow, err := p.renderBaseline(ctx, info.Workspace, model)
 		if err != nil {
 			return nil, err
 		}
@@ -402,10 +405,23 @@ func (p *plugin) editorHandler(method string) pluginsdk.HandleFunc {
 			return nil, err
 		}
 		view.Tools = tools.Tools
+		filtered := d.tools(tools)
 		_, messages := d.messages(d.facts, p.currentConfig().maxContextImages())
+		advice := p.codeAdvice(ctx, req.ContextID, info, d.contextOverrides, d.facts, messages, filtered, modelWindow, streamPayloadSession{})
+		messages = advice.appendTo(messages)
+		for i := range view.Rows {
+			if view.Rows[i].Key == codeAdviceKey {
+				if !slices.Contains(tools.Names, "code_explore") && !d.Items[codeAdviceKey].hidden() {
+					view.Rows = slices.Delete(view.Rows, i, i+1)
+				} else {
+					view.Rows[i].Text = advice.text
+				}
+				break
+			}
+		}
 		view.Count = len(messages)
-		view.Tokens = estimateMessagesTokens(messages) + estimateToolsTokens(d.tools(tools).Tools)
-		view.Window = compactWindow(p.currentConfig(), p.modelContextWindow(ctx, model))
+		view.Tokens = estimateMessagesTokens(messages) + estimateToolsTokens(filtered.Tools)
+		view.Window = compactWindow(p.currentConfig(), modelWindow)
 		return json.Marshal(view)
 	}
 }

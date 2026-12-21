@@ -13,7 +13,7 @@ Tools 聚合 Tool Provider，并提供统一的工具目录和执行入口。
 
 ## Provider 发现
 
-Tools 不维护硬编码的 Provider 列表。
+Tools 通过 `host.plugins` 查询能力声明，清单中的静态 `requires` 为 `host`。后续调用的具体工具能力由活动插件动态决定，不写死在清单里，也不强制启动任何 Provider。
 
 Provider 在 `plugin.json` 的 `tool_providers` 中声明自己的 Capability。
 每次刷新目录时，Tools 调用 `host.plugins` 读取活动插件的声明，

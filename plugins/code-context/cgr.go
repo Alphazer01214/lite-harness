@@ -69,6 +69,48 @@ func analyzeCGR(ctx context.Context, root, binary string) (*snapshot, error) {
 	return q.snapshot(workspace, manifest)
 }
 
+// syncCGRIndex prepares the workspace's local CodeGraph index for an explicit
+// user analyze request. Missing or invalid local indexes are built from
+// scratch; otherwise the index is updated incrementally. Ordinary snapshot and
+// tool queries never call this function.
+func syncCGRIndex(ctx context.Context, root, binary string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !filepath.IsAbs(binary) {
+		return errors.New("请配置 cgr 可执行文件的绝对路径")
+	}
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	workspace, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	action := "init"
+	if _, manifestErr := localCGRManifest(workspace); manifestErr == nil {
+		action = "sync"
+	}
+	if err := workspace.Close(); err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, binary, action, root)
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	message := strings.TrimSpace(string(out))
+	if message != "" {
+		message = "：" + clip(message, 300)
+	}
+	return fmt.Errorf("cgr %s 失败：%v%s", action, err, message)
+}
+
 func cgrSameRoot(a, b string) bool {
 	if runtime.GOOS != "windows" {
 		return filepath.Clean(a) == filepath.Clean(b)
@@ -208,7 +250,7 @@ func (q cgrDB) snapshot(root *os.Root, manifest os.FileInfo) (*snapshot, error) 
 		files[row.ID] = &file{ID: row.Path, Name: path.Base(row.Path), Language: row.Language, Lines: max(1, row.Lines), Symbols: []symbol{}, Imports: []string{}, External: []string{}}
 	}
 	if skipped != 0 {
-		out.Warnings = append(out.Warnings, fmt.Sprintf("已跳过 %d 个缺失或可能已变更的文件，请手动运行 cgr sync 后刷新。", skipped))
+		out.Warnings = append(out.Warnings, fmt.Sprintf("已跳过 %d 个缺失或可能已变更的文件，请点击「分析」或运行 cgr sync 更新 CodeGraph 索引后刷新。", skipped))
 	}
 	if err := q.symbols(files); err != nil {
 		return nil, err
@@ -228,8 +270,11 @@ func (q cgrDB) snapshot(root *os.Root, manifest os.FileInfo) (*snapshot, error) 
 		if f := files[i.FileID]; f != nil {
 			if i.Target == nil {
 				f.External = addUnique(f.External, i.Spec)
-			} else if dst := files[*i.Target]; dst != nil {
-				f.Imports = addUnique(f.Imports, path.Dir(dst.ID))
+			} else if dst := files[*i.Target]; dst != nil && dst.ID != f.ID {
+				f.FileImports = addUnique(f.FileImports, dst.ID)
+				if dir := path.Dir(dst.ID); dir != path.Dir(f.ID) {
+					f.Imports = addUnique(f.Imports, dir)
+				}
 			}
 		}
 	}
@@ -255,6 +300,70 @@ func (q cgrDB) snapshot(root *os.Root, manifest os.FileInfo) (*snapshot, error) 
 	return out, q.ctx.Err()
 }
 
+type cgrTypeRef struct {
+	sym       *symbol
+	pkg       string
+	qualified string
+	name      string
+}
+
+func isCGRTypeKind(kind string) bool {
+	return kind == "struct" || kind == "interface" || kind == "type"
+}
+
+// stripTypeArgs removes generic/template arguments before comparing owners,
+// e.g. Foo<Bar>::method and ns::Foo<T> resolve to the same owner path.
+func stripTypeArgs(s string) string {
+	if !strings.ContainsAny(s, "<>") {
+		return s
+	}
+	var b strings.Builder
+	depth := 0
+	for _, r := range s {
+		switch r {
+		case '<':
+			depth++
+		case '>':
+			if depth > 0 {
+				depth--
+			}
+		default:
+			if depth == 0 {
+				b.WriteRune(r)
+			}
+		}
+	}
+	return b.String()
+}
+
+// splitOwnerQualified extracts the owner path and base type name from a
+// qualified declaration such as "Interpreter::init_builtins",
+// "ns::Box<T>::get" or "Auth.login". It returns empty values for free
+// functions whose qualified name has no owner separator.
+func splitOwnerQualified(qualified string) (string, string) {
+	q := strings.TrimSpace(stripTypeArgs(qualified))
+	idx, sepLen := -1, 0
+	for _, sep := range []string{"::", ".", "#"} {
+		if i := strings.LastIndex(q, sep); i > idx {
+			idx, sepLen = i, len(sep)
+		}
+	}
+	if idx <= 0 || sepLen == 0 {
+		return "", ""
+	}
+	ownerPath := strings.TrimSpace(q[:idx])
+	if ownerPath == "" {
+		return "", ""
+	}
+	ownerName := ownerPath
+	for _, sep := range []string{"::", ".", "#"} {
+		if i := strings.LastIndex(ownerName, sep); i >= 0 && i+len(sep) < len(ownerName) {
+			ownerName = ownerName[i+len(sep):]
+		}
+	}
+	return ownerPath, strings.TrimSpace(ownerName)
+}
+
 func (q cgrDB) symbols(files map[int]*file) error {
 	var rows []cgrNode
 	if err := q.query("SELECT id,file_id AS fileid,kind,substr(name,1,240) AS name,substr(qualified_name,1,360) AS qualified,start_line AS line,end_line AS end,parent_id AS parent,substr(signature,1,512) AS sig,substr(docstring,1,180) AS doc FROM nodes WHERE kind NOT IN ('file','module','namespace','import','export','parameter','variable','constant') ORDER BY file_id,start_line,id LIMIT 40001", &rows); err != nil {
@@ -265,6 +374,7 @@ func (q cgrDB) symbols(files map[int]*file) error {
 	}
 	nodes := map[int]*symbol{}
 	ids := map[string]int{}
+	var typeRefs []cgrTypeRef
 	for _, n := range rows {
 		f := files[n.FileID]
 		kind := cgrKinds[n.Kind]
@@ -282,30 +392,98 @@ func (q cgrDB) symbols(files map[int]*file) error {
 			key += ":" + strconv.Itoa(ids[key])
 		}
 		sig := n.Sig
-		if sig == "" || strings.HasPrefix(sig, "(") {
-			sig = n.Kind + " " + n.Name + sig
+		if strings.HasPrefix(sig, "(") {
+			sig = n.Name + sig
+		} else if sig == "" {
+			sig = n.Kind + " " + n.Name
 		}
 		line := max(1, n.Line)
-		nodes[n.ID] = &symbol{ID: key, Kind: kind, Name: n.Name, Line: line, End: max(line, n.End), Sig: sig, Doc: n.Doc, Calls: []string{}}
+		sym := &symbol{ID: key, Kind: kind, Name: n.Name, Line: line, End: max(line, n.End), Sig: sig, Doc: n.Doc, Calls: []string{}}
+		nodes[n.ID] = sym
+		if isCGRTypeKind(kind) {
+			qualified := stripTypeArgs(n.Qualified)
+			if qualified == "" {
+				qualified = n.Name
+			}
+			typeRefs = append(typeRefs, cgrTypeRef{sym: sym, pkg: path.Dir(f.ID), qualified: qualified, name: n.Name})
+		}
+	}
+	resolveOwner := func(pkg, ownerPath, ownerName string) *symbol {
+		lookup := func(match func(*cgrTypeRef) bool) (*symbol, bool) {
+			var found *symbol
+			seen := false
+			for i := range typeRefs {
+				ref := &typeRefs[i]
+				if !match(ref) {
+					continue
+				}
+				if !seen {
+					seen, found = true, ref.sym
+				} else if found.ID != ref.sym.ID {
+					found = nil
+				}
+			}
+			return found, seen
+		}
+		if ownerPath != "" {
+			if gr, ok := lookup(func(r *cgrTypeRef) bool { return r.pkg == pkg && r.qualified == ownerPath }); ok {
+				return gr
+			}
+			if gr, ok := lookup(func(r *cgrTypeRef) bool { return r.qualified == ownerPath }); ok {
+				return gr
+			}
+		}
+		if ownerName == "" {
+			return nil
+		}
+		if gr, ok := lookup(func(r *cgrTypeRef) bool { return r.pkg == pkg && r.name == ownerName }); ok {
+			return gr
+		}
+		if gr, ok := lookup(func(r *cgrTypeRef) bool { return r.name == ownerName }); ok {
+			return gr
+		}
+		return nil
 	}
 	for _, n := range rows {
-		if n.Parent == nil || files[n.FileID] == nil {
+		f := files[n.FileID]
+		if f == nil {
 			continue
 		}
-		owner := nodes[*n.Parent]
-		if owner == nil {
-			continue
+		var owner *symbol
+		if n.Parent != nil {
+			owner = nodes[*n.Parent]
 		}
-		switch n.Kind {
-		case "field", "property", "enum_member":
-			field := n.Sig
-			if field == "" {
-				field = n.Name
+		if owner != nil && isCGRTypeKind(owner.Kind) {
+			switch n.Kind {
+			case "field", "property", "enum_member":
+				field := n.Sig
+				if field == "" {
+					field = n.Name
+				}
+				owner.Fields = append(owner.Fields, field)
+			case "method":
+				if s := nodes[n.ID]; s != nil {
+					s.Recv, s.ReceiverID = owner.Name, owner.ID
+				}
 			}
-			owner.Fields = append(owner.Fields, field)
-		case "method":
-			nodes[n.ID].Recv = owner.Name
-			nodes[n.ID].ReceiverID = owner.ID
+			continue
+		}
+		if n.Kind != "method" {
+			continue
+		}
+		s := nodes[n.ID]
+		if s == nil {
+			continue
+		}
+		// Out-of-line definitions (for example C++ methods defined in a .cpp
+		// file while the class lives in a header) have the file as parent_id;
+		// recover the owning type from qualified_name.
+		ownerPath, ownerName := splitOwnerQualified(n.Qualified)
+		if ownerPath == "" && ownerName == "" {
+			continue
+		}
+		if resolved := resolveOwner(path.Dir(f.ID), ownerPath, ownerName); resolved != nil {
+			s.Recv, s.ReceiverID = resolved.Name, resolved.ID
 		}
 	}
 	var edges []struct {

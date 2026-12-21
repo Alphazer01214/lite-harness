@@ -15,9 +15,9 @@ type PluginSnapshot struct {
 	Instances          []PluginInstanceSnapshot `json:"instances,omitempty"`
 	Autostart          bool                     `json:"autostart"`
 	Enabled            bool                     `json:"enabled"`
-	Missing            bool                     `json:"missing,omitempty"`
 	Provides           []string                 `json:"provides,omitempty"`
-	DependsOn          []string                 `json:"depends_on,omitempty"`
+	Requires           []string                 `json:"requires,omitempty"`
+	Consumes           []string                 `json:"consumes,omitempty"`
 	ToolProviders      []string                 `json:"tool_providers,omitempty"`
 }
 
@@ -67,7 +67,6 @@ func (h *Host) PluginSnapshot() []PluginSnapshot {
 	}
 
 	seen := make(map[string]struct{}, len(discoveries.Plugins))
-	referenced := make(map[string]struct{})
 	items := make([]PluginSnapshot, 0, len(discoveries.Plugins)*2)
 	for _, discovery := range discoveries.Plugins {
 		manifest := discovery.Manifest
@@ -78,10 +77,6 @@ func (h *Host) PluginSnapshot() []PluginSnapshot {
 			continue
 		}
 		seen[manifest.Name] = struct{}{}
-
-		for _, dependency := range manifest.DependsOn {
-			referenced[dependency] = struct{}{}
-		}
 
 		providerInstances := instances[manifest.Name]
 		selectedID, state := selectProviderInstance(providerInstances)
@@ -95,20 +90,9 @@ func (h *Host) PluginSnapshot() []PluginSnapshot {
 			Instances:          append([]PluginInstanceSnapshot(nil), providerInstances...),
 			Enabled:            !disabled[manifest.Name],
 			Provides:           append([]string(nil), manifest.Provides...),
-			DependsOn:          append([]string(nil), manifest.DependsOn...),
+			Requires:           append([]string(nil), manifest.Requires...),
+			Consumes:           append([]string(nil), manifest.Consumes...),
 			ToolProviders:      append([]string(nil), manifest.ToolProviders...),
-		})
-	}
-
-	for name := range referenced {
-		if _, exists := seen[name]; exists {
-			continue
-		}
-		items = append(items, PluginSnapshot{
-			Name:    name,
-			State:   ProviderStateInactive,
-			Enabled: true,
-			Missing: true,
 		})
 	}
 

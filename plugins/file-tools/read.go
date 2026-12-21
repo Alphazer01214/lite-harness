@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -121,12 +122,13 @@ func (p *plugin) read(ctx context.Context, req *providerRequest, args *readArgs)
 	}
 
 	meta := map[string]any{
-		"path":       args.Path,
-		"size":       info.Size(),
-		"line_start": lineStart,
-		"line_end":   lineEnd,
-		"line_count": lineCount,
-		"truncated":  truncated,
+		"path":         args.Path,
+		"range_sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(builder.String()))),
+		"size":         info.Size(),
+		"line_start":   lineStart,
+		"line_end":     lineEnd,
+		"line_count":   lineCount,
+		"truncated":    truncated,
 	}
 	result := success(builder.String(), meta)
 	result.Truncated = truncated

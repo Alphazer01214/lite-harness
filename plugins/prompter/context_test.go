@@ -232,8 +232,12 @@ func TestMergeCreateFactsPrependsBaseline(t *testing.T) {
 
 func TestReplaceModelPayloadPreservesMetadata(t *testing.T) {
 	raw := map[string]json.RawMessage{
-		"meta":     []byte(`{"session_id":"s-1"}`),
-		"messages": []byte(`[{"role":"user","text":"old"}]`),
+		"meta":                   []byte(`{"session_id":"s-1"}`),
+		"messages":               []byte(`[{"role":"user","text":"old"}]`),
+		"request_timeout_ms":     []byte(`1500000`),
+		"stream_idle_timeout_ms": []byte(`120000`),
+		"thinking_effort":        []byte(`"medium"`),
+		"reasoning_effort":       []byte(`"low"`),
 	}
 	payload, err := replaceModelPayload(raw, []pluginsdk.ChatMessage{
 		{Role: pluginsdk.RoleSystem, Text: "system"},
@@ -252,6 +256,15 @@ func TestReplaceModelPayloadPreservesMetadata(t *testing.T) {
 	}
 	if out.Meta["session_id"] != "s-1" || out.Model != "model-a" {
 		t.Fatalf("payload metadata lost: %+v", out)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range raw {
+		if key != "messages" && string(fields[key]) != string(value) {
+			t.Fatalf("lost %s: %s", key, fields[key])
+		}
 	}
 	if len(out.Messages) != 2 || out.Messages[1].Text != "new" {
 		t.Fatalf("messages = %+v", out.Messages)

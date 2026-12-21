@@ -52,13 +52,8 @@ export class LaTopbar extends LitElement {
 			letter-spacing: -0.01em;
 		}
 		.mark {
-			display: grid;
-			place-items: center;
-			width: 22px;
-			height: 22px;
-			border-radius: 7px;
-			background: var(--la-text);
-			color: var(--la-bg);
+			width: 26px;
+			height: 26px;
 			flex: none;
 		}
 		.status {
@@ -198,12 +193,7 @@ export class LaTopbar extends LitElement {
 		return html`
 			<header class="topbar">
 				<div class="brand">
-					<span class="mark" aria-hidden="true">
-						<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-							<path d="M3.2 11.6 8 3.4l4.8 8.2"></path>
-							<path d="M5.4 11.6h5.2"></path>
-						</svg>
-					</span>
+					<img class="mark" src="/app/logo-l-core-tile.svg" alt="">
 					<span>Lite Harness</span>
 					<span class="status" data-state=${this.status} role="status" aria-live="polite">${label}</span>
 				</div>

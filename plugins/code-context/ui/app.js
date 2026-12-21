@@ -506,7 +506,7 @@ export function initCodeMap(rootEl, snapshot, api) {
     try {
       const result = await getSource(n, 400, pages.at(-1));
       if (seq !== panelSeq || !panel.contains(wrap) || signal.aborted) return;
-      if (result.start > result.end) throw new Error("源码位置超出文件范围，请刷新地图");
+      if (result.start > result.end) throw new Error("源码位置超出文件范围，请重新分析");
       const meta = `${result.start}–${result.end} / 共 ${result.total} 行${result.truncated ? " · 已截取" : ""}`;
       const more = result.end < Math.min(n.end || result.total, result.total);
       wrap.innerHTML = `<div class="source-meta">
@@ -519,7 +519,7 @@ export function initCodeMap(rootEl, snapshot, api) {
       next.onclick = () => loadPanelSource(n, seq, [...pages, result.end + 1]);
     } catch (err) {
       if (seq !== panelSeq || !panel.contains(wrap) || signal.aborted) return;
-      wrap.innerHTML = `<p class="empty source-error">${esc(err?.message || "源码读取失败")}</p><button class="outline" data-act="refresh">刷新地图</button>`;
+      wrap.innerHTML = `<p class="empty source-error">${esc(err?.message || "源码读取失败")}</p><button class="outline" data-act="refresh">重新分析</button>`;
     }
   }
   function showPanel() {
@@ -538,7 +538,7 @@ export function initCodeMap(rootEl, snapshot, api) {
       sections.push(["fields", n.kind === "interface" ? "定义" : "字段", n.fields.length]);
     if (n.methods.length) sections.push(["methods", "方法", n.methods.length]);
     sections.push(["related", "关联", n.links]);
-    if (file) sections.push(["imports", "导入", n.imports.length + n.external.length]);
+    if (file) sections.push(["imports", "导入", n.imports.length + (n.fileImports?.length || 0) + n.external.length]);
     if (!sections.some((t) => t[0] === tab)) tab = sections[0][0];
     const text = notes.get(n.id) || n.description;
     const draftReady = pending.has(n.id);
@@ -583,11 +583,10 @@ export function initCodeMap(rootEl, snapshot, api) {
     } else if (tab === "fields") {
       list.innerHTML = n.fields.map((f) => `<div class="field">${esc(f)}</div>`).join("");
     } else if (tab === "imports") {
-      list.innerHTML =
-        n.imports
-          .filter((id) => nodes.has(id))
-          .map((id) => row(nodes.get(id), "仓库内导入"))
-          .join("") + n.external.map((x) => `<div class="field">${esc(x)}</div>`).join("");
+      const localFiles = (n.fileImports || []).filter((id) => nodes.has(id)).map((id) => row(nodes.get(id), "仓库内文件"));
+      const localPackages = n.imports.filter((id) => nodes.has(id)).map((id) => row(nodes.get(id), "仓库内导入"));
+      const external = n.external.map((x) => `<div class="field">${esc(x)}</div>`);
+      list.innerHTML = [...localFiles, ...localPackages].join("") + external.join("");
     } else if (tab === "files") {
       list.innerHTML = n.children.map((c) => row(c, "", "browse")).join("");
     } else {
@@ -842,7 +841,7 @@ export function initCodeMap(rootEl, snapshot, api) {
       `<div class="modal-node">${esc(name)}<small>${esc(snapshot.workspace)}</small></div>
        <div class="modal-node">${pkgs.length} 个包 · ${files.length} 个文件 · ${fmt(symbols.length)} 个符号<small>${snapshot.backend==="cgr"?"CodeGraph":"Go AST"} · ${fmt(pkgs.reduce((s,n)=>s+n.lines,0))} 行</small></div>
        ${warnings.length?`<div class="warning-list"><b>分析提示</b>${warnings.map(t=>`<p>${esc(t)}</p>`).join("")}</div>`:""}
-       <p>关系图显示工作区内解析出的静态依赖。标记为「路由」的关系由 SDK 字符串参数推断，动态分派可能缺失。修改文件后可点击刷新重新分析。</p>
+       <p>关系图显示工作区内解析出的静态依赖。标记为「路由」的关系由 SDK 字符串参数推断，动态分派可能缺失。修改文件或新项目可点击顶部「分析」，非 Go 工作区会自动调用 cgr 建立或同步 CodeGraph 索引。</p>
        <p>源码预览按当前快照中的文件范围读取工作区内容。已确认注释和草稿保存在本浏览器的当前工作区，需求和选中范围按会话分别保存。导出数据仅包含分析快照。</p>`,
       '<button class="outline" data-act="export">' +
         icon("download") +
@@ -854,6 +853,7 @@ export function initCodeMap(rootEl, snapshot, api) {
       "操作指南",
       `<div class="guide">
   <b>探索代码</b><p>单击选中节点，在右栏「代码详情」查看，或点击图下的「详情」放大阅读。双击进入下一层。叶节点可直接查看关系图。点击上方路径返回，也可按 Ctrl K 搜索名称、路径或符号。</p>
+  <b>分析工作区</b><p>点击顶部「分析」重新分析项目；非 Go 工作区会自动调用随包 cgr 建立或同步 CodeGraph 索引。</p>
   <b>悬停查看</b><p>移入包或文件即显示符号列表，超过 ${hoverSymbolLimit} 个时仅显示数量。移入符号可看源码片段。将鼠标移到浮窗内可滚动阅读，按 Esc 收起。顶部「悬停查看」可随时开关。</p>
   <b>阅读热力图</b><p>图块面积按代码行数分配，给小节点保留了最小面积。颜色由浅到深代表数值从少到多，右下角可切换指标；空间充足时图块会显示节点注释。</p>
   <b>圈选目标</b><p>点击图块上的 ＋、按住 Shift 单击，或在图中拖拽框选；已选节点再次被框选会取消。图块右上角的铅笔按钮可直接描述如何修改。按 M 切换多选模式，按 F 放大地图。</p>
@@ -1224,8 +1224,8 @@ export function initCodeMap(rootEl, snapshot, api) {
     $(".searchbar").disabled=true;
     $(".note-library").disabled=true;
     $("main").innerHTML=`<div class="empty-workspace">${icon("repo",36)}<h3>工作区中暂无可展示的代码</h3><p>${esc(snapshot.workspace)}</p>
-    <p>${esc(warnings[0]||"请确认工作区包含可解析的源文件，或在插件设置中检查分析方式。")}</p>
-    <div><button class="outline" data-act="about">分析详情</button><button class="primary" data-act="refresh">${icon("refresh")}重新分析</button></div></div>`;
+    <p>${esc(warnings[0]||"请确认工作区包含可解析的源文件，或点击「分析」调用 cgr 检查项目。")}</p>
+    <div><button class="outline" data-act="about">分析详情</button><button class="primary" data-act="refresh">${icon("refresh")}分析项目</button></div></div>`;
   }
   let paintFrame = 0;
   const observer = new ResizeObserver(() => {

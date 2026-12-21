@@ -104,7 +104,7 @@ func (h *Host) isRouteOwner(instanceID, capability, method string) bool {
 // confirms the handoff and never carries a business result.
 var proceedAck = json.RawMessage(`{"accepted":true}`)
 
-// hostProceed 把在途请求推进到下一跳。pending 键全程不变：同一个 fwd-N
+// hostProceed 把在途请求推进到下一跳。pending 键全程不变，同一个 host-N 或 fwd-N
 // 从入口活到终点。旧跳迟到的帧由 handleResponse/handleEvent 的来源校验丢弃，
 // 不靠换键规避。
 func (h *Host) hostProceed(from string, frame *Frame) error {
@@ -120,7 +120,7 @@ func (h *Host) hostProceed(from string, frame *Frame) error {
 
 	h.mu.RLock()
 	current := h.pending[in.CallID]
-	if current == nil || current.target != from || current.kind != WaitPlugin {
+	if current == nil || current.target != from {
 		h.mu.RUnlock()
 		err := fmt.Errorf("proceed call %s is not pending: %w", in.CallID, ErrMethodNotFound)
 		h.replyError(from, frame.ID, frame.Capability, frame.Method, CodeMethodNotFound, err.Error())
@@ -157,7 +157,7 @@ func (h *Host) hostProceed(from string, frame *Frame) error {
 	}
 
 	h.mu.Lock()
-	if h.pending[in.CallID] != current {
+	if h.pending[in.CallID] != current || current.target != from {
 		h.mu.Unlock()
 		h.failProceedAck(from, frame, fmt.Errorf("proceed call %s is no longer pending: %w", in.CallID, ErrMethodNotFound))
 		return nil

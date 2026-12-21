@@ -187,21 +187,6 @@ func (h *Host) acceptingNewCall(instanceID string) error {
 	return nil
 }
 
-// alive reports whether the named plugin is mounted and active.
-// nil means alive; otherwise an error (sentinel via errors.Is).
-func (h *Host) alive(name string) error {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	plg, ok := h.plugins[name]
-	if !ok || plg == nil {
-		return fmt.Errorf("plugin %s not mounted: %w", name, ErrPluginNotMounted)
-	}
-	if plg.state != ProviderStateActive {
-		return fmt.Errorf("plugin %s is not active: %w", name, ErrPluginNotReady)
-	}
-	return nil
-}
-
 // New builds a Host over discoveries without starting anything. Callers wire
 // the UI publisher and trace callback here, then call Start.
 func New(discoveries plugin.Discoveries, logFunc func(string)) *Host {
@@ -223,11 +208,11 @@ func New(discoveries plugin.Discoveries, logFunc func(string)) *Host {
 	return h
 }
 
-// Start mounts the autostart+depends_on closure of discoveries.
+// Start mounts the plugins explicitly marked for autostart.
 // 挂载软失败：单个插件注册冲突或启动失败只记日志并跳过，Host 不退出（protocol §6）。
 // logFunc 为 nil 时日志走 stderr（stdout 留给对话）。
 func (h *Host) Start() {
-	ordered, warns := plugin.AutostartClosure(h.discoveries)
+	ordered, warns := plugin.AutostartPlugins(h.discoveries)
 	for _, w := range warns {
 		h.hlog("mount warn: " + w)
 	}

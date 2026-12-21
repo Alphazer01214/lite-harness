@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/printer"
 	"go/token"
 	"go/types"
@@ -223,7 +224,7 @@ func (g *goIndex) connect(out *pkg) error {
 	return nil
 }
 
-// Only literal SDK routes can be inferred without a running plugin registry.
+// Only compile-time strings identify a route without a running registry.
 func (g *goIndex) sdkRoute(adapterPkg, id string, args []ast.Expr) route {
 	var r route
 	dir, method, _ := strings.Cut(id, "#")
@@ -254,14 +255,17 @@ func (g *goIndex) sdkRoute(adapterPkg, id string, args []ast.Expr) route {
 	if len(args) < i+2 {
 		return route{}
 	}
-	literal := func(e ast.Expr) string {
+	key := func(e ast.Expr) string {
+		if v := g.values[e].Value; v != nil && v.Kind() == constant.String {
+			return constant.StringVal(v)
+		}
 		if b, ok := e.(*ast.BasicLit); ok && b.Kind == token.STRING {
 			v, _ := strconv.Unquote(b.Value)
 			return v
 		}
 		return ""
 	}
-	if cap, method := literal(args[i]), literal(args[i+1]); cap != "" && method != "" {
+	if cap, method := key(args[i]), key(args[i+1]); cap != "" && method != "" {
 		r.Key = cap + "." + method
 		if i == 0 && len(args) > 2 {
 			r.Handler = g.target(args[2])

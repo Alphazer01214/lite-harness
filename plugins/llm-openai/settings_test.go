@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alphazer01214/lite-harness/pluginsdk"
 )
@@ -17,6 +18,37 @@ func newTestPlugin(t *testing.T, cfg config) *plugin {
 	p.sdk = pluginsdk.NewPlugin("llm-openai")
 	p.registerHandlers()
 	return p
+}
+
+func TestTimeoutSettingsRoundTrip(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cfg := config{
+		Providers:    []ProviderConfig{{ID: "p", BaseURL: "https://example.test/v1"}},
+		Models:       []ModelConfig{{ID: "m", ProviderID: "p"}},
+		DefaultModel: "m",
+	}
+	p := newTestPlugin(t, cfg)
+	values := settingsValuesFromConfig(cfg)
+	if values.RequestTimeoutMS != defaultRequestTimeoutMS || values.StreamIdleTimeoutMS != defaultStreamIdleTimeout {
+		t.Fatal("settings defaults differ from runtime defaults")
+	}
+	values.RequestTimeoutMS, values.StreamIdleTimeoutMS = 900000, 75000
+	payload, err := json.Marshal(map[string]any{"values": values})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.handleSettingsSave(t.Context(), &pluginsdk.Request{Payload: payload}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := loadConfig(llmConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range []config{p.snapshotConfig(), reloaded} {
+		if got.requestTimeout() != 15*time.Minute || got.streamIdleTimeout() != 75*time.Second {
+			t.Fatal("explicit request and idle timeouts must survive save and reload")
+		}
+	}
 }
 
 func TestSettingsRoundTripPlaintextKey(t *testing.T) {

@@ -5,7 +5,6 @@
   "entry": "session",
   "provides": ["session", "workspace"],
   "requires": [],
-  "depends_on": [],
   "autostart": true,
   "priority": 1000,
   "description": "Session log, workspace registry, projection and multi-session UI",

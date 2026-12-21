@@ -265,7 +265,8 @@ input {
 }
 .repo,
 .note-library,
-.hover-toggle {
+.hover-toggle,
+.analyze {
   height: 32px;
   padding: 0 9px;
   font-size: 12px;
@@ -291,9 +292,20 @@ input {
 }
 .repo:hover,
 .note-library:hover,
-.hover-toggle:hover {
+.hover-toggle:hover,
+.analyze:hover {
   background: var(--hover);
   color: var(--fg);
+}
+.analyze {
+  padding-inline: 10px;
+  color: var(--accent-strong);
+  background: var(--accent-bg);
+  font-weight: 500;
+}
+.analyze:hover {
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent-bg) 82%, var(--accent));
 }
 .hover-toggle[aria-pressed="true"] {
   background: var(--accent-bg);
@@ -1952,11 +1964,13 @@ dialog.reader .source-code { font-size: 13px; line-height: 1.65; }
   max-width: 100px;
 }
 .app.narrow .note-library span,
-.app.narrow .hover-toggle span {
+.app.narrow .hover-toggle span,
+.app.narrow .analyze span {
   display: none;
 }
 .app.narrow .note-library,
-.app.narrow .hover-toggle {
+.app.narrow .hover-toggle,
+.app.narrow .analyze {
   width: 32px;
   padding: 0;
 }

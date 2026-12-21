@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="site/assets/logo-l-core.svg" width="88" alt="Lite Harness" />
+<img src="design/logo-l-core-tile.svg" width="88" alt="Lite Harness" />
 
 # Lite Harness
 
@@ -58,7 +58,7 @@ func main() {
 
 ```text
 plugins/hello/
-├─ plugin.json      # 身份、provides/requires/depends_on、UI、settings
+├─ plugin.json      # 身份、provides/requires/consumes、UI、settings
 ├─ main.go          # pluginsdk 入口
 └─ ui/              # 可选：自定义 Custom Element
 ```
@@ -87,7 +87,7 @@ powershell -File scripts\build.ps1 -Only hello
 
 三条设计原则：
 
-- 路由键是 `(capability, method)`，插件名只用于身份、日志和依赖图，不参与寻址；`from` 由 Host 注入，插件之间不直接互调。
+- 路由键是 `(capability, method)`，插件名只用于身份、日志和插件管理，不参与寻址；`from` 由 Host 注入，插件之间不直接互调。
 - Host 不读插件业务状态。Manifest、Runtime、Component、Storage 都属于插件；Host 只装载和连接。
 - `pluginsdk` 是 Go 的第一等实现，不是唯一入口。线协议是 4 字节大端长度 + UTF-8 JSON Frame，其他语言可以按 `protocol/` 实现插件。
 
@@ -139,6 +139,10 @@ powershell -File scripts\build.ps1 -Desktop
 - **Plugins**：pluginsdk + 独立进程，stdio 上的长度前缀 JSON Frame。
 - **WebUI**：基于 Custom Elements 和 Lit 构建。
 - **Models**：任意 OpenAI 兼容端点，包括本地模型。
+
+## 文档
+
+[平台架构](ARCHITECTURE.md) · [术语](CONTEXT.md) · [自研长程编程评测与压力测试](BENCHMARK.md)
 
 ---
 

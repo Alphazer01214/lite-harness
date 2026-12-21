@@ -30,7 +30,7 @@ export function normalizeValues(payload) {
 		providers,
 		models,
 		default_model: String(values.default_model ?? ""),
-		request_timeout_ms: positive(values.request_timeout_ms, 900000),
+		request_timeout_ms: positive(values.request_timeout_ms, 1500000),
 		stream_idle_timeout_ms: positive(values.stream_idle_timeout_ms, 120000),
 		max_concurrent_requests: positive(values.max_concurrent_requests, 16),
 		max_response_bytes: positive(values.max_response_bytes, 4194304),

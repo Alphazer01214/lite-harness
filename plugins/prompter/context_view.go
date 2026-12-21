@@ -90,14 +90,18 @@ func (p *plugin) handleContextGet(ctx context.Context, req *pluginsdk.Request) (
 			return nil, pluginsdk.ErrCode(pluginsdk.CodeBadArguments, err.Error())
 		}
 	}
-	view, err := p.contextViewFor(ctx, strings.TrimSpace(input.SessionID))
+	var ec string
+	if req != nil {
+		ec = req.ContextID
+	}
+	view, err := p.contextViewFor(ctx, strings.TrimSpace(input.SessionID), ec)
 	if err != nil {
 		return nil, err
 	}
 	return json.Marshal(view)
 }
 
-func (p *plugin) contextViewFor(ctx context.Context, sessionID string) (contextView, error) {
+func (p *plugin) contextViewFor(ctx context.Context, sessionID, ec string) (contextView, error) {
 	if sessionID == "" {
 		p.contextMu.Lock()
 		sessionID = p.lastContext
@@ -121,10 +125,10 @@ func (p *plugin) contextViewFor(ctx context.Context, sessionID string) (contextV
 		return view, nil
 	}
 
-	return p.deriveContextView(ctx, sessionID)
+	return p.deriveContextView(ctx, sessionID, ec)
 }
 
-func (p *plugin) deriveContextView(ctx context.Context, sessionID string) (contextView, error) {
+func (p *plugin) deriveContextView(ctx context.Context, sessionID, ec string) (contextView, error) {
 	info, err := p.sessionInfo(ctx, sessionID)
 	if err != nil {
 		return contextView{}, err
@@ -135,7 +139,7 @@ func (p *plugin) deriveContextView(ctx context.Context, sessionID string) (conte
 	}
 
 	model := strings.TrimSpace(info.Model)
-	baseline, err := p.renderBaseline(ctx, info.Workspace, model)
+	baseline, modelWindow, err := p.renderBaseline(ctx, info.Workspace, model)
 	if err != nil {
 		return contextView{}, err
 	}
@@ -151,6 +155,8 @@ func (p *plugin) deriveContextView(ctx context.Context, sessionID string) (conte
 	}
 	tools = o.tools(tools)
 	visible, messages := o.messages(facts, p.currentConfig().maxContextImages())
+	advice := p.codeAdvice(ctx, ec, info, o, facts, messages, tools, modelWindow, streamPayloadSession{})
+	messages = advice.appendTo(messages)
 	snapshot := buildSnapshotMeta(sessionID, model, effectiveBaseline(visible), messages, tools)
 	view := buildContextView("derived", sessionID, "", model, messages, tools, snapshot)
 	if info.LatestUsage == nil {
@@ -347,28 +353,8 @@ func applyUsage(view *contextView, meta *usageMeta) {
 }
 
 func (p *plugin) modelContextWindow(ctx context.Context, model string) int {
-	if p.sdk == nil || model == "" {
-		return 0
-	}
-	raw, err := p.sdk.Call(ctx, "llm", "models.list", json.RawMessage(`{}`))
-	if err != nil {
-		return 0
-	}
-	var out struct {
-		Models []struct {
-			ID            string `json:"id"`
-			ContextWindow int    `json:"context_window"`
-		} `json:"models"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return 0
-	}
-	for _, item := range out.Models {
-		if item.ID == model {
-			return item.ContextWindow
-		}
-	}
-	return 0
+	_, window := p.modelFeatures(ctx, model)
+	return window
 }
 
 func truncateContextText(value string, perLimit, remaining int) (string, bool) {

@@ -19,6 +19,7 @@ type plugin struct {
 	contexts    map[string]contextCacheEntry
 	lastContext string
 	contextSeq  uint64
+	adviceSent  []adviceTurn // guarded by contextMu
 
 	skillMu        sync.Mutex
 	skillKey       string
