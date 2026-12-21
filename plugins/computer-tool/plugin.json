@@ -7,7 +7,6 @@
   "priority": 0,
   "provides": ["computer"],
   "requires": [],
-  "depends_on": [],
   "tool_providers": ["computer"],
   "description": "Desktop and browser automation tool provider: screenshots, mouse, keyboard, windows and Chrome DevTools Protocol browser control"
 }

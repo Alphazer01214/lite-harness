@@ -228,7 +228,7 @@ func (h *Host) hostRegister(from string, frame *Frame) error {
 	return nil
 }
 
-// hostPlugins 应答当前插件状态快照（管理面/观测/依赖图用）。
+// hostPlugins 应答当前插件状态快照（管理面/观测用）。
 func (h *Host) hostPlugins(from string, frame *Frame) error {
 	payload, err := json.Marshal(map[string]any{"plugins": h.PluginSnapshot()})
 	if err != nil {
@@ -294,15 +294,16 @@ func (h *Host) handleResponse(from string, frame *Frame) error {
 		// A Consumer that already proceeded can still write a late business
 		// res for the forwarded request. The continuation owns the request
 		// now, so the stale res is dropped instead of answered.
-		if strings.HasPrefix(frame.ID, ForwardIDPrefix) {
+		if strings.HasPrefix(frame.ID, ForwardIDPrefix) || strings.HasPrefix(frame.ID, HostCallIDPrefix) {
 			h.hlog(fmt.Sprintf("drop late res %s for %s.%s", frame.ID, frame.Capability, frame.Method))
 			return nil
 		}
 		return fmt.Errorf("response for unknown frame: %s", frame.ID)
 	}
 	if from != wt.target {
+		target := wt.target
 		h.mu.Unlock()
-		h.hlog(fmt.Sprintf("drop res %s from %s: current hop is %s", frame.ID, from, wt.target))
+		h.hlog(fmt.Sprintf("drop res %s from %s: current hop is %s", frame.ID, from, target))
 		return nil
 	}
 	delete(h.pending, frame.ID)
@@ -341,8 +342,9 @@ func (h *Host) handleEvent(from string, frame *Frame) error {
 		return nil
 	}
 	if from != wt.target {
+		target := wt.target
 		h.mu.Unlock()
-		h.hlog(fmt.Sprintf("drop evt %s from %s: current hop is %s", frame.ID, from, wt.target))
+		h.hlog(fmt.Sprintf("drop evt %s from %s: current hop is %s", frame.ID, from, target))
 		return nil
 	}
 	kind := wt.kind

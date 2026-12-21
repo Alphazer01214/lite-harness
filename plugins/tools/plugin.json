@@ -6,8 +6,7 @@
   "autostart": true,
   "priority": 0,
   "provides": ["tool"],
-  "requires": [],
-  "depends_on": ["file-tools", "shell-tools", "python", "computer-tool", "prompter"],
+  "requires": ["host"],
   "settings": {
     "get": { "capability": "tool", "method": "settings.get" },
     "save": { "capability": "tool", "method": "settings.save" },

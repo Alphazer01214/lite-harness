@@ -1,4 +1,4 @@
-import { ContextConsumer, LitElement, css, html, repeat } from "/platform/ui/lit.js";
+import { ContextConsumer, LitElement, css, html } from "/platform/ui/lit.js";
 import { bridgeContext } from "/platform/ui/context.js";
 import {
 	collectSettingsValues,
@@ -6,7 +6,7 @@ import {
 	settingsValuesFromResponse,
 } from "./settings-form.js";
 
-const STATE_LABELS = Object.freeze({
+export const STATE_LABELS = Object.freeze({
 	inactive: "未激活",
 	loading: "加载中",
 	active: "运行中",
@@ -38,7 +38,6 @@ function instanceDescription(instance) {
 export class LaPluginDetail extends LitElement {
 	static properties = {
 		store: { attribute: false },
-		model: { attribute: false },
 		selectedId: { type: String },
 		onStart: { attribute: false },
 		onStop: { attribute: false },
@@ -52,29 +51,13 @@ export class LaPluginDetail extends LitElement {
 			overflow: auto;
 			padding: 2px 2px 8px;
 		}
-		.overview h3,
+		.section { border-top: 1px solid var(--la-border); margin-top: 18px; }
 		.section h3 {
-			margin: 16px 0 8px;
-			font-size: 11px;
+			margin: 16px 0 12px;
+			font-size: 14px;
 			color: var(--la-muted);
 			font-weight: 600;
 			letter-spacing: 0.05em;
-		}
-		.overview-title {
-			display: block;
-			margin-top: 4px;
-			font-size: 15px;
-		}
-		.overview-hint {
-			color: var(--la-muted);
-			font-size: 12px;
-			line-height: 1.6;
-			margin: 6px 0 12px;
-		}
-		.stats {
-			display: flex;
-			flex-wrap: wrap;
-			gap: 6px;
 		}
 		.badge {
 			display: inline-flex;
@@ -104,11 +87,6 @@ export class LaPluginDetail extends LitElement {
 			border-color: color-mix(in srgb, var(--la-danger) 45%, transparent);
 			background: var(--la-danger-surface);
 		}
-		.links {
-			display: flex;
-			flex-wrap: wrap;
-			gap: 6px;
-		}
 		.header {
 			display: flex;
 			flex-wrap: wrap;
@@ -131,7 +109,7 @@ export class LaPluginDetail extends LitElement {
 		}
 		.name {
 			overflow-wrap: anywhere;
-			font-size: 17px;
+			font-size: 21px;
 			letter-spacing: -0.01em;
 		}
 		.version {
@@ -174,7 +152,12 @@ export class LaPluginDetail extends LitElement {
 			border-color: color-mix(in srgb, var(--la-danger) 45%, transparent);
 			color: var(--la-danger);
 		}
+		details { margin-top: 12px; font-size: 12px; }
+		summary { cursor: pointer; color: var(--la-muted); }
 		.autostart {
+			background: var(--la-layer);
+			border-radius: 10px;
+			padding: 12px 14px;
 			display: flex;
 			align-items: center;
 			justify-content: space-between;
@@ -232,6 +215,15 @@ export class LaPluginDetail extends LitElement {
 			font-size: 12px;
 			max-width: 100%;
 		}
+		.capabilities {
+			display: grid;
+			grid-template-columns: minmax(124px, auto) minmax(0, 1fr);
+			align-items: baseline;
+			column-gap: 16px;
+		}
+		@media (max-width: 600px) {
+			.capabilities { grid-template-columns: minmax(0, 1fr); }
+		}
 		.chips {
 			display: flex;
 			flex-wrap: wrap;
@@ -247,23 +239,14 @@ export class LaPluginDetail extends LitElement {
 		.chip {
 			display: inline-flex;
 			align-items: center;
-			height: 22px;
+			min-height: 23px; word-break: break-all;
 			padding: 0 8px;
 			border: 1px solid var(--la-border);
-			border-radius: 999px;
+			border-radius: 6px;
 			background: var(--la-layer);
 			font-size: 11px;
 			color: var(--la-muted);
 			font-family: var(--la-mono);
-		}
-		button.chip {
-			cursor: pointer;
-			background: var(--la-panel);
-		}
-		button.chip:hover {
-			border-color: var(--la-accent);
-			color: var(--la-accent-strong);
-			background: var(--la-accent-soft);
 		}
 		.muted {
 			color: var(--la-muted);
@@ -309,19 +292,10 @@ export class LaPluginDetail extends LitElement {
 	constructor() {
 		super();
 		this.store = null;
-		this.model = null;
 		this.selectedId = "";
 		this.onStart = null;
 		this.onStop = null;
 		this.onAutostart = null;
-	}
-
-	#selectPlugin(name) {
-		this.dispatchEvent(new CustomEvent("la-select-plugin", {
-			bubbles: true,
-			composed: true,
-			detail: { name },
-		}));
 	}
 
 	#selectInstance(pluginName, instanceID) {
@@ -346,7 +320,8 @@ export class LaPluginDetail extends LitElement {
 		handler?.(plugin);
 	}
 
-	updated() {
+	updated(changed) {
+		if (changed.has("selectedId")) this.renderRoot.querySelector("details")?.removeAttribute("open");
 		this.#syncSettings();
 	}
 
@@ -477,55 +452,16 @@ export class LaPluginDetail extends LitElement {
 			<div class="chips">
 				${entries.length === 0
 					? html`<span class="muted">${options.empty || "无"}</span>`
-					: entries.map((value) => options.onSelect
-						? html`<button class="chip" type="button" title=${`查看 ${format(value)}`} @click=${() => options.onSelect(value)}>${format(value)}</button>`
-						: html`<span class="chip">${format(value)}</span>`)}
-			</div>
-		`;
-	}
-
-	#renderOverview() {
-		const store = this.store;
-		const plugins = store?.plugins || [];
-		const counts = new Map();
-		for (const plugin of plugins) {
-			const state = plugin?.missing ? "missing" : (plugin?.state || "inactive");
-			counts.set(state, (counts.get(state) || 0) + 1);
-		}
-		const configurable = plugins.filter((plugin) =>
-			!plugin?.missing && Array.isArray(plugin?.settings?.schema) && plugin.settings.schema.length > 0);
-		return html`
-			<div class="overview">
-				<strong class="overview-title">选择一个插件节点</strong>
-				<p class="overview-hint">点击左侧图中的节点，查看状态、实例、依赖和设置。点击空白处清除选择。</p>
-				<div class="stats">
-					${counts.size === 0
-						? html`<span class="muted">暂无插件</span>`
-						: ["active", "loading", "inactive", "stopping", "failed", "missing"]
-							.filter((state) => counts.has(state))
-							.map((state) => html`<span class=${`badge state-${state}`}>${counts.get(state)} ${STATE_LABELS[state]}</span>`)}
-				</div>
-				<div class="section">
-					<h3>可配置插件</h3>
-					<div class="links">
-						${configurable.length === 0
-							? html`<span class="muted">暂无插件声明设置。</span>`
-							: configurable.map((plugin) => html`
-								<button class="chip" type="button" title=${`查看 ${plugin.name} 的设置`} @click=${() => this.#selectPlugin(plugin.name)}>${plugin.name}</button>
-							`)}
-					</div>
-				</div>
+					: entries.map((value) => html`<span class="chip">${format(value)}</span>`)}
 			</div>
 		`;
 	}
 
 	render() {
 		const store = this.store;
-		if (!this.selectedId) return this.#renderOverview();
-		const node = (this.model?.nodes || []).find((item) => item.id === this.selectedId && item.kind === "plugin");
-		if (!node) return this.#renderOverview();
 		const plugin = store?.plugin(this.selectedId) || null;
-		const missing = !plugin || plugin.missing === true;
+		if (!plugin) return html`<p class="muted">请选择插件</p>`;
+		const missing = plugin.missing === true;
 		const instance = missing ? null : selectedInstance(plugin, store);
 		const state = missing ? "missing" : displayState(plugin, instance);
 		const busy = state === "loading" || state === "stopping";
@@ -544,7 +480,7 @@ export class LaPluginDetail extends LitElement {
 					</div>
 					<div class="badges">
 						<span class=${`badge state-${state}`}>${missing ? "缺失" : (STATE_LABELS[state] || state)}</span>
-						${!missing ? html`<span class=${`badge ${plugin.enabled === false ? "state-failed" : "state-active"}`}>${plugin.enabled === false ? "禁用" : "启用"}</span>` : null}
+						${plugin.enabled === false ? html`<span class="badge state-failed">禁用</span>` : null}
 					</div>
 				</div>
 				<div class="header-actions">
@@ -557,13 +493,12 @@ export class LaPluginDetail extends LitElement {
 							@click=${() => this.#action(plugin, state === "active" ? "stop" : "start")}
 						>${busy ? (state === "loading" ? "加载中…" : "停止中…") : state === "active" ? "停止" : "启动"}</button>
 					`}
-					<button type="button" @click=${() => this.#selectPlugin("")}>清除选择</button>
 				</div>
 			</header>
 			${!missing && plugin?.description ? html`<p class="description">${plugin.description}</p>` : null}
 			${missing ? null : html`
 				<div class="autostart">
-					<div>自启动<small>下次启动服务时生效。关闭后仍可能随依赖方启动。</small></div>
+					<div>自启动<small>下次启动服务时生效。</small></div>
 					<button type="button" role="switch" aria-label=${`${plugin.name} 自启动`}
 						aria-checked=${String(!!plugin.autostart)} ?disabled=${this.savingAutostart || !this.onAutostart}
 						@click=${() => this.#toggleAutostart(plugin)}></button>
@@ -575,7 +510,7 @@ export class LaPluginDetail extends LitElement {
 			<div class="section">
 				<h3>实例</h3>
 				${missing
-					? html`<span class="muted">未在插件目录中发现该依赖，没有可展示的实例。</span>`
+					? html`<span class="muted">未找到该插件，没有可展示的实例。</span>`
 					: instances.length === 0
 						? html`<span class="muted">暂无实例。</span>`
 						: instances.length === 1
@@ -584,21 +519,24 @@ export class LaPluginDetail extends LitElement {
 								${instances.map((item) => html`<option value=${item.instance_id || ""} ?selected=${item.instance_id === instance?.instance_id}>${instanceDescription(item)}</option>`)}
 							</select>`}
 				${!missing && instance
-					? this.#chips("注册方法（Registration）", instance.registrations, {
+					? html`<details><summary>注册方法（${instance.registrations?.length || 0}）</summary>
+						${this.#chips("", instance.registrations, {
 						empty: "无注册方法",
-						format: (item) => `${item?.capability || ""}.${item?.method || ""}`,
-					})
+						format: (item) => `${item?.kind === "consume" ? "Consume" : "Register"} · ${item?.capability || ""}.${item?.method || ""}`,
+					})}</details>`
 					: null}
 			</div>
 			<div class="section">
-				<h3>关系</h3>
-				${this.#chips("Capability", node.provides, { empty: "无 Capability" })}
-				${this.#chips("硬依赖", node.dependsOn, { empty: "无硬依赖", onSelect: (value) => this.#selectPlugin(value) })}
-				${this.#chips("被依赖", node.usedBy, { empty: "无依赖方", onSelect: (value) => this.#selectPlugin(value) })}
-				${this.#chips("UI 挂载（Mount）", node.mounts, {
-					empty: "无 UI 挂载",
-					format: (mount) => `${mount?.plugin || this.selectedId}:${mount?.id || ""}`,
-				})}
+				<h3>能力与挂载</h3>
+				<div class="capabilities">
+					${this.#chips("提供能力（provides）", plugin.provides, { empty: "无提供能力" })}
+					${this.#chips("调用能力（requires）", plugin.requires, { empty: "无静态调用声明" })}
+					${this.#chips("消费能力（consumes）", plugin.consumes, { empty: "无消费能力" })}
+					${this.#chips("UI 挂载（Mount）", plugin.mounts, {
+						empty: "无 UI 挂载",
+						format: (mount) => `${mount?.plugin || this.selectedId}:${mount?.id || ""}`,
+					})}
+				</div>
 			</div>
 			${showSettingsHost ? html`
 				<div class="section">

@@ -15,8 +15,13 @@ type node struct {
 }
 
 type graph struct {
-	byID  map[string]*node
-	nodes []*node
+	byID   map[string]*node
+	nodes  []*node
+	routes map[string][]routeSite
+}
+
+type routeSite struct {
+	kind, id string
 }
 
 func (g *graph) insert(n *node) {
@@ -25,7 +30,7 @@ func (g *graph) insert(n *node) {
 }
 
 func buildGraph(s *snapshot) *graph {
-	g := &graph{byID: map[string]*node{}}
+	g := &graph{byID: map[string]*node{}, routes: map[string][]routeSite{}}
 	handlers := map[string][]string{}
 	for _, p := range s.Packages {
 		pn := &node{id: p.ID, name: p.Name, kind: "package", path: p.ID}
@@ -43,12 +48,32 @@ func buildGraph(s *snapshot) *graph {
 				fn.members = append(fn.members, name)
 				g.insert(&node{id: v.ID, name: name, kind: v.Kind, path: f.ID, sym: v, members: v.Fields})
 				for _, route := range v.Routes {
+					id := v.ID
 					if route.Kind != "call" && route.Handler != "" {
 						handlers[route.Key] = append(handlers[route.Key], route.Handler)
+						id = route.Handler
 					}
+					g.routes[route.Key] = append(g.routes[route.Key], routeSite{route.Kind, id})
 				}
 			}
 		}
+	}
+	// Exact route queries should show the actual handlers before the (often
+	// numerous) call sites. This is a display order, not a pipeline order.
+	for key, sites := range g.routes {
+		slices.SortFunc(sites, func(a, b routeSite) int {
+			if a.kind != b.kind {
+				if a.kind == "call" {
+					return 1
+				}
+				if b.kind == "call" {
+					return -1
+				}
+				return cmp.Compare(a.kind, b.kind)
+			}
+			return cmp.Compare(a.id, b.id)
+		})
+		g.routes[key] = slices.Compact(sites)
 	}
 	// Keep the direction from the caller to the callee at each level. An
 	// unresolved reference must never turn into a fabricated graph node.
@@ -70,6 +95,9 @@ func buildGraph(s *snapshot) *graph {
 		for _, f := range p.Files {
 			for _, id := range f.Imports {
 				edge(p.ID, id, "import")
+			}
+			for _, id := range f.FileImports {
+				edge(f.ID, id, "import")
 			}
 			for _, v := range f.Symbols {
 				connect := func(id, reason string) {

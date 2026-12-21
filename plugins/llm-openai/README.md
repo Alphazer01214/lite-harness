@@ -15,7 +15,7 @@ LLM OpenAI 调用 OpenAI-compatible Chat Completions 接口。
 | `llm.settings.get` | 读取模型设置 |
 | `llm.settings.save` | 保存模型设置 |
 
-`llm.stream` 接收 `model`、`messages`、`tools` 和 `thinking_effort`。
+`llm.stream` 接收 `model`、`messages`、`tools` 和 `thinking_effort`。调用方应提供非空 `messages`。Provider 只处理收到的请求，不按会话 ID 读取插件状态。
 `model` 省略时使用 `default_model`。
 `thinking_effort` 非空时覆盖模型默认值；同时兼容请求字段 `reasoning_effort`。
 OpenAI 请求在顶层携带 `model`，不写入 `messages`。
@@ -104,7 +104,7 @@ config.json 是 provider-centric 结构：供应商持有 `base_url` 与 `api_ke
     }
   ],
   "default_model": "deepseek-reasoner",
-  "request_timeout_ms": 900000,
+  "request_timeout_ms": 1500000,
   "stream_idle_timeout_ms": 120000,
   "max_response_bytes": 4194304
 }
@@ -122,9 +122,11 @@ config.json 是 provider-centric 结构：供应商持有 `base_url` 与 `api_ke
 | `models[].max_tokens` | 可选；0 表示不下发 `max_tokens`，兼容不支持该字段的端点 |
 | `models[].thinking_effort` | 可选；非空时下发为 `reasoning_effort` |
 | `models[].thinking_efforts` | 可选；供应商给出的 Thinking effort 可选值 |
-| `request_timeout_ms` | 单次请求总时限，默认 900000（15 分钟） |
+| `request_timeout_ms` | 单次请求总时限，默认 1500000（25 分钟），持续收到思考或正文不会延长总时限 |
 | `stream_idle_timeout_ms` | 连续无 chunk 的中断时限，默认 120000（2 分钟） |
 | `max_response_bytes` | 单次响应最多读取的字节数，默认 4194304（4 MiB） |
+
+在插件中心打开 llm-openai 的「高级设置」可分别修改这两个毫秒值。保存后对新请求生效。也可编辑运行目录的 `config.json` 后重启插件。缺省或 0 使用默认值，已有配置中的正数继续生效。
 
 `llm.stream` 请求可携带 `thinking_effort` 覆盖模型默认值。
 请求也可携带 `request_timeout_ms` / `stream_idle_timeout_ms` 按请求覆盖两个超时。

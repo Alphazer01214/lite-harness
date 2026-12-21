@@ -52,19 +52,23 @@ func (h *Host) CallWithEventsInContext(
 		return nil, fmt.Errorf("external call cannot invoke %s.%s: %w", capability, method, ErrMethodNotFound)
 	}
 
-	ownerPlugin := h.routeOwner(capability, method)
-	if ownerPlugin == "" {
-		return nil, fmt.Errorf("no owner for %s.%s: %w", capability, method, ErrMethodNotFound)
-	}
-	owner, err := h.resolveInstance(contextID, capability, method, ownerPlugin)
+	candidate, err := h.nextHop(capability, method, contextID, FramePriorityMax)
 	if err != nil {
 		return nil, err
 	}
+	owner := candidate.instanceID
 	if err := h.acceptingNewCall(owner); err != nil {
+		return nil, err
+	}
+	if err := h.joinExecutionContext(contextID, owner); err != nil {
 		return nil, err
 	}
 
 	h.mu.Lock()
+	if p := h.plugins[owner]; p == nil || p.gen != candidate.generation {
+		h.mu.Unlock()
+		return nil, fmt.Errorf("call %s.%s: %w", capability, method, ErrPluginNotMounted)
+	}
 	h.seq++
 	callID := HostCallIDPrefix + strconv.Itoa(h.seq)
 	response := make(chan *Frame, 1)
@@ -73,8 +77,8 @@ func (h *Host) CallWithEventsInContext(
 		caller:           from,
 		callerPlugin:     from,
 		target:           owner,
-		targetPlugin:     ownerPlugin,
-		targetGeneration: h.plugins[owner].gen,
+		targetPlugin:     candidate.pluginName,
+		targetGeneration: candidate.generation,
 		contextID:        contextID,
 		frameID:          callID,
 		capability:       capability,
@@ -91,6 +95,7 @@ func (h *Host) CallWithEventsInContext(
 		ID:         callID,
 		Type:       FrameRequest,
 		From:       from,
+		Priority:   candidate.priority,
 		ContextID:  contextID,
 		Capability: capability,
 		Method:     method,

@@ -27,7 +27,7 @@ Plugin A、Plugin B 和 Plugin C 只是结构示例。项目不指定插件种�
 | `protocol` | Frame 编解码、版本和错误码 | 业务数据 |
 | `pluginsdk` | 注册、Call、Event、插件 UI 驱动接口 | 页面布局 |
 | `internal/host` | Plugin Instance、执行上下文、Frame 路由、pending 和外部 Call 入口 | 业务策略 |
-| `internal/plugin` | Manifest 发现和 autostart 排序 | 运行业务 |
+| `internal/plugin` | Manifest 发现和 autostart 筛选 | 运行业务 |
 | `internal/webui` | Shell、Mount Bootstrap、静态资源和 Browser Bridge | 插件业务状态 |
 | `internal/app` | 组装 Host 和 WebUI，建立 HTTP 监听，协调插件、长连接和服务退出 | 窗口与系统信号 |
 | `cmd/lite-harness-server` | 启动独立服务，接收退出信号 | 桌面窗口 |
@@ -52,6 +52,8 @@ sequenceDiagram
 
 路由键是 `(capability, method)`。`from` 由 Host 注入，只用于溯源。插件名不参与路由。
 
+插件发出的业务请求和 WebUI 经 Bridge 发出的业务请求使用同一条消费链。Host 从活动实例的运行时注册中选取精确匹配该方法的 Consumer，按优先级从高到低依次处理。Consumer 可以短路返回，也可以调用 `Request.Proceed` 将原始或改写后的载荷交给下一跳。成功移交后只收到确认，最终响应和归属事件交给原始调用方。没有匹配的 Consumer 时直接到达 Provider。WebUI 不能直接调用 Host 控制方法。
+
 执行上下文提供第二层调度。它把 Capability 绑定到 Plugin Instance。无上下文调用进入默认实例，有上下文调用进入绑定实例。Plugin Instance 不改变插件身份。
 
 ## 4. 扩展模型
@@ -72,6 +74,16 @@ Plugin Storage       业务持久化
 ```
 
 这四部分都属于插件。项目整体文档只定义它们与 Host 的接口。
+
+### 清单声明与运行时注册
+
+| 清单字段 | 元素 | 对应行为 |
+|---|---|---|
+| `provides` | Capability 名 | `sdk.Register(capability, method, handler)` 注册末端 Provider |
+| `requires` | Capability 名 | `sdk.Call` 及其带上下文、事件回调的变体调用下游 |
+| `consumes` | Capability 名 | `sdk.Consume(capability, method, handler)` 注册前置处理，放行时调用 `Proceed` |
+
+这三个字段分别是去重的字符串列表。相同能力可以出现在多个列表里。方法名只出现在运行时注册和调用中，清单不会为整个能力注册拦截器。Host 在插件快照中公开声明，实际选路以实例的 `host.register` 上报为准。调用或消费某个能力不会自动启动其实现。可选 Consumer 停用后，调用方发出的基础请求仍须满足 Provider 的输入契约。
 
 Manifest 的 `tool_providers` 声明插件通过 `capability.info` 暴露的工具 Capability。
 Tools 依据活动插件的该声明发现 Provider，不维护 Provider 白名单。
@@ -101,14 +113,13 @@ WebView 与浏览器共用同一套 HTTP 和 WebSocket 接口。窗口使用 MyG
 
 窗口宽度不超过 900 像素时，Host Shell 默认显示主视图。
 顶部按钮可切换左右侧栏和主视图。切换时保留已挂载的组件。
-窗口宽度不超过 850 像素时，插件中心分开展示列表、依赖图和详情。
-依赖图支持适应宽度和原始大小两种显示方式。
+插件中心支持按名称或能力搜索，宽屏并排显示列表和详情，窄屏在两者间切换。
 
 插件中心的「自启动」开关对已发现的插件可用，包括未运行的插件。
 插件快照的 `autostart` 对应清单中的同名字段，缺省为 `false`。
 `POST /bridge/plugins/{plugin}/autostart` 接受 `{"autostart": true}` 或 `{"autostart": false}`。
 Host 直接写入运行目录的 `plugin.json`，返回更新后的 Bootstrap，当前实例保持原状。
-下次启动服务时，Host 会启动勾选的插件及其 `depends_on` 依赖，因此关闭自启动的插件仍可能随依赖方启动。
+下次启动服务时，Host 只启动勾选了自启动的插件。
 重新构建对应插件时，构建脚本会用源码清单覆盖运行目录的清单。
 
 Web Bridge 在每个页面复用一条 WebSocket。

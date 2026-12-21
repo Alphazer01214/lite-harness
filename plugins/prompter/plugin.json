@@ -4,6 +4,7 @@
   "protocol": 1,
   "entry": "prompter",
   "provides": [
+    "prompter",
     "skill",
     "mcp"
   ],
@@ -11,12 +12,10 @@
   "requires": [
     "session",
     "llm",
-    "tool"
+    "tool",
+    "code-context"
   ],
-  "depends_on": [
-    "session",
-    "llm-openai"
-  ],
+  "consumes": ["session", "llm"],
   "autostart": true,
   "ui": {
     "entry": "ui/main.js",

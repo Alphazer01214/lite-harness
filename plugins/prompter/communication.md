@@ -138,7 +138,7 @@ Context 面板始终传入当前活动会话的 `session_id`。
 }
 ```
 
-优先使用返回的 `row.key`。普通消息及摘要按 `m:<seq>` 定位，新增消息使用唯一的 `c:<id>`。固定来源使用 `system_prompt`、`runtime_context`、`plan`、`checkpoint`、`failure_guard`。
+优先使用返回的 `row.key`。普通消息及摘要按 `m:<seq>` 定位，新增消息使用唯一的 `c:<id>`。固定来源使用 `system_prompt`、`runtime_context`、`plan`、`checkpoint`、`failure_guard` 和可选的 `code_advice`。后者支持 `exclude`、`delete`、`restore`，预览文字仅反映当前候选，不允许编辑。详见[代码建议](README.md#代码建议)。
 
 | op | 字段与含义 |
 |---|---|
@@ -380,14 +380,24 @@ MCP 配置编辑通过 `prompter.mcp.config.get/save`。
 ```mermaid
 sequenceDiagram
     participant Agent
+    participant Host
     participant Prompter
     participant Tools
     participant Session
+    participant LLM
     participant MCP as MCP Server
-    Agent->>Prompter: llm.stream
-    Prompter->>Session: facts
-    Prompter->>Tools: tool.list
-    Prompter-->>Agent: Proceed(messages/tools)
+    Agent->>Session: session.messages
+    Agent->>Tools: tool.list（非末步）
+    Agent->>Host: llm.stream(messages, tools, meta)
+    alt Prompter 已消费该方法
+        Host->>Prompter: llm.stream
+        Prompter->>Session: session.facts
+        Prompter->>Tools: tool.list（非末步）
+        Prompter->>Host: Proceed(改写后的载荷)
+    end
+    Host->>LLM: llm.stream
+    LLM-->>Host: evt / res
+    Host-->>Agent: evt / res
     Agent->>Tools: tool.call(skill_read/mcp_call)
     Tools->>Prompter: skill.read / mcp.call
     Prompter->>MCP: JSON-RPC tools/call

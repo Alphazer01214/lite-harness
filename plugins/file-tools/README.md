@@ -39,3 +39,5 @@ Provider 不接受越界的绝对路径或 `..` 路径。
 
 结果包含 `content`、`is_error`、`truncated`、`meta` 和可选的图片 `files`。
 Agent 将结果写入 `role=tool` 的 Session message Fact。
+
+文本 `file_read` 的 `meta.range_sha256` 是实际返回的行范围原始字节的 SHA-256 十六进制摘要，保留 CRLF 和末尾换行。截断时只覆盖已返回部分。它与 `file_edit`、`file_write` 成功时返回的整文件 `meta.sha256` 作用范围不同，不能用作整文件写入前置条件。图片读取不提供读段摘要。

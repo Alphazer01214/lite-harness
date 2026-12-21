@@ -21,13 +21,7 @@
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="index.html" aria-label="Lite Harness 首页">
-        <svg class="brand-mark" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
-          <path d="M40 58V38" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"></path>
-          <path d="M62 80H82" stroke="currentColor" stroke-opacity=".32" stroke-width="6" stroke-linecap="round"></path>
-          <circle cx="40" cy="28" r="10" fill="currentColor" fill-opacity=".35"></circle>
-          <rect x="18" y="58" width="44" height="44" rx="12" fill="currentColor"></rect>
-          <circle class="logo-accent" cx="92" cy="80" r="10"></circle>
-        </svg>
+        <img class="brand-mark" src="assets/logo-l-core.svg" alt="">
         <span>Lite Harness</span>
       </a>
       <div class="header-actions">
@@ -152,7 +146,7 @@
         <div class="section-head reveal">
           <p class="eyebrow">ROUTING</p>
           <h2>只认 capability.method</h2>
-          <p>路由键是 (capability, method)。插件名只用于身份、日志和依赖图，不参与业务寻址。</p>
+          <p>路由键是 (capability, method)。插件名只用于身份、日志和插件管理，不参与业务寻址。</p>
         </div>
 
         <ol class="steps reveal">
@@ -218,7 +212,7 @@
           <div class="stack-item">
             <span>Manifest</span>
             <strong>静态声明</strong>
-            <p>身份、能力、依赖、UI 和 Settings Schema；不保存运行状态和真实密钥。</p>
+            <p>身份、能力、自启动、UI 和 Settings Schema；不保存运行状态和真实密钥。</p>
           </div>
           <div class="stack-item">
             <span>Runtime</span>
@@ -240,10 +234,10 @@
         <div class="arch-fields reveal" aria-label="Manifest 字段">
           <span>name</span><span>version</span><span>protocol</span><span>entry</span>
           <span>autostart</span><span>priority</span><span>provides</span><span>requires</span>
-          <span>depends_on</span><span>tool_providers</span><span>ui</span><span>settings</span>
+          <span>consumes</span><span>tool_providers</span><span>ui</span><span>settings</span>
         </div>
 
-        <p class="arch-note reveal"><strong>Requires 与 DependsOn 不同。</strong>Requires 是弱依赖能力，缺失时插件仍可启动，调用时返回可恢复错误；DependsOn 是硬依赖插件名，Host 用它安排启动顺序。两者都不参与业务路由。</p>
+        <p class="arch-note reveal"><strong>能力声明</strong>　provides、requires 和 consumes 分别声明提供、调用和消费的能力。只有 autostart 决定插件是否随服务启动。</p>
       </div>
     </section>
 
@@ -322,8 +316,8 @@
           <div class="glossary-item"><strong>Config Revision</strong><p>配置快照的不透明版本标识。Host 只传递和追踪，不读取插件配置内容。</p></div>
           <div class="glossary-item"><strong>Capability</strong><p>业务能力名。路由键是 (capability, method)；插件名不参与路由。</p></div>
           <div class="glossary-item"><strong>Requires</strong><p>弱依赖能力。能力缺失时插件仍可启动，并在调用时返回可恢复错误。</p></div>
-          <div class="glossary-item"><strong>DependsOn</strong><p>硬依赖插件名。Host 用它安排启动顺序；不参与 Frame 路由。</p></div>
-          <div class="glossary-item"><strong>Identity</strong><p>插件进程声明的插件名。用于日志、溯源和依赖图，不用于业务寻址。</p></div>
+          <div class="glossary-item"><strong>Consumes</strong><p>插件在请求到达 Provider 前接手的能力。</p></div>
+          <div class="glossary-item"><strong>Identity</strong><p>插件进程声明的插件名。用于日志、溯源和插件管理，不用于业务寻址。</p></div>
         </div>
 
         <h3 class="glossary-title">通信</h3>
@@ -337,7 +331,7 @@
 
         <h3 class="glossary-title">WebUI</h3>
         <div class="glossary-grid reveal">
-          <div class="glossary-item"><strong>Manifest</strong><p>插件包的静态注册面。描述身份、能力、依赖、UI 和 Settings Schema；不保存运行状态和真实密钥。</p></div>
+          <div class="glossary-item"><strong>Manifest</strong><p>插件包的静态注册面。描述身份、能力、自启动、UI 和 Settings Schema；不保存运行状态和真实密钥。</p></div>
           <div class="glossary-item"><strong>Component</strong><p>插件拥有的原生 Custom Element。通过 setData 接收状态，通过 runCommand 响应瞬时指令。</p></div>
           <div class="glossary-item"><strong>Mount</strong><p>Component 的一个实例位置。实例身份是 plugin_name + mount_id；mount_id 不参与业务路由。</p></div>
           <div class="glossary-item"><strong>Slot</strong><p>Host Shell 的布局位置。Slot 为 top、left、center、right 和 bottom。</p></div>

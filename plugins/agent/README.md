@@ -2,7 +2,7 @@
 
 # Agent
 
-Agent 接收 WebUI 输入，并驱动 Session、Prompter、LLM 与 Tools。
+Agent 接收 WebUI 输入，通过 `session`、`llm` 和 `tool` 能力驱动回合。基础对话无需安装或启动 Prompter。
 
 ## 方法
 
@@ -33,7 +33,7 @@ Agent 接收 WebUI 输入，并驱动 Session、Prompter、LLM 与 Tools。
 
 Agent 按 `max_steps` 执行模型与工具循环。
 
-1. 调用 `llm.stream`，传模型选择、会话元数据和可选的预算检查点。
+1. 读取 `session.messages` 和可用的 `tool.list`，将基础消息、工具定义、模型选择和回合元数据发给 `llm.stream`。
 2. 将助手消息写入 Session。
 3. 响应带 `usage` 时追加一条 `type=usage` 的 Fact。
 4. 没有 `tool_calls` 时返回最终回答。
@@ -80,6 +80,19 @@ Agent 在每个模型步把 `budget` 放进 `llm.stream` 的 `meta`：
 事件携带 `step`、`max_steps`、`elapsed_ms` 和计划完成数。
 Session UI 在聊天状态中显示“第 N/M 步 · 计划 x/y”。
 
+### 重复操作检查点
+
+在插件中心的 Agent 设置或 `config.json` 中分别配置两个非负整数。0 关闭对应规则。旧配置缺少字段时使用默认值，修改后从下一回合生效。
+
+| 字段 | 默认值 | 连续计数的单位 |
+|---|---:|---|
+| `checkpoint_repeat_steps` | 8 | 连续 N 个模型步骤执行完全相同的有序工具调用并得到相同结果 |
+| `checkpoint_repeat_errors` | 3 | 同一工具连续 N 次返回相同错误，允许参数不同，成功或不同错误会重新计数 |
+
+第一步或第一次错误计为 1。工具调用按模型声明顺序比较，忽略调用 ID、JSON 对象键顺序和并发完成顺序。结果比较正文、附件、错误标志、错误码和截断标志，忽略耗时等运行元数据。例如连续两步都按顺序读取 A 和 B 且结果相同，步数阈值为 2 时第三步请求收到提醒。单步中三个相同的工具错误可触发错误规则。
+
+同一段连续重复只在达到阈值时触发一次，多条规则命中合并到下一次模型请求的 `budget.checkpoint`。仅在本轮内保留计数和摘要，提醒不含参数或错误正文。规则不打断在途请求，不触发重试，也不另写计划或历史。当前可分别启用预设条件和调整阈值，不执行用户脚本。
+
 ## Plan
 
 Agent 通过 `plan` Capability 暴露 `update_plan` 工具。
@@ -125,9 +138,10 @@ Agent 不估算 token。
 
 ## 下游请求
 
-Agent 不组装模型可见内容。
+每步从 `session.messages` 取最新一页（最多 128 条，另受 Session 分页字节限制）。基础消息保留有序的工具调用和相邻匹配的结果，跳过没有配对的记录、展示用思考内容和已省略的附件。当页面只剩本轮中间步骤时补上当前用户输入。Agent 只使用 `tool.list` 返回的名称、说明和参数定义。最后一步或未注册 `tool.list` 时不提供工具。
+
 `llm.stream` 的 `meta` 包含 `session_id`、`turn_id`、`workspace`、`model` 和可选的 `budget`。
-Prompter 根据 Session Facts 装配 `messages` 和 `tools`，并只在 `budget.checkpoint` 非空时渲染检查点段落。
+可选的 [Prompter](../prompter/README.md) 通过 Consumer 改写请求。停用后 Provider 直接使用基础历史和工具目录，Prompter 的上下文编辑、排除、压缩及检查点提示不会生效。已排除的历史消息仍在 Session 中，停用前需考虑它们可能再次出现在模型输入中。
 
 助手消息的 `text`、`reasoning` 和 `tool_calls` 都写回 Session。
 工具结果保留 `tool_call_id`、`is_error`、`truncated`、`meta` 和图片 `files`。

@@ -54,7 +54,10 @@ export function createCodeMap(snapshot) {
     edge(a.pkg, b.pkg, kind);
   }
   const destinations = new Map();
-  for (const f of files) for (const path of f.imports || []) edge(f.pkg, nodes.get(path), "导入");
+  for (const f of files) {
+    for (const path of f.imports || []) edge(f.pkg, nodes.get(path), "导入");
+    for (const path of f.fileImports || []) edge(nodes.get(f.id), nodes.get(path), "导入");
+  }
   for (const s of symbols) {
     const rec = nodes.get(s.receiverId);
     if (rec) {

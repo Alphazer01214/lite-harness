@@ -69,7 +69,8 @@ class CodeContextBoard extends PluginElement {
     .state button:hover{filter:brightness(.98)}
     .spinner{width:18px;height:18px;border-radius:50%;border:2px solid var(--la-border);border-top-color:var(--la-accent);animation:cc-spin .8s linear infinite}
     @keyframes cc-spin{to{transform:rotate(360deg)}}
-    .stale-bar,.notice{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:10px;max-width:min(90%,520px);padding:8px 12px;border:1px solid var(--la-border);border-radius:10px;background:var(--la-panel);color:var(--la-muted);font-size:12px;box-shadow:var(--la-shadow)}
+    .stale-bar,.busy-bar,.notice{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:10px;max-width:min(90%,520px);padding:8px 12px;border:1px solid var(--la-border);border-radius:10px;background:var(--la-panel);color:var(--la-muted);font-size:12px;box-shadow:var(--la-shadow)}
+    .busy-bar .spinner{width:14px;height:14px}
     .stale-bar button,.notice button{flex:none;height:26px;padding:0 10px;border:0;border-radius:7px;background:var(--la-accent-soft);color:var(--la-accent-strong);font:500 12px var(--la-font);cursor:pointer}
     .notice{color:var(--la-danger)}
   `;
@@ -138,16 +139,16 @@ class CodeContextBoard extends PluginElement {
     super.disconnectedCallback();
   }
   resync(){globalThis.dispatchEvent(new CustomEvent("liteharness:session-request"));if(this.#visible())this.#show()}
-  runCommand(command){if(command==="refresh")this.load(true)}
+  runCommand(command){if(command==="refresh")this.load(true,true)}
 
-  async load(refresh=false){
+  async load(refresh=false,analyze=false){
     if(!this.location?.workspace||this.loading)return;
     const seq=++this.#seq;
     this.error="";
     this.loading=true;
     try{
       const {workspace,session_id}=this.location;
-      const data=await this.bridge.call("code-context","snapshot",{workspace,session_id,refresh});
+      const data=await this.bridge.call("code-context",analyze?"analyze":"snapshot",analyze?{workspace,session_id}:{workspace,session_id,refresh});
       if(seq!==this.#seq||!this.isConnected)return;
       this.data=data;
       this.stale=false;
@@ -191,7 +192,7 @@ class CodeContextBoard extends PluginElement {
         theme:document.documentElement.dataset.theme,
         styleText:cssText,
         panel:panelBridge,
-        refresh:()=>this.load(true),
+        refresh:()=>this.load(true,true),
         copy:text=>navigator.clipboard.writeText(text),
         source:async({path,line,end,max_lines})=>{
           const result=await this.bridge.call("code-context","source",{
@@ -226,7 +227,7 @@ class CodeContextBoard extends PluginElement {
           <h3>代码地图加载失败</h3>
           <p class="error" role="alert">${this.error}</p>
           <div class="actions">
-            <button class="primary" @click=${()=>this.load(true)} ?disabled=${this.loading}>重试</button>
+            <button class="primary" @click=${()=>this.load(true,true)} ?disabled=${this.loading}>重试</button>
           </div>
         </div></div>`;
       }
@@ -244,9 +245,13 @@ class CodeContextBoard extends PluginElement {
     return html`
       <div class="frame">
         <div class="island"></div>
+        ${this.loading&&this.data?html`<div class="busy-bar" role="status">
+          <div class="spinner" aria-hidden="true"></div>
+          <span>正在分析工作区…</span>
+        </div>`:""}
         ${this.stale&&!this.loading?html`<div class="stale-bar" role="status">
           <span>回合已结束，工作区代码可能有变化。</span>
-          <button @click=${()=>this.load(true)}>刷新代码地图</button>
+          <button @click=${()=>this.load(true,true)}>重新分析</button>
         </div>`:""}
         ${this.error?html`<div class="notice" role="alert">
           <span>${this.error}</span>

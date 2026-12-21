@@ -6,7 +6,6 @@
   "provides": ["loop", "agent", "plan"],
   "tool_providers": ["plan"],
   "requires": ["session", "llm", "tool"],
-  "depends_on": ["session", "prompter", "tools", "llm-openai"],
   "autostart": true,
   "ui": {
     "entry": "ui/main.js",
@@ -19,6 +18,18 @@
     "save": { "capability": "agent", "method": "settings.save" },
     "schema": [
       { "key": "max_steps", "label": "最大步数", "type": "number", "required": true },
+      {
+        "key": "checkpoint_repeat_steps",
+        "label": "检查点 · 连续重复步数",
+        "type": "number",
+        "description": "连续 N 个模型步骤的工具调用和结果完全相同时提醒一次。默认 8，0 关闭。"
+      },
+      {
+        "key": "checkpoint_repeat_errors",
+        "label": "检查点 · 连续相同错误次数",
+        "type": "number",
+        "description": "同一工具连续 N 次返回相同错误时提醒一次。默认 3，0 关闭。"
+      },
       {
         "key": "tool_parallelism",
         "label": "工具并行",

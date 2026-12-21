@@ -13,6 +13,49 @@ import (
 	"github.com/Alphazer01214/lite-harness/internal/plugin"
 )
 
+func TestManifestRolesSurviveDiscoveryAndRuntimeMerge(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plugin.json")
+	const manifest = `{"name":"composer","version":"1","protocol":1,"entry":"composer","autostart":true,
+		"provides":["editor"],"requires":["records"],"consumes":["inference"]}`
+	if err := os.WriteFile(path, []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, diagnostics := plugin.LoadManifest(path)
+	if len(diagnostics) != 0 {
+		t.Fatalf("manifest diagnostics: %v", diagnostics)
+	}
+	discs := plugin.Discoveries{Plugins: []plugin.Discovery{
+		{Manifest: m},
+		{Manifest: plugin.Manifest{Name: "records"}},
+		{Manifest: plugin.Manifest{Name: "inference"}},
+		{Manifest: plugin.Manifest{Name: "bootstrap"}},
+	}}
+	order, warnings := plugin.AutostartPlugins(discs)
+	if len(warnings) != 0 || len(order) != 1 || order[0].Manifest.Name != "composer" {
+		t.Fatalf("only explicitly enabled plugins should start: %+v, %v", order, warnings)
+	}
+	h := host.New(discs, nil)
+	defer h.Close()
+	registry, _ := NewRegistry(discs)
+	before := registry.Bootstrap().Plugins
+	for _, items := range [][]BootstrapPlugin{before, mergePluginSnapshots(before, h.PluginSnapshot())} {
+		found := false
+		for _, p := range items {
+			if p.Name != "composer" {
+				continue
+			}
+			found = true
+			if strings.Join(p.Provides, ",") != "editor" || strings.Join(p.Requires, ",") != "records" ||
+				strings.Join(p.Consumes, ",") != "inference" {
+				t.Fatalf("lost plugin roles: %+v", p.PluginSnapshot)
+			}
+		}
+		if !found {
+			t.Fatal("missing plugin snapshot")
+		}
+	}
+}
+
 func TestPluginAutostart(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "sample")
@@ -68,7 +111,7 @@ func TestPluginAutostart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ordered, _ := plugin.AutostartClosure(scan); len(ordered) != 1 {
+	if ordered, _ := plugin.AutostartPlugins(scan); len(ordered) != 1 {
 		t.Fatal("autostart was not persisted")
 	}
 	result = post("sample", `{"autostart":false}`, "", http.StatusOK)

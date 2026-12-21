@@ -34,13 +34,13 @@ Capability 是业务能力名。路由键是 `(capability, method)`。插件名�
 
 Requires 表示弱依赖能力。能力缺失时插件仍可启动，并在调用时返回可恢复错误。
 
-### DependsOn
+### Provides 与 Consumes
 
-DependsOn 表示硬依赖插件名。Host 用它安排启动顺序。DependsOn 不参与 Frame 路由。
+Provides 表示插件作为 Provider 处理的能力。Consumes 表示插件作为 Consumer 在请求到达 Provider 之前处理的能力。三个能力列表与 SDK 的映射见[清单声明与运行时注册](ARCHITECTURE.md#清单声明与运行时注册)。
 
 ### Identity
 
-插件身份是插件进程声明的插件名。身份用于日志、溯源和依赖图，不用于业务寻址。
+插件身份是插件进程声明的插件名。身份用于日志、溯源和插件管理，不用于业务寻址。
 
 ## 2. 通信概念
 

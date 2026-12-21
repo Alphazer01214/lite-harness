@@ -40,6 +40,17 @@ test("method ownership and inferred routes agree at symbol, file and package lev
   assert.equal(JSON.stringify(snapshot), before);
 });
 
+test("file-level imports connect file nodes without a self package edge", () => {
+  const files = [
+    {id: "core/a.h", name: "a.h", imports: [], external: [], symbols: []},
+    {id: "core/b.cpp", name: "b.cpp", imports: [], fileImports: ["core/a.h"], external: [], symbols: []},
+  ];
+  const {nodes} = createCodeMap({packages: [{id: "core", name: "core", files}]});
+  assert.ok(nodes.get("core/b.cpp").outgoing.get("core/a.h").has("导入"));
+  assert.ok(nodes.get("core/a.h").incoming.get("core/b.cpp").has("导入"));
+  assert.ok(!nodes.get("core").outgoing.has("core"));
+});
+
 test("search accepts pasted tool IDs, Windows paths, locations and routing keys", () => {
   const {nodes, pkgs} = createCodeMap(snapshot);
   const find = q => searchNodes(nodes, pkgs, q).map(n => n.id);

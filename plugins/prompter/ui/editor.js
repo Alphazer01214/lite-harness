@@ -10,10 +10,11 @@ const labels = {
 	context_compaction: "压缩摘要",
 	checkpoint: "步骤提醒",
 	failure_guard: "失败提醒",
+	code_advice: "代码建议",
 };
 const roles = ["user", "assistant", "system", "developer"];
 const customKey = () => "c:" + (globalThis.crypto?.randomUUID?.() || Date.now() + "-" + Math.random());
-const isRule = (row) => row.kind === "checkpoint" || row.kind === "failure_guard";
+const isRule = (row) => ["checkpoint", "failure_guard", "code_advice"].includes(row.kind);
 
 class PrompterEditor extends PluginElement {
 	static properties = {
@@ -322,7 +323,8 @@ class PrompterEditor extends PluginElement {
 				else if (
 					op !== "tool" &&
 					(!["edit", "exclude"].includes(op) ||
-						(!["system_prompt", "runtime_context", "checkpoint", "failure_guard"].includes(key) &&
+						(!(key === "code_advice" && op === "exclude") &&
+							!["system_prompt", "runtime_context", "checkpoint", "failure_guard"].includes(key) &&
 							!keys.has(key)))
 				)
 					throw new Error("模板操作不受支持");
@@ -373,13 +375,14 @@ class PrompterEditor extends PluginElement {
 				open
 					? html`<div class="body">
 				<pre>${r.text || text}</pre>
+				${r.kind === "code_advice" ? html`<div class="muted">按需提示 Go 代码位置、阅读成本和过期读段。勾选排除并应用后，本会话停用自动建议，仍可主动查询。</div>` : null}
 				${r.truncated ? html`<div class="muted">此处仅为预览，编辑时加载全文。</div>` : null}
 				${r.tool_calls?.length ? html`<pre>${stringify(r.tool_calls)}</pre>` : null}
 				${r.files?.map((file, i) => html`<div>${r.omit_files?.includes(i) ? "已排除附件" : "附件"} · ${file.name || i + 1}</div>`)}
 				${r.tool_call_id ? html`<div class="muted">${r.tool_call_id} · 排除将同时移除对应调用，隐藏仅替换结果。</div>` : null}
 				${r.covered ? html`<div>修改这条历史会使旧摘要失效。</div>` : null}
 				<div class="actions">
-					${!r.deleted ? html`<button @click=${() => this.edit(r)}>编辑</button>` : null}
+					${!r.deleted && r.kind !== "code_advice" ? html`<button @click=${() => this.edit(r)}>编辑</button>` : null}
 					${!custom && (r.changed || r.excluded) ? html`<button @click=${() => this.stage({ op: "restore", key })}>恢复原文</button>` : null}
 					${r.role === "tool" ? html`<button @click=${() => this.stage({ op: "hide", key, value: !r.hide_result })}>${r.hide_result ? "显示结果" : "隐藏结果"}</button>` : null}
 					<button @click=${() => this.stage({ op: "delete", key, value: !r.deleted })}>${r.deleted ? "还原" : "删除"}</button>

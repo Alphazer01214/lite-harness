@@ -25,9 +25,10 @@ func (*plugin) handleInfo(context.Context, *pluginsdk.Request) (json.RawMessage,
 }
 
 type toolResult struct {
-	Content   string `json:"content"`
-	IsError   bool   `json:"is_error"`
-	Truncated bool   `json:"truncated"`
+	Content   string         `json:"content"`
+	IsError   bool           `json:"is_error"`
+	Truncated bool           `json:"truncated"`
+	Meta      map[string]any `json:"meta,omitempty"`
 }
 
 func (p *plugin) handleQuery(ctx context.Context, req *pluginsdk.Request) (json.RawMessage, error) {
@@ -65,11 +66,27 @@ func (p *plugin) handleQuery(ctx context.Context, req *pluginsdk.Request) (json.
 }
 
 func (pr *project) query(q string, impact bool) toolResult {
-	result := toolResult{}
+	result := toolResult{Meta: map[string]any{"revision": pr.Revision, "created": pr.Created}}
 	var out strings.Builder
-	fmt.Fprintf(&out, "%s static snapshot %s. route? = inferred SDK route; graph may be incomplete.\n", pr.Backend, pr.Created.Format("15:04:05Z07:00"))
+	fmt.Fprintf(&out, "%s static snapshot. route? = inferred SDK route; graph may be incomplete.\n", pr.Backend)
 	if len(pr.Warnings) > 0 {
 		fmt.Fprintf(&out, "Warning: %s\n", clip(pr.Warnings[0], 200))
+	}
+	q = strings.TrimSpace(q)
+	if sites := pr.graph.routes[q]; len(sites) > 0 && pr.graph.byID[q] == nil {
+		fmt.Fprintf(&out, "route? %s (execution order unknown)\n", q)
+		for i, site := range sites {
+			if i >= 16 || out.Len() > 6000 {
+				result.Truncated = true
+				break
+			}
+			if n := pr.graph.byID[site.id]; n != nil {
+				fmt.Fprintf(&out, "%s %s [%s]\n", site.kind, n.id, n.location())
+			}
+		}
+		result.Content = clip(out.String(), 6000)
+		result.Truncated = result.Truncated || result.Content != out.String()
+		return result
 	}
 	hits := pr.graph.match(q)
 	if len(hits) == 0 {

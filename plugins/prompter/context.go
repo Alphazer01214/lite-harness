@@ -32,39 +32,38 @@ func (p *plugin) baselineFacts(workspace, model string, hints runtimeHints) ([]f
 	}, nil
 }
 
-// modelVision reports whether the active model accepts image input. ok is
-// false when the llm capability cannot answer; callers then omit the section
-// instead of guessing.
-func (p *plugin) modelVision(ctx context.Context, model string) (bool, bool) {
+// Use one model descriptor for vision, compaction and optional hint budgets.
+func (p *plugin) modelFeatures(ctx context.Context, model string) (*bool, int) {
 	if p.sdk == nil {
-		return false, false
+		return nil, 0
 	}
 	model = strings.TrimSpace(model)
 	raw, err := p.sdk.Call(ctx, "llm", "models.list", json.RawMessage(`{}`))
 	if err != nil {
-		return false, false
+		return nil, 0
 	}
 	var out struct {
 		DefaultModel string `json:"default_model"`
 		Models       []struct {
-			ID           string `json:"id"`
-			Capabilities struct {
+			ID            string `json:"id"`
+			ContextWindow int    `json:"context_window"`
+			Capabilities  struct {
 				Vision bool `json:"vision"`
 			} `json:"capabilities"`
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return false, false
+		return nil, 0
 	}
 	if model == "" {
 		model = out.DefaultModel
 	}
 	for _, item := range out.Models {
 		if item.ID == model {
-			return item.Capabilities.Vision, true
+			return &item.Capabilities.Vision, item.ContextWindow
 		}
 	}
-	return false, false
+	return nil, 0
 }
 
 func newContextFact(factType, role, text string) factIn {

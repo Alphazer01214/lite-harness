@@ -56,7 +56,8 @@ test("normalizeValues trims, drops junk rows and applies defaults", () => {
 		thinking_efforts: [],
 		vision: true,
 	}]);
-	assert.equal(values.request_timeout_ms, 900000);
+	assert.equal(values.request_timeout_ms, 1500000);
+	assert.equal(sampleValues().request_timeout_ms, 900000);
 	assert.equal(values.stream_idle_timeout_ms, 120000);
 	assert.equal(values.max_response_bytes, 4194304);
 });

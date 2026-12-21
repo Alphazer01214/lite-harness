@@ -6,18 +6,7 @@ Sandbox 是 Tool 接缝上的裁决 Consumer。它只决定放行、确认、改
 
 ## 拦截点
 
-Sandbox 启动时读取自己的 `plugin.json`，为 `consumes` 里的每个 `(capability, method)` 注册同一个 seam handler。默认清单：
-
-```json
-[
-  { "capability": "tool", "method": "call" },
-  { "capability": "file", "method": "write" },
-  { "capability": "file", "method": "edit" },
-  { "capability": "shell", "method": "execute" }
-]
-```
-
-用户编辑 `dist/plugins/sandbox/plugin.json` 的 `consumes` 后，需要 **Rescan Plugins** 并重启 sandbox。Handler 集合和 Host 的流水线清单都来自同一份 manifest，不会漂移。
+Sandbox 的 `consumes` 声明 `["tool", "file", "shell"]`。实际接手的方法由 [seams.go](seams.go) 定义，启动时通过 `sdk.Consume` 注册 `tool.call`、`file.write`、`file.edit` 和 `shell.execute`。只改清单不会增减拦截方法。
 
 Sandbox 是可选件，`autostart` 默认 false，由用户在插件中心启动。
 
@@ -65,8 +54,6 @@ Provider 接缝载荷（`file.write`、`shell.execute` 等）只有 `arguments` 
 
 `tools` 分发 `tool.call` 后会用同一个 `call_id` 调用目标 provider，那次调用会再次进链。外层 `tool.call` 放行或确认后，sandbox 记录 `(call_id, capability, method)`，匹配的内层接缝直接放行，避免重复确认和重复审计。
 
-如果希望按 provider 接缝逐层检查，把 `tool.call` 从 `consumes` 中移除即可。
-
 ## 审计
 
 每次裁决向 Session 写入 `sandbox_decision` fact，meta 包含 `call_id`、工具、目标能力/方法、动作、规则、原因、参数摘要和 token。Session 不可用时回退到进程内有界环形缓冲。
@@ -95,7 +82,7 @@ Provider 接缝载荷（`file.write`、`shell.execute` 等）只有 `arguments` 
 
 ## 已知边界
 
-浏览器直接发起的调用不经过消费链，因此 sandbox 只覆盖插件发起的调用。当前 UI 只通过 `loop.turn` 驱动工具调用，工具调用本身由 agent 发起，仍在链上。
+浏览器经 Web Bridge 直接发起的调用与插件发起的调用都会经过上述匹配方法的消费链。未注册拦截的方法不受影响。
 
 ## 确认面板刷新
 

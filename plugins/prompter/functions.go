@@ -39,12 +39,10 @@ func (p *plugin) consumeSessionCreate(ctx context.Context, req *pluginsdk.Reques
 	return req.Proceed(ctx, payload)
 }
 
-func (p *plugin) renderBaseline(ctx context.Context, workspace, model string) ([]factIn, error) {
-	hints := runtimeHints{}
-	if vision, ok := p.modelVision(ctx, model); ok {
-		hints.ModelVision = &vision
-	}
-	return p.baselineFacts(workspace, model, hints)
+func (p *plugin) renderBaseline(ctx context.Context, workspace, model string) ([]factIn, int, error) {
+	vision, window := p.modelFeatures(ctx, model)
+	facts, err := p.baselineFacts(workspace, model, runtimeHints{ModelVision: vision})
+	return facts, window, err
 }
 
 func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) error {
@@ -83,7 +81,7 @@ func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) e
 		model = strings.TrimSpace(in.Model)
 	}
 	finalStep := isFinalStep(in.Meta.Budget)
-	baseline, err := p.renderBaseline(ctx, info.Workspace, model)
+	baseline, modelWindow, err := p.renderBaseline(ctx, info.Workspace, model)
 	if err != nil {
 		return prompterError("render prompt", err)
 	}
@@ -115,17 +113,27 @@ func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) e
 	} else {
 		result, updated, assembled, err := p.compactContext(ctx, compactRequest{
 			SessionID: sessionID, Model: model, ContextID: req.ContextID, TurnID: turnID,
-			Facts: visible, RawFacts: facts, HistoryID: info.HistoryID, Messages: messages, Tools: tools,
+			ModelWindow: modelWindow,
+			Facts:       visible, RawFacts: facts, HistoryID: info.HistoryID, Messages: messages, Tools: tools,
 		})
 		if err != nil {
 			return err
 		}
 		if result.Compacted {
 			facts, messages = updated, assembled
+			visible, _ = o.visible(facts)
 			logf("compacted session %s: %d -> %d tokens (%s)", sessionID, result.TokensBefore, result.TokensAfter, result.Method)
 		}
 	}
 	messages = o.hints(messages, in.Meta.Budget, facts)
+	var advice adviceSelection
+	if !finalStep && turnID != "" && in.Meta.Budget != nil {
+		advice = p.codeAdvice(ctx, req.ContextID, info, o, facts, messages, tools, modelWindow, in.Meta)
+		messages = advice.appendTo(messages)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	snapshot := buildSnapshotMeta(sessionID, model, effectiveBaseline(visible), messages, tools)
 	p.writeSnapshot(ctx, sessionID, snapshot)
 	p.rememberContext(sessionID, turnID, model, messages, tools, snapshot)
@@ -134,7 +142,11 @@ func (p *plugin) consumeLLMStream(ctx context.Context, req *pluginsdk.Request) e
 	if err != nil {
 		return prompterError("assemble model payload", err)
 	}
-	return req.Proceed(ctx, payload)
+	if err := req.Proceed(ctx, payload); err != nil {
+		return err
+	}
+	p.markAdviceSent(advice)
+	return nil
 }
 
 func prompterError(scope string, err error) error {
@@ -195,8 +207,11 @@ func replaceModelPayload(
 	} else if current, ok := raw["model"]; ok {
 		out["model"] = current
 	}
-	if meta, ok := raw["meta"]; ok {
-		out["meta"] = meta
+	// 改写消息和工具时保留调用方明确指定的请求预算及推理参数。
+	for _, key := range []string{"meta", "request_timeout_ms", "stream_idle_timeout_ms", "thinking_effort", "reasoning_effort"} {
+		if value, ok := raw[key]; ok {
+			out[key] = value
+		}
 	}
 	return json.Marshal(out)
 }
@@ -224,6 +239,9 @@ func toolCatalogHash(tools []pluginsdk.Tool) string {
 
 func (p *plugin) modelTools(ctx context.Context) (toolCatalog, error) {
 	raw, err := p.sdk.Call(ctx, "tool", "list", json.RawMessage(`{}`))
+	if pluginsdk.Code(err) == pluginsdk.CodeMethodNotFound {
+		return newToolCatalog(0, nil), nil
+	}
 	if err != nil {
 		return toolCatalog{}, err
 	}

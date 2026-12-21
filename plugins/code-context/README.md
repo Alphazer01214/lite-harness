@@ -4,11 +4,13 @@
 
 Code Context 把工作区代码整理成包、文件、符号三层结构，在中心槽「代码地图」页签提供热力图、关系图、源码预览和注释管理，并允许在图上选择修改目标后生成提示词。同时通过 `code_explore` 和 `code_impact` 向 Agent 提供静态代码结构查询。
 
-插件是可选项（`autostart: false`），在插件中心启动后生效。插件只读取工作区，不写入源文件，不自动创建或同步 CodeGraph 索引，也不会把提示词直接发送给会话或 Agent。
+插件是可选项（`autostart: false`），在插件中心启动后生效。插件不写入源文件，也不会把地图生成的提示词直接发送给会话或 Agent。普通快照和工具查询只读取工作区；只有用户点击界面「分析」或调用 `code-context.analyze` 时，插件才会让 cgr 在工作区建立或同步 `.cgr/` 索引。
+
+所有方法都注册在 `code-context` 能力下，没有 Consumer。启动时不连带启动其他插件。工作区和会话由 Session 核对，只有用户主动起草注释时才调用模型。Go 工作区可向 [Prompter](../prompter/README.md#代码建议) 提供按需的阅读成本和变更建议。
 
 ## 从地图生成一条修改请求
 
-1. 在会话侧栏选好工作区，进入「插件中心」启动 `code-context`，切到中央的「代码地图」。Go 工作区可直接使用，其他语言见下文的 CodeGraph 配置。
+1. 在会话侧栏选好工作区，进入「插件中心」启动 `code-context`，切到中央的「代码地图」。Go 工作区可直接使用；非 Go 工作区点击顶部「分析」会自动调用随包 cgr 建立或同步索引，也可在配置中指定 `cgr_path`。
 2. 双击包和文件下钻，或按 `Ctrl K` 搜索方法。单击定位后，点击地图下方「详情」放大阅读。需要边看图边看源码时，切到右栏「代码详情」。
 3. 在目标上点铅笔写单项要求，在关联节点上点加号，再到「修改范围」把关联节点改为「仅供参考」。
 4. 在详情里手写注释或申请起草。检查草稿并批准，输入整体需求，点击「生成提示词」核对范围与注释，最后复制到会话或保存为 Markdown。
@@ -17,12 +19,14 @@ Code Context 把工作区代码整理成包、文件、符号三层结构，在�
 
 | 方法 | 说明 |
 |---|---|
-| `code-context.snapshot` | 分析工作区，返回可序列化快照和修订号 |
+| `code-context.snapshot` | 读取工作区并返回可序列化快照和修订号 |
+| `code-context.analyze` | 用户显式触发分析，必要时自动调用 cgr 建立或同步索引后返回快照 |
 | `code-context.source` | 按快照修订号和行范围读取源码片段 |
 | `code-context.draft` | 根据节点结构信息生成注释草稿，供用户审批 |
 | `code-context.info` | 向 `tools` 返回 `code_explore` 和 `code_impact` 定义 |
 | `code-context.explore` | `code_explore` 的实现，查找定义、签名和直接依赖 |
 | `code-context.impact` | `code_impact` 的实现，查找直接上游依赖 |
+| `code-context.advise` | 供 Prompter 按预算请求结构化建议，不进入模型工具目录 |
 
 ### snapshot
 
@@ -35,7 +39,7 @@ Code Context 把工作区代码整理成包、文件、符号三层结构，在�
 - `session_id` 非空时通过 `session.info` 读取会话工作区，并与传入的 `workspace` 核对。
 - 没有 `session_id` 时通过 `workspace.list` 解析；省略 `workspace` 时取当前选中的工作区。
 - 只接受已登记的工作区目录，解析符号链接后分析。
-- `refresh=true` 跳过缓存重新分析。未刷新时同一工作区 15 秒内复用已有快照，同一实例最多保留两个工作区的快照。
+- `refresh=true` 跳过缓存重新分析，但仍只读取现有索引，不创建或同步 CodeGraph 索引；需要自动准备索引时调用 `analyze`。未刷新时同一工作区 15 秒内复用已有快照，同一实例最多保留两个工作区的快照。
 
 响应在顶层携带快照字段与元数据：
 
@@ -52,6 +56,20 @@ Code Context 把工作区代码整理成包、文件、符号三层结构，在�
 ```
 
 `backend` 为 `go` 或 `cgr`。`revision` 是分析后端、结构数据与各文件版本信息共同计算的 SHA-256。客户端应原样回传。文件版本信息只在插件进程内保存，无法单凭导出的结构 JSON 重算修订号。
+
+### analyze
+
+请求与 `snapshot` 相同，不需要 `refresh`：
+
+```json
+{"workspace": "E:/project", "session_id": "s-1"}
+```
+
+- 供界面顶部「分析」按钮调用，始终跳过缓存重新分析，并允许准备本地 CodeGraph 索引。
+- `backend=cgr`，或 `backend=auto` 且工作区已有有效 `.cgr/manifest`：已有有效本地索引时运行 `cgr sync <workspace>`，否则运行 `cgr init <workspace>`，再导出 SQLite 快照。同步失败但现有索引仍可读时返回快照并在 `warnings` 首条说明；无法读取时 `auto` 回退 Go，`cgr` 返回错误。
+- `backend=auto` 且没有 `.cgr/manifest`：先运行 Go 分析；存在 Go 包时保持 Go 后端，没有 Go 包时运行 `cgr init <workspace>` 并用 CodeGraph 分析，失败则回退 Go 并在警告中说明原因。
+- `backend=go`：只重新运行 Go 分析，不创建或更新 `.cgr/`。
+- 响应结构与 `snapshot` 相同，成功分析后的 `revision` 可用于 `source`、`draft` 和后续查询。
 
 ### source
 
@@ -126,7 +144,41 @@ Code Context 把工作区代码整理成包、文件、符号三层结构，在�
 
 `tools` 在载荷外层附带 `session_id` 或 `workspace`。`query` 必填，长度不超过 512 字节；`arguments` 不接受未知字段。
 
-`code_explore` 返回节点定义、签名、成员和直接上下游；`code_impact` 侧重直接上游。匹配顺序为节点 ID、名称、仓库内路径或按词匹配名称、ID、路径和路由键，最多返回 6 个命中。输出包含分析后端、快照时间、路由推断说明和首条警告；列表和总长度有截断限制，并通过 `truncated` 标记。工具结果使用 `{content, is_error, truncated}` 包络；分析失败时返回 `is_error=true` 的文本结果。
+`code_explore` 返回节点定义、签名、成员和直接上下游，`code_impact` 侧重直接上游。精确命中节点 ID 时优先返回该节点。精确命中 SDK 路由键时，直接列出消费端、提供端与调用点的位置，最多 16 条，排列顺序不表示运行顺序。其余查询按名称、路径和关键词等匹配，最多返回 6 个命中。
+
+结果包含 `content`、`is_error`、`truncated`。成功时 `meta.revision` 和 `meta.created` 分别记录修订号与快照时间，正文不包含扫描时间，便于重复查询复用。分析失败时返回 `is_error=true` 的文本结果。
+
+### advise
+
+Prompter 通过普通插件请求调用。该方法不执行工具，不调用模型，不写会话。请求示例
+
+```json
+{
+  "session_id": "s-1",
+  "turn_id": "t-1",
+  "step": 3,
+  "remaining_steps": 12,
+  "budget_tokens": 160,
+  "user_seq": 4,
+  "targets": ["llm.stream"],
+  "observations": []
+}
+```
+
+- 要求 `session_id`，通过当前执行上下文的 `session.info` 解析工作区。可选 `workspace` 和 `history_id` 必须与会话一致。请求最大 32 KiB。
+- `targets` 最多 6 个精确标识符、相对路径或路由键，每项最多 256 字节。普通名称有歧义时跳过。
+- `observations` 最多 16 条，按 `seq` 递增。每项包含 `operation`、工作区相对 `path`、`sha256` 和可选的毫秒时间戳 `timestamp`。`read` 带 1 起始的 `start`、`end`，摘要取自 [File Tools](../file-tools/README.md#调用结果) 的 `range_sha256`。`edit`、`write` 使用写入后的整文件摘要。
+- 只使用 Go 索引。首次请求或缓存到期时返回 `{"ready":false,"items":[]}` 并在后台合并刷新。每实例最多两个工作区待刷新，复用已有的单次扫描并发限制。建议请求不会启动外部 CodeGraph 或 SQLite。
+- 每次最多核对 6 个已索引文件的实际内容。发现版本漂移就使旧快照失效，后台重建期间跳过建议。比较读段时保留原始换行。更晚的完整覆盖读取会替代旧读段。
+- 就绪响应含 `ready=true`、`revision` 和最多 8 个 `items`。每项包含 `kind`、`source_seq`、`path`、`start`、`end`、当前文件 `sha256`，以及可选的 `symbol` 和 `estimated_read_tokens`。估算值表示读取该范围的文本成本。响应不含源码、注释、会话正文或执行指令。
+
+| kind | 依据 |
+|---|---|
+| `stale_read` | 已读行范围的内容摘要与当前版本不符 |
+| `declaration_changed`、`caller` | 写入后读段已过期，前后两版图显示声明或路由发生变化，附最多三个可定位的直接调用方 |
+| `repeat_read` | 最近写入后，同一范围的读取内容重复且仍有效 |
+| `location` | 精确匹配的 Go 文件或唯一符号 |
+| `consume`、`register`、`call` | 静态路由对应的消费端、提供端和调用点 |
 
 ## 快照结构
 
@@ -174,11 +226,11 @@ Code Context 把工作区代码整理成包、文件、符号三层结构，在�
 }
 ```
 
-- 包 `id` 和文件 `id` 是工作区相对路径，根目录分别为 `.` 和文件名；`imports` 指向仓库内包目录，`external` 保留外部导入路径。
+- 包 `id` 和文件 `id` 是工作区相对路径，根目录分别为 `.` 和文件名；`imports` 指向仓库内包目录，`external` 保留外部导入路径。CodeGraph 中能解析到仓库内具体文件的导入另记入 `fileImports`（目标文件 ID），关系图据此连出文件到文件的导入边；同目录包含只出现在 `fileImports`，不会产生指向自身目录的包导入。
 - 符号 `kind` 取 `struct`、`interface`、`type`、`method` 或 `func`。符号 `id` 通常为 `包目录#接收者.名称` 或 `包目录#名称`；多个 `init` 追加文件名，重名声明追加文件名与位置。
 - `line`、`end` 为 1 起始的物理行号，`//line` 指令不会改写位置。
 - `fields` 保存结构体字段或接口成员文本，`calls` 是静态调用目标，`refs` 是其他标识符引用。两个后端都可用 `receiverId` 指向所属类型节点。Go 支持跨文件方法、泛型接收者和接口方法，类型归属有歧义时省略该字段。
-- `routes` 来自 SDK 字面量路由。`register`、`consume` 保存已注册处理函数，`call` 保存调用键。只有字面量 capability 和 method 会被识别。
+- `routes` 来自 SDK 调用。`register`、`consume` 保存已注册处理函数，`call` 保存调用键。支持字符串字面量和可静态求值的字符串常量。
 
 界面和工具把 `call` 与同键的 `register`/`consume` 连成推断的跨插件关系，显示为「路由」。动态分派、变量传入的键和运行期顺序可能缺失，图上没有连线不代表没有依赖。
 
@@ -200,9 +252,13 @@ Code Context 把工作区代码整理成包、文件、符号三层结构，在�
 - 只接受工作区根目录自己的 `.cgr/`，不会使用父目录的索引；校验 manifest 中的分段名、文件数和节点数上限。
 - 调用 `cgr --path <workspace> --no-sync export --sqlite <临时文件>`，再通过 `sqlite3 -init <空设备> -batch -readonly -json` 查询导出快照。要求 `PATH` 中有支持 `-json` 的 `sqlite3`。
 - 校验导出元数据的 `schema_version=1` 和 `project_root` 与当前工作区一致。
-- 按导出标志排除生成文件和测试文件。跳过缺失、大小变化或修改时间晚于索引清单的文件，并提示手动运行 `cgr sync`。插件不自动调用 `cgr init` 或 `cgr sync`。
+- 按导出标志排除生成文件和测试文件。跳过缺失、大小变化或修改时间晚于索引清单的文件，并提示点击「分析」或运行 `cgr sync`。`snapshot`、工具查询和后台刷新只读取现有索引，不调用 `cgr init` 或 `cgr sync`；只有显式 `analyze` 动作会自动建立或同步索引。
 - 文件、符号、导入和关联数量分别限制在 4096、20000、100000、100000；节点记录上限 40000 条。
 - 类型映射：`class`、`struct` 归为结构体，`interface`、`trait`、`protocol` 归为接口，`enum`、`type_alias`、`union` 归为类型，`method` 为方法，`function`、`component`、`route` 为函数；字段、属性和枚举成员进入 `fields`。`calls` 关联进入 `calls`，其他关联进入 `refs`。
+- 类外定义的方法（如 C++ `.cpp` 中的 `Type::method`、其他语言的 `Type.method`）在导出数据中挂到文件节点而不是类节点，插件按 `qualified_name` 查找唯一所属类型，补全 `recv` 和 `receiverId`；同名类型有多个候选时省略归属，不猜测。
+- 导入按目标区分：`target_file` 指向仓库内文件时记入 `fileImports`，目标位于其他目录时同时把目录记入 `imports`；无法解析的导入（例如 `<vector>`）记入 `external`。
+- 已知限制：CodeGraph 0.3.1 的 C++ 提取不产生类成员变量节点，因此 C++ 类没有 `fields`；导出数据本身缺少的枚举成员或符号也不会出现。需要完整字段信息时，应先在索引侧确认该语言是否支持字段提取。
+- `auto` 模式下工作区没有 Go 文件且根目录没有 `.cgr/manifest` 时，`snapshot` 返回空快照并在 `warnings` 中提示点击「分析」由随包 cgr 建立索引。
 
 `auto` 模式下 CodeGraph 失败会回退到 Go 分析，并把原因放在警告首条；`cgr` 模式直接返回错误。快照 JSON 超过 12 MiB 时返回 `code_snapshot_large`。
 
@@ -218,8 +274,8 @@ Code Context 把工作区代码整理成包、文件、符号三层结构，在�
 ```
 
 - `backend` 取 `auto`、`go` 或 `cgr`。
-- `cgr_path` 是 cgr 可执行文件的绝对路径；留空时在 `PATH` 中查找 `cgr`。
-- 配置在插件启动时读取，修改后需要在插件中心重启插件。CodeGraph 索引需在工作区手动建立和同步：`cgr init <workspace>`、`cgr sync <workspace>`。
+- `cgr_path` 是 cgr 可执行文件的绝对路径。留空时按以下顺序查找：插件可执行文件所在目录（解析符号链接，随包 cgr 放在这里即可）、当前工作目录、`PATH` 中的 `cgr`。
+- 配置在插件启动时读取，修改后需要在插件中心重启插件。CodeGraph 索引通常由界面「分析」或 `code-context.analyze` 自动建立和同步，也可手动运行 `cgr init <workspace>`、`cgr sync <workspace>`。Windows 发行包的随包二进制位于 `dist/plugins/code-context/cgr.exe`，例如 `dist\plugins\code-context\cgr.exe init E:\Projects\tomori-lang-cpp`。
 
 ## UI
 
@@ -237,14 +293,15 @@ Code Context 把工作区代码整理成包、文件、符号三层结构，在�
 
 中心地图包含：
 
+- **分析**：顶部「分析」按钮重新分析工作区。Go 工作区刷新 Go 结构；非 Go 工作区自动调用随包 cgr 建立或同步 `.cgr/` 索引。分析期间显示「正在分析工作区…」，完成后保留当前节点位置并更新快照。首次打开页签、切换工作区和回合结束后的自动加载仍只调用 `snapshot` 读取现有索引。
 - **热力图**：图块面积按代码行数分配，并为小节点保留最小面积。颜色按当前页指标排名（由浅到深），可切换符号数、代码行数和关联数；每页最多 96 个图块。空间充足时图块会显示节点注释（已确认注释优先，其次源码注释）。双击进入下一层（包 → 文件 → 符号或方法）。
 - **图块操作**：右上角 `＋/✓` 加入或移出修改范围，铅笔按钮打开「描述如何修改」并为该节点填写单项要求（保存后加入「允许修改」范围）。单击节点更新右栏「代码详情」。
 - **热力图悬停** 鼠标移入节点时立即展开浮窗。包或文件包含的符号不超过 200 个时展示完整列表，超过 200 个时只提示数量。悬停结构体、函数或方法会立即请求带行号的源码片段，最多展示 16 行。鼠标可以移入浮窗滚动阅读、选择文字，移出节点和浮窗或按 `Esc` 收起。顶部「悬停查看」开关的偏好保存在浏览器本地。
 - **关系图**：一次显示当前节点的一层上下游，关系类型包括调用、引用、拥有方法、导入和推断路由。上下游卡片较多时分页显示，点选卡片继续追踪，可加入或移出范围。
-- **搜索与筛选** 支持 `Ctrl K` 搜索包、路径、符号和字面量路由键。也可直接粘贴工具返回的节点 ID、使用反斜杠的仓库相对路径或地图复制的位置。回车定位首条，结果旁的加号可直接加入范围。
+- **搜索与筛选** 支持 `Ctrl K` 搜索包、路径、符号和静态路由键。也可直接粘贴工具返回的节点 ID、使用反斜杠的仓库相对路径或地图复制的位置。回车定位首条，结果旁的加号可直接加入范围。
 - **选择范围**：图块上的 `＋/✓`、`Shift` 单击、拖拽框选或多选模式（`M`）都可切换选择。框选采用切换语义：已选节点再次被框选会移出范围。范围项可设为「允许修改」或「仅供参考」，并填写单项要求。`F` 放大地图，`Esc` 退出放大。
 - **提示词**：输入整体需求后按 `Ctrl Enter` 或点击「生成提示词」，预览可继续编辑。提示词包含整体需求、允许修改范围、仅供参考范围、单项要求、已确认注释和范围约束说明；可复制为 Markdown 或保存 `.md`。用户需自行粘贴到会话输入框。快照说明中可导出分析 JSON。
-- **刷新与失效目标** 在同一会话刷新时，按节点 ID 尽量恢复位置、视图、详情页签与配色指标。当前快照找不到的目标会在「逐项要求」处显示失效数量，预览时提示并排除。单项要求保留到该 ID 再次出现，也可手动移除。清空范围会一起清除失效项。
+- **刷新与失效目标** 在同一会话重新分析时，按节点 ID 尽量恢复位置、视图、详情页签与配色指标。当前快照找不到的目标会在「逐项要求」处显示失效数量，预览时提示并排除。单项要求保留到该 ID 再次出现，也可手动移除。清空范围会一起清除失效项。
 
 右栏「代码详情」包含：
 
@@ -261,7 +318,7 @@ Code Context 把工作区代码整理成包、文件、符号三层结构，在�
 组件消费并广播 Session UI 的共享事件：
 
 - 挂载和 `resync` 时广播 `liteharness:session-request`，通过 `liteharness:session-changed` 跟随当前工作区和会话；切换工作区或会话时卸载地图并清空快照。
-- 收到 `liteharness:turn-settled` 后标记快照可能过期并提示刷新；切回页签或点击刷新时才重新请求。
+- 收到 `liteharness:turn-settled` 后标记快照可能过期并提示「重新分析」；切回页签时只读取现有索引，点击「重新分析」才调用 `analyze` 更新索引。
 - 只在页签可见时自动加载快照，隐藏时不请求。
 
 ## 错误
@@ -276,13 +333,13 @@ Code Context 把工作区代码整理成包、文件、符号三层结构，在�
 | `bad_arguments` | 参数无效、缺失查询词或节点不合法 |
 | `call_deadline_exceeded` / `call_cancelled` | 分析、起草或上游调用超时或被取消 |
 
-CodeGraph 导出、manifest 或 SQLite 查询失败返回带说明的 `handler_error`；`auto` 模式会回退到 Go 分析并在快照警告中说明。
+CodeGraph `init`/`sync`、导出、manifest 或 SQLite 查询失败返回带说明的 `handler_error`；`analyze` 和 `snapshot` 在 `auto` 模式下会回退到 Go 分析并在快照警告中说明。
 
 ## 边界
 
-- 只读分析工作区，不写源文件，不修改 Git 状态；源码预览也只读取当前快照中列出的文件。
-- 不自动建立或同步 CodeGraph 索引，不代替 `cgr` 管理索引生命周期。
-- 静态关系只覆盖可解析的调用、引用和字面量 SDK 路由；不分析动态分派、反射或变量拼出的 capability/method。
+- 不写源文件，不修改 Git 状态；源码预览只读取当前快照中列出的文件。显式点击「分析」时，插件会通过 cgr 在工作区创建或更新 `.cgr/` 索引（默认在 `.cgr/.gitignore` 中忽略该目录）。
+- 不在后台自动建立或同步 CodeGraph 索引；只有用户显式点击「分析」或调用 `code-context.analyze` 时才运行 `cgr init` 或 `cgr sync`。
+- 静态关系只覆盖可解析的调用、引用和常量 SDK 路由，不分析动态分派、反射或运行时拼出的 capability/method。
 - 提示词只做预览、复制和导出，不自动发送到会话，也不授予 Agent 修改权限。
 - 注释和草稿保存在浏览器本地；插件不提供跨设备同步。
 - 排除规则取决于分析后端，CodeGraph 依赖索引的分类标志。单独运行外部索引程序前，应先配置好项目所需的排除规则。
@@ -299,7 +356,7 @@ Node 测试默认检查关系和搜索。环境中有 Chrome、可被 Node 加�
 使用真实 CodeGraph CLI 的集成测试需要显式指定二进制，并确保 `PATH` 中有支持 `-json` 的 `sqlite3`：
 
 ```bash
-CODE_CONTEXT_TEST_CGR=D:/cgr-0.3.1-x86_64-pc-windows-msvc/cgr.exe go test ./plugins/code-context -run TestCGRExport
+CODE_CONTEXT_TEST_CGR="$PWD/dist/plugins/code-context/cgr.exe" go test ./plugins/code-context -run 'TestCGRExport|TestCGRCPPOutOfLineMembers|TestCGRAnalyzeIndexesOnDemand|TestCGRAnalyzeBackendCreatesIndex'
 ```
 
-测试会在临时目录创建索引，不会初始化当前工作区。
+测试会在临时目录创建索引，不会初始化当前工作区。`TestCGRAnalyzeIndexesOnDemand` 验证手动分析自动 `cgr init`、变更后 `cgr sync` 以及普通 `snapshot` 保持只读；`TestCGRCPPOutOfLineMembers` 验证 C++ 类外方法的接收者归属、文件级导入和关系图边。

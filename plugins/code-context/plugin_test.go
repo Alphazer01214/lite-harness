@@ -107,6 +107,28 @@ func TestSnapshotWorkspaceResolution(t *testing.T) {
 	}
 }
 
+func TestAnalyzeGoWorkspace(t *testing.T) {
+	root := goFixture(t, map[string]string{
+		"go.mod":  "module demo\n",
+		"main.go": "package main\nfunc Run() {}\n",
+	})
+	p := &plugin{client: &fakeCaller{workspace: root}, cfg: config{Backend: "auto"}}
+	raw, err := p.handleAnalyze(t.Context(), request(t, "analyze", map[string]any{"workspace": root}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snap snapshotResponse
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Backend != "go" || snap.Revision == "" || len(snap.Packages) != 1 || snap.Packages[0].ID != "." {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".cgr")); !os.IsNotExist(err) {
+		t.Fatalf("analyze created a CodeGraph index for a Go workspace: %v", err)
+	}
+}
+
 func TestDraftEvidenceAndRevision(t *testing.T) {
 	root := goFixture(t, map[string]string{
 		"go.mod":  "module demo\n",

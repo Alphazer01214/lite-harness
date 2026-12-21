@@ -108,8 +108,10 @@ type sessionTruncateReq struct {
 }
 
 type llmStreamReq struct {
-	Model string        `json:"model,omitempty"`
-	Meta  llmStreamMeta `json:"meta,omitempty"`
+	Model    string                  `json:"model,omitempty"`
+	Messages []pluginsdk.ChatMessage `json:"messages"`
+	Tools    []pluginsdk.Tool        `json:"tools,omitempty"`
+	Meta     llmStreamMeta           `json:"meta,omitempty"`
 }
 
 type llmStreamMeta struct {

@@ -22,6 +22,7 @@ type toolLoopHost struct {
 	truncates      []json.RawMessage
 	llmReq         []json.RawMessage
 	toolWorkspaces []string
+	noTools        bool
 	llm            int
 	reply          func(int) json.RawMessage
 }
@@ -85,6 +86,7 @@ func (h *toolLoopHost) run(t *testing.T) {
 		call := frame.Capability + "." + frame.Method
 		h.record(call)
 		var payload json.RawMessage
+		var errorCode string
 		switch call {
 		case "session.create":
 			payload = json.RawMessage(`{"session_id":"s-test","workspace":"/tmp","origin":"agent","model":"model-a","created_at":1}`)
@@ -106,7 +108,31 @@ func (h *toolLoopHost) run(t *testing.T) {
 			h.mu.Unlock()
 			payload = json.RawMessage(`{"session_id":"s-test","truncated":true,"boundary":3,"next_seq":4}`)
 		case "session.messages":
-			payload = json.RawMessage(`{"messages":[]}`)
+			h.mu.Lock()
+			var messages []pluginsdk.ChatMessage
+			for _, data := range h.appends {
+				var appendReq sessionAppendReq
+				if err := json.Unmarshal(data, &appendReq); err != nil {
+					t.Error(err)
+				}
+				for _, f := range appendReq.Facts {
+					if f.Type == factTypeMessage {
+						messages = append(messages, pluginsdk.ChatMessage{
+							Role: f.Role, Text: f.TextContent, Files: f.Files, Reasoning: f.Reasoning,
+							ToolCalls: f.ToolCalls, ToolCallID: f.ToolCallID,
+						})
+					}
+				}
+			}
+			h.mu.Unlock()
+			payload, _ = json.Marshal(map[string]any{"messages": messages})
+		case "tool.list":
+			h.mu.Lock()
+			if h.noTools {
+				errorCode = pluginsdk.CodeMethodNotFound
+			}
+			h.mu.Unlock()
+			payload = json.RawMessage(`{"tools":[{"name":"file_glob","description":"List files","parameters":{"type":"object"},"capability":"file","method":"glob"}]}`)
 		case "tool.call":
 			var in struct {
 				Workspace string `json:"workspace"`
@@ -142,6 +168,7 @@ func (h *toolLoopHost) run(t *testing.T) {
 			Type:       protocol.FrameResponse,
 			Capability: frame.Capability,
 			Method:     frame.Method,
+			ErrorCode:  errorCode,
 			Payload:    payload,
 		}
 		if err := protocol.WriteFrame(h.writer, response); err != nil {
@@ -169,10 +196,11 @@ func newToolLoopPlugin(t *testing.T, maxSteps int) (*plugin, *toolLoopHost) {
 	go host.run(t)
 	go func() { _ = sdk.Listen() }()
 	t.Cleanup(func() {
-		_ = pluginStdinReader.Close()
+		// Windows 上阻塞的管道读可能让 Close 等待，先关闭写端唤醒两条读循环。
 		_ = pluginStdinWriter.Close()
-		_ = pluginStdoutReader.Close()
 		_ = pluginStdoutWriter.Close()
+		_ = pluginStdinReader.Close()
+		_ = pluginStdoutReader.Close()
 	})
 
 	p := &plugin{
@@ -212,18 +240,58 @@ func TestAgentLoopExecutesToolCallsAndContinues(t *testing.T) {
 		t.Fatalf("usage meta not recorded; appends=%v", host.appends)
 	}
 
-	var request map[string]json.RawMessage
+	var request llmStreamReq
 	if err := json.Unmarshal(host.llmRequest(0), &request); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := request["messages"]; ok {
-		t.Fatalf("agent leaked model-visible messages: %s", request["messages"])
+	if len(request.Messages) != 1 || request.Messages[0].Text != "call a tool" || request.Meta.SessionId != "s-test" {
+		t.Fatalf("incomplete initial request: %+v", request)
 	}
-	if _, ok := request["tools"]; ok {
-		t.Fatalf("agent leaked tool definitions: %s", request["tools"])
+	if len(request.Tools) != 1 || request.Tools[0].Name != "file_glob" || strings.Contains(string(host.llmRequest(0)), `"capability":"file"`) {
+		t.Fatalf("incorrect provider-facing tools: %+v", request.Tools)
 	}
-	if !strings.Contains(string(request["meta"]), `"session_id":"s-test"`) {
-		t.Fatalf("llm request missing session meta: %s", request["meta"])
+	if err := json.Unmarshal(host.llmRequest(1), &request); err != nil {
+		t.Fatal(err)
+	}
+	m := request.Messages
+	if len(m) != 3 || len(m[1].ToolCalls) != 1 || m[2].Role != "tool" || m[2].Text != "listing" || m[1].ToolCalls[0].ID != m[2].ToolCallID {
+		t.Fatalf("missing tool round trip: %+v", m)
+	}
+}
+
+func TestBasicChatWithoutToolProvider(t *testing.T) {
+	p, h := newToolLoopPlugin(t, 4)
+	h.mu.Lock()
+	h.noTools = true
+	h.reply = func(int) json.RawMessage {
+		return json.RawMessage(`{"model":"model-a","messages":[{"role":"assistant","text":"ok"}]}`)
+	}
+	h.mu.Unlock()
+	_, err := p.turn(t.Context(), &pluginsdk.Request{ID: "text"}, &fromWebUI{UserInput: "hello"})
+	if err != nil || h.count("tool.list") != 1 || strings.Contains(string(h.llmRequest(0)), `"tools"`) {
+		t.Fatalf("unexpected text-only result %v %s", err, h.llmRequest(0))
+	}
+}
+
+func TestLastStepDoesNotOfferTools(t *testing.T) {
+	p, h := newToolLoopPlugin(t, 2)
+	_, err := p.turn(t.Context(), &pluginsdk.Request{ID: "last"}, &fromWebUI{UserInput: "hello"})
+	if err != nil || h.count("tool.list") != 1 || strings.Contains(string(h.llmRequest(1)), `"tools"`) {
+		t.Fatalf("unexpected last step %v %s", err, h.llmRequest(1))
+	}
+}
+
+func TestBasicHistorySkipsOrphansAndUnansweredCalls(t *testing.T) {
+	user := pluginsdk.ChatMessage{Role: "user", Text: "request"}
+	page := []pluginsdk.ChatMessage{
+		{Role: "tool", ToolCallID: "old", Text: "orphan"},
+		{Role: "assistant", Reasoning: "private", ToolCalls: []pluginsdk.ToolCall{testToolCall("a", "read"), testToolCall("b", "read")}},
+		{Role: "tool", ToolCallID: "b", Text: "matched", Files: []pluginsdk.File{{Omitted: true}}},
+		{Role: "assistant", ToolCalls: []pluginsdk.ToolCall{testToolCall("b", "read")}},
+	}
+	got := basicHistory(page, user)
+	if len(got) != 3 || got[0].Text != "request" || got[1].Reasoning != "" || len(got[1].ToolCalls) != 1 || got[1].ToolCalls[0].ID != "b" || got[2].Text != "matched" || len(got[2].Files) > 0 {
+		t.Fatalf("unpaired history: %+v", got)
 	}
 }
 
@@ -280,7 +348,7 @@ func TestProgressBeforeFirstBudgetCheckpoint(t *testing.T) {
 
 func TestToolResultsPersistBeforeNextBarrier(t *testing.T) {
 	p, h := newToolLoopPlugin(t, 5)
-	_, err := p.executeToolCalls(context.Background(), "s-test", "/tmp", []pluginsdk.ToolCall{testToolCall("first", "a"), testToolCall("second", "b")})
+	_, err := p.executeToolCalls(context.Background(), "s-test", "/tmp", []pluginsdk.ToolCall{testToolCall("first", "a"), testToolCall("second", "b")}, newToolCheckpoints(p.cfg))
 	if err != nil {
 		t.Fatal(err)
 	}

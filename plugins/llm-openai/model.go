@@ -28,7 +28,7 @@ type legacyModel struct {
 const codeLLMConfigInvalid = "llm_config_invalid"
 
 const (
-	defaultRequestTimeoutMS   = 15 * 60 * 1000
+	defaultRequestTimeoutMS   = 25 * 60 * 1000
 	defaultStreamIdleTimeout  = 2 * 60 * 1000
 	defaultConcurrentRequests = 16
 	defaultMaxResponseBytes   = 4 * 1024 * 1024
