@@ -7,6 +7,7 @@
 **轻量化、可扩展的 Harness 框架。**
 
 在浏览器里对话、调用工具、派子代理、看 Git diff。工作区留在本机，能力来自 13 个原生插件。
+您还可以使用由 [MyGo](https://github.com/egoist/mygo) 框架支持的桌面端应用，避免浏览器导致的高资源占用。
 
 [开发](#开发) · [核心特性](#核心特性) · [插件 SDK](#插件-sdk) · [界面](#界面) · [文档](#文档)
 
@@ -29,7 +30,9 @@ Lite Harness 是一个用 Go 写的 Harness 框架。Host 只负责启动插件�
 
 ## 插件 SDK
 
-Lite Harness 的扩展单位是进程外 Plugin。Host 只负责发现、启动、路由 Frame 和提供 WebUI 壳；插件自己决定提供哪些 Capability、怎么保存业务状态、用哪个 Component 展示。Go 插件用 `pluginsdk` 写，核心只有三步：
+Lite Harness 的扩展单位是进程外 Plugin。Host 只负责发现、启动、路由 Frame 和提供 WebUI 壳；插件自己决定提供哪些 Capability、怎么保存业务状态、用哪个 Component 展示。
+
+Lite Harness 为开发者提供了更多的扩展可能。Go 插件用 `pluginsdk` 写，核心只有三步：
 
 ```go
 package main
@@ -142,7 +145,7 @@ powershell -File scripts\build.ps1 -Desktop
 
 ## 文档
 
-[平台架构](ARCHITECTURE.md) · [术语](CONTEXT.md) · [自研长程编程评测与压力测试](BENCHMARK.md)
+[平台架构](ARCHITECTURE.md) · [术语](CONTEXT.md) · [长程编程评测与压力测试](BENCHMARK.md)
 
 ---
 
