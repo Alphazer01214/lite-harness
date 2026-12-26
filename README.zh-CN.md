@@ -12,7 +12,7 @@
 
 [English](README.md) · **简体中文**
 
-[下载](https://github.com/Alphazer01214/lite-harness/releases/latest) · [框架能力](#lite-harness-的能力) · [首次对话](#首次对话) · [从源码构建](#从源码构建) · [插件 SDK](#插件-sdk) · [中文官网](https://liteharness.traesite.cn/zh-CN/)
+[下载](https://github.com/Alphazer01214/lite-harness/releases/latest) · [框架能力](#lite-harness-的能力) · [首次对话](#首次对话) · [从源码构建](#从源码构建) · [插件 SDK](#插件-sdk) · [中文官网](https://liteharness.alphazer01214.top/zh-CN/)
 
 </div>
 
@@ -34,7 +34,7 @@ Host 负责发现和启动插件、路由请求、装载界面。选择不同的
 ## 首次对话
 
 1. **启动应用。** 完整解压[发行包](https://github.com/Alphazer01214/lite-harness/releases/latest)，保留与可执行文件同级的 `plugins/` 目录。Windows 用户可双击 `lite-harness.exe` 打开桌面版。使用浏览器时，运行 `./lite-harness-server` 或 Windows 上的 `lite-harness-server.exe`，打开[本地工作区](http://127.0.0.1:2333/)。
-2. **配置模型。** 在「设置 → 插件 → llm-openai」中编辑已有供应商，或添加兼容 OpenAI 的端点。0.0.4 的入口是「插件 → llm-openai」。填写 Base URL 和端点要求的 API Key，点击「从端点拉取 → 应用所选」或手动添加模型 ID，保存后确认默认模型。
+2. **配置模型。** 在「设置 → 插件 → llm-openai」中编辑已有供应商，或添加兼容 OpenAI 的端点。填写 Base URL 和端点要求的 API Key，点击「从端点拉取 → 应用所选」或手动添加模型 ID，保存后确认默认模型。
 3. **添加工作区。** 点击左侧栏的文件夹图标，选择服务所在机器上的目录。新建会话，试着发送“找到 HTTP 服务入口，追踪一次请求，列出你阅读的文件。先不要修改代码。”
 4. **检查结果。** 展开工具调用摘要查看参数与结果。右栏的「上下文」展示模型输入和用量，「记录」展示会话事件，「Git」展示本地改动。
 
@@ -45,8 +45,8 @@ Host 负责发现和启动插件、路由请求、装载界面。选择不同的
 
 ## 使用案例
 
-- [使用 Code Context 提高开发效率](https://liteharness.traesite.cn/zh-CN/examples.html#case-code-context) — 追踪调用关系，区分需要修改的代码与参考代码，生成可编辑的提示词。
-- [钢琴曲自动转录](https://liteharness.traesite.cn/zh-CN/examples.html#case-piano) — 结合外部模型、Python 和命令行工具，将音频预处理、转录、排谱与校验组织成可复用的工作流。
+- [使用 Code Context 提高开发效率](https://liteharness.alphazer01214.top/zh-CN/examples.html#case-code-context) — 追踪调用关系，区分需要修改的代码与参考代码，生成可编辑的提示词。
+- [钢琴曲自动转录](https://liteharness.alphazer01214.top/zh-CN/examples.html#case-piano) — 结合外部模型、Python 和命令行工具，将音频预处理、转录、排谱与校验组织成可复用的工作流。
 
 ## 从源码构建
 
@@ -72,7 +72,7 @@ powershell -File scripts\build.ps1
 
 Windows 默认同时构建桌面版和独立服务。浏览器用户可启动 `dist/lite-harness-server.exe`。两种入口共用同一份插件数据时，请一次只运行一个。桌面版使用动态回环端口，语言和主题保存在系统用户配置目录。可设置 `LITEHARNESS_HTTP_ADDR` 为 `127.0.0.1:8080` 等固定地址，便于保留按端口保存的布局偏好。再次启动会激活已有窗口，关闭窗口会结束本次服务和插件。
 
-0.0.4 提供 Windows x64、Linux x64/ARM64 和 macOS Intel/Apple 芯片发行包。macOS 发行包未包含 `computer-tool`。
+0.0.5 提供 Windows x64、Linux x64/ARM64 和 macOS Intel/Apple 芯片发行包。macOS 发行包未包含 `computer-tool`。
 
 ## 插件 SDK
 
@@ -122,7 +122,7 @@ Provider 用 `Register` 注册末端处理器。Consumer 可通过 `Consume` 拦
 
 ## 更多资料
 
-[架构概览](https://liteharness.traesite.cn/zh-CN/architecture.html) · [Go SDK](pluginsdk/) · [文件工具示例](plugins/file-tools/) · [全部插件](plugins/)
+[架构概览](https://liteharness.alphazer01214.top/zh-CN/architecture.html) · [Go SDK](pluginsdk/) · [文件工具示例](plugins/file-tools/) · [全部插件](plugins/)
 
 [平台架构](ARCHITECTURE.md) · [插件界面国际化](ARCHITECTURE.md#插件界面国际化) · [术语](CONTEXT.md) · [长程编程评测与压力测试](BENCHMARK.md)
 

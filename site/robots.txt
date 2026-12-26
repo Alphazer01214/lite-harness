@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://liteharness.traesite.cn/sitemap.xml
+Sitemap: https://liteharness.alphazer01214.top/sitemap.xml

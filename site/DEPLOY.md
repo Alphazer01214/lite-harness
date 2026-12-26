@@ -51,7 +51,7 @@ npx wrangler pages deploy site --project-name lite-harness
 在 Pages 项目的 Custom domains 里添加域名。
 如果域名托管在 Cloudflare，DNS 会自动配置；否则按提示添加 CNAME。
 
-当前页面使用 GitHub About 中的 `https://liteharness.traesite.cn/`。域名变化时，同步修改两种语言页面中的 canonical、hreflang、og:url、og:image，以及两份 README、sitemap.xml 和 robots.txt 中的绝对地址。
+当前页面使用 GitHub About 中的 `https://liteharness.alphazer01214.top/`。域名变化时，同步修改两种语言页面中的 canonical、hreflang、og:url、og:image，以及两份 README、sitemap.xml 和 robots.txt 中的绝对地址。
 
 ## 5. 检查缓存与安全头
 
