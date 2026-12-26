@@ -4,6 +4,8 @@
 
 # Lite Harness
 
+[MIT + No Claude (MITNC-1.0)](LICENSE)
+
 **Lite Harness is a lightweight, extensible harness framework built in Go.**
 
 Chat, call tools, delegate to subagents and review Git diffs. Every capability in Lite Harness comes from a plugin.

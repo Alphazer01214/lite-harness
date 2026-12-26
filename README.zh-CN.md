@@ -4,6 +4,8 @@
 
 # Lite Harness
 
+[MIT + No Claude (MITNC-1.0)](LICENSE)
+
 **Lite Harness 是一个轻量、可扩展的 Harness 框架。**
 
 对话、调用工具、派子代理、看 Git diff。Lite Harness 的全部能力都来自插件。
