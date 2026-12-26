@@ -101,6 +101,7 @@ Host WebUI
 Plugin Web Component
 ├── setData(state)
 ├── runCommand(command, payload)
+├── setLocale(locale)  // 可选
 ├── connectedCallback()
 └── disconnectedCallback()
 ```
@@ -111,9 +112,17 @@ Component 由插件拥有。Host 只负责装载和连接。Component 的业务�
 
 WebView 与浏览器共用同一套 HTTP 和 WebSocket 接口。窗口使用 MyGo 的 `Untrusted` 模式，插件页面无法直接调用 MyGo 原生方法。用户点击新窗口打开的 HTTP(S) 链接时，由系统浏览器处理。文件下载由用户选择保存位置。
 
+Host 通过 Bootstrap 的 `app` 字段向 WebUI 注入版本号和 GitHub Releases 链接。WebUI 左上角品牌区可点击，展示当前版本并提供跳转发布页的链接；应用不自动检查更新。
+
 窗口宽度不超过 900 像素时，Host Shell 默认显示主视图。
 顶部按钮可切换左右侧栏和主视图。切换时保留已挂载的组件。
-插件中心支持按名称或能力搜索，宽屏并排显示列表和详情，窄屏在两者间切换。
+普通挂载组件可以在自身派发 `la-activate-mount` 事件，请求所在 Slot 选中自己的页签。该操作不重挂组件，也不改变窄屏当前显示的侧栏。
+
+### 设置中心
+
+顶部齿轮打开统一设置。界面设置管理客户端偏好，Host 设置展示运行模式、当前访问地址和版本。二者不参与插件发现和生命周期管理。插件中心位于「设置 → 插件」，支持按名称或能力搜索。宽屏并排显示导航、列表和详情，中等宽度将一级导航移至顶部，窄屏逐级进入。搜索条件排除当前插件时隐藏详情，保留表单草稿。切换插件后只显示当前插件的操作反馈。
+
+界面语言和主题默认跟随系统。语言偏好为 `auto`、`zh-CN` 或 `en`，自动模式下浏览器首选语言为中文时使用简体中文，其余使用英文。主题偏好为 `auto`、`light` 或 `dark`。独立 Server 由浏览器使用 `localStorage` 保存偏好。桌面版通过 Bootstrap 的 `app.desktop` 提供初始值，使用同源 `PUT /bridge/interface` 保存完整对象，例如 `{"locale":"en","theme":"auto"}`。此接口只在桌面版启用，配置文件位于系统用户配置目录下的 `Lite Harness/interface.json`。
 
 插件中心的「自启动」开关对已发现的插件可用，包括未运行的插件。
 插件快照的 `autostart` 对应清单中的同名字段，缺省为 `false`。
@@ -121,6 +130,35 @@ WebView 与浏览器共用同一套 HTTP 和 WebSocket 接口。窗口使用 MyG
 Host 直接写入运行目录的 `plugin.json`，返回更新后的 Bootstrap，当前实例保持原状。
 下次启动服务时，Host 只启动勾选了自启动的插件。
 重新构建对应插件时，构建脚本会用源码清单覆盖运行目录的清单。
+
+### 插件界面国际化
+
+Host 在挂载普通组件和自定义设置面板前设置 `element.lang`，并调用可选的 `setLocale(locale)`。实际语言变化时再次通知已挂载的组件，包括隐藏的标签页。参数是 `zh-CN` 或 `en`，不会传递 `auto`。组件应允许在 `connectedCallback` 前调用，并自行处理词典加载、回退与重绘。语言切换不会重启插件、重发 State 或修改模型请求。单个组件的通知失败会记录 `ui_locale_failed` 诊断。
+
+插件可以在 `plugin.json` 中增加以下可选字段，供 Host 展示插件描述、设置项、静态选项和标签页标题。
+
+```json
+{
+  "i18n": {
+    "default_locale": "zh-CN",
+    "locales": ["zh-CN", "en"],
+    "messages": {
+      "en": {
+        "description": "Example plugin",
+        "settings.mode.label": "Mode",
+        "settings.mode.description": "Select a mode.",
+        "settings.mode.options.auto": "Automatic",
+        "settings.profiles.items.name.label": "Name",
+        "mounts.home.title": "Home"
+      }
+    }
+  }
+}
+```
+
+`locales` 声明插件支持的语言。消息键使用字段 `key`、静态选项 `value` 和挂载 `mount_id`，列表子字段使用 `settings.<key>.items.<item_key>` 前缀。每项依次查找当前语言、`default_locale` 对应的消息和原始展示文案。标签页原始标题来自 `static tabTitle` 或插件名。配置值、动态数据和插件业务内容保持原样。
+
+### Web Bridge
 
 Web Bridge 在每个页面复用一条 WebSocket。
 `ui` 通道接收 State、Command 和调用生命周期。

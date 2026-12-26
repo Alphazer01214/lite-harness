@@ -29,5 +29,24 @@
     ]
   },
   "ui": { "entry": "ui/main.js" },
+  "i18n": {
+    "default_locale": "zh-CN",
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "messages": {
+      "zh-CN": {
+        "description": "发现工具提供方，维护工具目录并分发调用。"
+      },
+      "en": {
+        "description": "Discover tool providers, maintain the catalog and dispatch tool calls.",
+        "settings.refresh_ttl_ms.label": "Catalog refresh interval (ms)",
+        "settings.refresh_ttl_ms.description": "How long to cache the tool catalog. Default 2000.",
+        "settings.info_timeout_ms.label": "Provider info timeout (ms)",
+        "settings.info_timeout_ms.description": "Time limit for each provider info request. Default 1500."
+      }
+    }
+  },
   "description": "Tool catalog and dispatcher; discovers providers from host.plugins and capability.info"
 }

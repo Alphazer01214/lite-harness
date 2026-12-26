@@ -9,13 +9,21 @@ import (
 	"strconv"
 )
 
+// I18nManifest supplies display strings only. Component resources stay with the plugin.
+type I18nManifest struct {
+	DefaultLocale string                       `json:"default_locale,omitempty"`
+	Locales       []string                     `json:"locales,omitempty"`
+	Messages      map[string]map[string]string `json:"messages,omitempty"`
+}
+
 type Manifest struct {
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	Protocol    int    `json:"protocol"`
-	Description string `json:"description,omitempty"`
-	Autostart   bool   `json:"autostart,omitempty"`
-	Entry       string `json:"entry"`
+	I18n        *I18nManifest `json:"i18n,omitempty"`
+	Name        string        `json:"name"`
+	Version     string        `json:"version"`
+	Protocol    int           `json:"protocol"`
+	Description string        `json:"description,omitempty"`
+	Autostart   bool          `json:"autostart,omitempty"`
+	Entry       string        `json:"entry"`
 
 	Priority int      `json:"priority,omitempty"`
 	Provides []string `json:"provides,omitempty"`
@@ -108,7 +116,7 @@ var manifestFields = map[string]struct{}{
 	"name": {}, "version": {}, "protocol": {}, "description": {},
 	"autostart": {}, "entry": {}, "priority": {}, "provides": {}, "requires": {},
 	"consumes": {}, "commands": {}, "ui": {}, "settings": {},
-	"tool_providers": {},
+	"tool_providers": {}, "i18n": {},
 }
 
 var (

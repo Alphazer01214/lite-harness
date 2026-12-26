@@ -1,9 +1,11 @@
+import { probeText, tr, useLocale } from "./i18n.js";
 // 自定义设置面板：供应商与模型列表、预设编辑器、导入导出与超时设置。
 // entry 文件必须定义 settings.component 声明的 <llm-providers> 标签。
 import { PluginElement } from "/platform/ui/base.js";
 import { html, repeat } from "/platform/ui/lit.js";
 import { openProviderEditor } from "./editor.js";
 import {
+	addProvider,
 	deleteProvider,
 	duplicateProvider,
 	exportPayload,
@@ -21,15 +23,13 @@ function describeError(error) {
 	return error instanceof Error ? error.message : String(error);
 }
 
-const PROBE_KIND_TEXT = {
-	ok: "连通正常",
-	auth: "鉴权失败",
-	http: "HTTP 异常",
-	network: "网络不可达",
-	parse: "响应解析失败",
-};
-
 class LlmProvidersPanel extends PluginElement {
+	setLocale(locale) {
+		useLocale(locale);
+		document.querySelector("llm-provider-editor")?.requestUpdate();
+		this.requestUpdate();
+	}
+
 	static properties = {
 		values: { state: true },
 		loading: { state: true },
@@ -79,8 +79,8 @@ class LlmProvidersPanel extends PluginElement {
 		}
 	}
 
-	async persist(next, { successText = "已保存" } = {}) {
-		this.status = { kind: "info", text: "保存中…" };
+	async persist(next, { successText = tr("已保存", "Saved") } = {}) {
+		this.status = { kind: "info", text: tr("保存中…", "Saving…") };
 		try {
 			await this.#call("settings.save", { values: next });
 			this.values = next;
@@ -106,10 +106,10 @@ class LlmProvidersPanel extends PluginElement {
 	#renderHeader() {
 		return html`
 			<div class="panel-header">
-				<h3 class="panel-title">供应商与模型</h3>
-				<button class="primary" type="button" @click=${() => this.openEditor("add", "")}>+ 添加供应商</button>
-				<button type="button" @click=${() => this.openExportDialog()}>导出</button>
-				<button type="button" @click=${() => this.#pickImportFile()}>导入</button>
+				<h3 class="panel-title">${tr("供应商与模型", "Providers and models")}</h3>
+				<button class="primary" type="button" @click=${() => this.openEditor("add", "")}>${tr("+ 添加供应商", "+ Add provider")}</button>
+				<button type="button" @click=${() => this.openExportDialog()}>${tr("导出", "Export")}</button>
+				<button type="button" @click=${() => this.#pickImportFile()}>${tr("导入", "Import")}</button>
 				<input
 					type="file"
 					accept="application/json,.json"
@@ -125,7 +125,7 @@ class LlmProvidersPanel extends PluginElement {
 		return html`
 			<div class="panel-footer">
 				<span class=${`status-line ${this.status.kind}`}>${this.status.text}</span>
-				<button class="link" type="button" style="margin-left: auto;" @click=${() => this.reload()}>刷新</button>
+				<button class="link" type="button" style="margin-left: auto;" @click=${() => this.reload()}>${tr("刷新", "Refresh")}</button>
 			</div>
 		`;
 	}
@@ -135,8 +135,8 @@ class LlmProvidersPanel extends PluginElement {
 			return html`
 				<div class="provider-list">
 					<div class="empty-state">
-						<span>还没有供应商</span>
-						<span class="panel-hint">从预设开始，选一家填入 API Key 即可使用</span>
+						<span>${tr("还没有供应商", "No providers yet")}</span>
+						<span class="panel-hint">${tr("从预设开始，选一家填入 API Key 即可使用", "Choose a preset or enter a custom endpoint to get started.")}</span>
 					</div>
 				</div>
 			`;
@@ -154,10 +154,8 @@ class LlmProvidersPanel extends PluginElement {
 
 	#probeText(probe) {
 		if (!probe) return "";
-		if (probe.kind === "probing") return "检查中…";
-		const kindText = PROBE_KIND_TEXT[probe.kind] || probe.kind;
-		if (probe.ok) return `${kindText}（${probe.latency_ms}ms，${probe.message || ""}）`;
-		return probe.message ? `${kindText}：${probe.message}` : kindText;
+		if (probe.kind === "probing") return tr("检查中…", "Checking…");
+		return probeText(probe);
 	}
 
 	#renderCard(provider, index) {
@@ -183,22 +181,22 @@ class LlmProvidersPanel extends PluginElement {
 				@drop=${(event) => this.#onProviderDrop(event, index)}
 			>
 				<div class="provider-head">
-					<span class="drag-handle" title="拖拽排序">⠿</span>
+					<span class="drag-handle" title=${tr("拖拽排序", "Drag to reorder")}>⠿</span>
 					<span class="provider-avatar">${(provider.label || provider.id).charAt(0).toUpperCase()}</span>
 					<div style="display: flex; flex-direction: column; gap: 1px; min-width: 0;">
 						<span class="provider-name">${provider.label || provider.id}</span>
 						<span class="provider-url">${provider.base_url}</span>
 					</div>
-					${inUse ? html`<span class="badge active">使用中</span>` : null}
-					${!provider.api_key ? html`<span class="badge key-missing">未配 Key</span>` : null}
+					${inUse ? html`<span class="badge active">${tr("使用中", "In use")}</span>` : null}
+					${!provider.api_key ? html`<span class="badge key-missing">${tr("未配 Key", "No key")}</span>` : null}
 					<div class="provider-meta">
 						${probe
 							? html`<span class=${`probe-status ${probe.kind}`}>${this.#probeText(probe)}</span>`
 							: null}
-						<button class="link" type="button" @click=${() => this.openEditor("edit", provider.id)}>编辑</button>
-						<button class="link" type="button" @click=${() => this.duplicate(provider.id)}>复制</button>
-						<button class="link" type="button" title="连通检查" @click=${() => this.probe(provider.id)}>检查</button>
-						<button class="link danger" type="button" @click=${() => this.remove(provider)}>删除</button>
+						<button class="link" type="button" @click=${() => this.openEditor("edit", provider.id)}>${tr("编辑", "Edit")}</button>
+						<button class="link" type="button" @click=${() => this.duplicate(provider.id)}>${tr("复制", "Duplicate")}</button>
+						<button class="link" type="button" title=${tr("连通检查", "Test connection")} @click=${() => this.probe(provider.id)}>${tr("检查", "Test")}</button>
+						<button class="link danger" type="button" @click=${() => this.remove(provider)}>${tr("删除", "Delete")}</button>
 					</div>
 				</div>
 				${this.#renderModelRows(provider, models)}
@@ -214,7 +212,7 @@ class LlmProvidersPanel extends PluginElement {
 			const to = index;
 			if (from < 0) return;
 			const next = { ...this.values, providers: reorderList(this.values.providers, from, to) };
-			void this.persist(next, { successText: "顺序已更新" });
+			void this.persist(next, { successText: tr("顺序已更新", "Order updated") });
 		});
 	}
 
@@ -222,7 +220,7 @@ class LlmProvidersPanel extends PluginElement {
 		if (models.length === 0) {
 			return html`
 				<div class="model-rows">
-					<span class="panel-hint">该供应商还没有模型，点「编辑」添加或拉取。</span>
+					<span class="panel-hint">${tr("该供应商还没有模型，点「编辑」添加或拉取。", "No models yet. Select Edit to add or fetch models.")}</span>
 				</div>
 			`;
 		}
@@ -240,9 +238,9 @@ class LlmProvidersPanel extends PluginElement {
 	#renderModelRow(provider, model) {
 		const isDefault = model.id === this.values.default_model;
 		const chips = [
-			model.context_window > 0 ? `上下文 ${this.formatNumber(model.context_window)}` : "",
+			model.context_window > 0 ? `${tr("上下文 ", "Context: ")}${this.formatNumber(model.context_window)}` : "",
 			model.thinking_effort ? `Thinking ${model.thinking_effort}` : "",
-			model.vision ? "图像输入" : "",
+			model.vision ? tr("图像输入", "Image input") : "",
 		].filter(Boolean).join(" · ");
 		return html`
 			<div
@@ -263,8 +261,8 @@ class LlmProvidersPanel extends PluginElement {
 				@drop=${(event) => this.#onModelDrop(event, model)}
 			>
 				${isDefault
-					? html`<span class="default-mark">● 默认</span>`
-					: html`<button class="link" type="button" @click=${() => this.#setDefaultModel(model.id)}>○ 设为默认</button>`}
+					? html`<span class="default-mark">${tr("● 默认", "● Default")}</span>`
+					: html`<button class="link" type="button" @click=${() => this.#setDefaultModel(model.id)}>${tr("○ 设为默认", "○ Set as default")}</button>`}
 				<span class="model-name">${model.id}</span>
 				${model.label ? html`<span class="model-label">${model.label}</span>` : null}
 				${chips ? html`<span class="model-chips">${chips}</span>` : null}
@@ -273,7 +271,7 @@ class LlmProvidersPanel extends PluginElement {
 	}
 
 	#setDefaultModel(modelId) {
-		void this.persist(setDefaultModel(this.values, modelId), { successText: `默认模型已切换为 ${modelId}` });
+		void this.persist(setDefaultModel(this.values, modelId), { successText: `${tr("默认模型已切换为 ", "Default model changed to ")}${modelId}` });
 	}
 
 	#onModelDrop(event, model) {
@@ -281,7 +279,7 @@ class LlmProvidersPanel extends PluginElement {
 		event.currentTarget.classList.remove("drop-target");
 		this.#handleDrop(event.dataTransfer.getData("text/plain"), (payload) => {
 			const next = reorderModel(this.values, payload.id, model.id);
-			if (next !== this.values) void this.persist(next, { successText: "顺序已更新" });
+			if (next !== this.values) void this.persist(next, { successText: tr("顺序已更新", "Order updated") });
 		});
 	}
 
@@ -312,14 +310,14 @@ class LlmProvidersPanel extends PluginElement {
 
 	#renderAdvanced() {
 		const timeouts = [
-			{ key: "request_timeout_ms", label: "请求总超时 (ms)" },
-			{ key: "stream_idle_timeout_ms", label: "流空闲超时 (ms)" },
-			{ key: "max_concurrent_requests", label: "单端点并发上限" },
-			{ key: "max_response_bytes", label: "单次响应上限 (bytes)" },
+			{ key: "request_timeout_ms", label: tr("请求总超时 (ms)", "Request timeout (ms)") },
+			{ key: "stream_idle_timeout_ms", label: tr("流空闲超时 (ms)", "Stream idle timeout (ms)") },
+			{ key: "max_concurrent_requests", label: tr("单端点并发上限", "Concurrent requests per endpoint") },
+			{ key: "max_response_bytes", label: tr("单次响应上限 (bytes)", "Response limit (bytes)") },
 		];
 		return html`
 			<details class="advanced">
-				<summary>高级设置（并发、超时与响应上限）</summary>
+				<summary>${tr("高级设置（并发、超时与响应上限）", "Advanced settings (concurrency, timeouts and response size)")}</summary>
 				<div class="advanced-grid">
 					${timeouts.map((field) => html`
 						<div class="advanced-field">
@@ -335,7 +333,7 @@ class LlmProvidersPanel extends PluginElement {
 					`)}
 				</div>
 				<div style="display: flex; justify-content: flex-end; padding-bottom: 6px;">
-					<button type="button" @click=${() => this.#saveAdvanced()}>保存高级设置</button>
+					<button type="button" @click=${() => this.#saveAdvanced()}>${tr("保存高级设置", "Save advanced settings")}</button>
 				</div>
 			</details>
 		`;
@@ -346,7 +344,7 @@ class LlmProvidersPanel extends PluginElement {
 		for (const input of this.renderRoot.querySelectorAll("input[data-advanced]")) {
 			next[input.dataset.advanced] = Math.floor(Number(input.value)) || 0;
 		}
-		void this.persist(next, { successText: "高级设置已保存" });
+		void this.persist(next, { successText: tr("高级设置已保存", "Advanced settings saved") });
 	}
 
 	openEditor(mode, providerID) {
@@ -356,20 +354,12 @@ class LlmProvidersPanel extends PluginElement {
 			providerID,
 			onSave: async ({ provider, models }) => {
 				const next = mode === "add"
-					? this.applyNewProvider(provider, models)
+					? addProvider(this.values, provider, models)
 					: this.applyEditedProvider(provider, models);
-				await this.persist(next, { successText: mode === "add" ? "供应商已添加" : "供应商已更新" });
+				await this.persist(next, { successText: mode === "add" ? tr("供应商已添加", "Provider added") : tr("供应商已更新", "Provider updated") });
 				if (this.status.kind === "error") throw new Error(this.status.text);
 			},
 		});
-	}
-
-	applyNewProvider(provider, models) {
-		return {
-			...this.values,
-			providers: [...this.values.providers, provider],
-			models: [...this.values.models, ...models.map((model) => ({ ...model, provider_id: provider.id }))],
-		};
 	}
 
 	applyEditedProvider(provider, models) {
@@ -403,7 +393,7 @@ class LlmProvidersPanel extends PluginElement {
 	}
 
 	duplicate(providerID) {
-		void this.persist(duplicateProvider(this.values, providerID), { successText: "已复制供应商" });
+		void this.persist(duplicateProvider(this.values, providerID), { successText: tr("已复制供应商", "Provider duplicated") });
 	}
 
 	remove(provider) {
@@ -413,14 +403,14 @@ class LlmProvidersPanel extends PluginElement {
 			this.status = { kind: "error", text: verdict.error };
 			return;
 		}
-		const names = models.map((model) => model.id).join("、");
+		const names = models.map((model) => model.id).join(tr("、", ", "));
 		const confirmed = window.confirm(
 			names
-				? `删除供应商「${provider.label || provider.id}」将同时移除模型：${names}。确定删除？`
-				: `删除供应商「${provider.label || provider.id}」？`,
+				? `${tr("删除供应商「", "Deleting “")}${provider.label || provider.id}${tr("」将同时移除模型：", "” also removes these models: ")}${names}${tr("。确定删除？", ". Continue?")}`
+				: tr(`删除供应商「${provider.label || provider.id}」？`, `Delete “${provider.label || provider.id}”?`),
 		);
 		if (!confirmed) return;
-		void this.persist(verdict.values, { successText: "供应商已删除" });
+		void this.persist(verdict.values, { successText: tr("供应商已删除", "Provider deleted") });
 	}
 
 	openExportDialog() {
@@ -436,17 +426,17 @@ class LlmProvidersPanel extends PluginElement {
 			<dialog class="dialog llm-provider-dialog export-dialog">
 				<div class="dialog-body">
 					<div class="dialog-header">
-						<h2 class="dialog-title">导出供应商配置</h2>
-						<button class="link" type="button" @click=${() => this.#closeDialog("dialog.export-dialog")}>关闭</button>
+						<h2 class="dialog-title">${tr("导出供应商配置", "Export provider settings")}</h2>
+						<button class="link" type="button" @click=${() => this.#closeDialog("dialog.export-dialog")}>${tr("关闭", "Close")}</button>
 					</div>
 					<label class="remote-model-row">
-						<input type="checkbox" aria-label="包含 API Key">
-						<span>包含 API Key（明文）</span>
+						<input type="checkbox" aria-label=${tr("包含 API Key", "Include API keys")}>
+						<span>${tr("包含 API Key（明文）", "Include API keys in plain text")}</span>
 					</label>
-					<span class="section-note">包含 Key 的导出文件请妥善保管，不要提交进仓库。</span>
+					<span class="section-note">${tr("包含 Key 的导出文件请妥善保管，不要提交进仓库。", "Keep files containing keys private. Never commit them to a repository.")}</span>
 					<div class="dialog-footer">
 						<span class="spacer"></span>
-						<button class="primary" type="button" @click=${() => this.#exportJSON()}>导出 JSON</button>
+						<button class="primary" type="button" @click=${() => this.#exportJSON()}>${tr("导出 JSON", "Export JSON")}</button>
 					</div>
 				</div>
 			</dialog>
@@ -467,22 +457,22 @@ class LlmProvidersPanel extends PluginElement {
 			<dialog class="dialog llm-provider-dialog import-dialog">
 				<div class="dialog-body">
 					<div class="dialog-header">
-						<h2 class="dialog-title">确认导入</h2>
-						<button class="link" type="button" @click=${() => this.#closeDialog("dialog.import-dialog")}>关闭</button>
+						<h2 class="dialog-title">${tr("确认导入", "Confirm import")}</h2>
+						<button class="link" type="button" @click=${() => this.#closeDialog("dialog.import-dialog")}>${tr("关闭", "Close")}</button>
 					</div>
 					${summary ? html`
 						<div class="import-summary">
-							<span>${summary.providers} 个供应商、${summary.models} 个模型</span>
+							<span>${summary.providers} ${tr("个供应商、", summary.providers === 1 ? "provider, " : "providers, ")}${summary.models} ${tr("个模型", summary.models === 1 ? "model" : "models")}</span>
 							<span>${summary.containsKeys
-								? "文件包含明文 API Key，导入后将替换当前配置"
-								: "文件不含 API Key，导入后对应供应商需重新填 Key"}</span>
-							<span>导入会覆盖当前全部供应商与模型配置</span>
+								? tr("文件包含明文 API Key，导入后将替换当前配置", "This file contains plain-text API keys that will replace your existing keys.")
+								: tr("文件不含 API Key，导入后对应供应商需重新填 Key", "No API keys included. Re-enter keys for the imported providers.")}</span>
+							<span>${tr("导入会覆盖当前全部供应商与模型配置", "Import replaces all current providers and models.")}</span>
 						</div>
 					` : null}
 					<div class="dialog-footer">
 						<span class="spacer"></span>
-						<button type="button" @click=${() => this.#closeDialog("dialog.import-dialog")}>取消</button>
-						<button class="primary" type="button" @click=${() => this.#confirmImport()}>确认导入</button>
+						<button type="button" @click=${() => this.#closeDialog("dialog.import-dialog")}>${tr("取消", "Cancel")}</button>
+						<button class="primary" type="button" @click=${() => this.#confirmImport()}>${tr("确认导入", "Confirm import")}</button>
 					</div>
 				</div>
 			</dialog>
@@ -493,7 +483,7 @@ class LlmProvidersPanel extends PluginElement {
 		const preview = this.importPreview;
 		if (!preview?.ok) return;
 		this.#closeDialog("dialog.import-dialog");
-		void this.persist(preview.values, { successText: "导入完成" });
+		void this.persist(preview.values, { successText: tr("导入完成", "Import complete") });
 	}
 
 	#closeDialog(selector) {
@@ -516,7 +506,7 @@ class LlmProvidersPanel extends PluginElement {
 		try {
 			text = await file.text();
 		} catch (error) {
-			this.status = { kind: "error", text: `读取文件失败：${error.message}` };
+			this.status = { kind: "error", text: `${tr("读取文件失败：", "Could not read file: ")}${error.message}` };
 			return;
 		}
 		const parsed = parseImported(text);
@@ -546,10 +536,10 @@ class LlmProvidersPanel extends PluginElement {
 
 	#renderBody() {
 		if (this.loading) {
-			return html`<p class="status-line">正在读取供应商配置…</p>`;
+			return html`<p class="status-line">${tr("正在读取供应商配置…", "Loading provider settings…")}</p>`;
 		}
 		if (this.errorMessage) {
-			return html`<p class="status-line error">读取失败：${this.errorMessage}</p>`;
+			return html`<p class="status-line error">${tr("读取失败：", "Could not load settings: ")}${this.errorMessage}</p>`;
 		}
 		return html`
 			${this.#renderHeader()}
@@ -570,7 +560,7 @@ class LlmProvidersPanel extends PluginElement {
 			// 渲染失败时把错误显示出来，避免面板停在加载态。
 			return html`
 				<div class="panel">
-					<p class="status-line error">面板渲染失败：${describeError(error)}</p>
+					<p class="status-line error">${tr("面板渲染失败：", "Could not render panel: ")}${describeError(error)}</p>
 				</div>
 			`;
 		}

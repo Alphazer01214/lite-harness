@@ -8,5 +8,20 @@
   "provides": ["computer"],
   "requires": [],
   "tool_providers": ["computer"],
+  "i18n": {
+    "default_locale": "zh-CN",
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "messages": {
+      "zh-CN": {
+        "description": "截取屏幕，控制鼠标、键盘、窗口和支持 Chrome DevTools 协议的浏览器。"
+      },
+      "en": {
+        "description": "Capture screenshots and control the mouse, keyboard, windows and browsers that support the Chrome DevTools Protocol."
+      }
+    }
+  },
   "description": "Desktop and browser automation tool provider: screenshots, mouse, keyboard, windows and Chrome DevTools Protocol browser control"
 }

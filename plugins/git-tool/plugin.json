@@ -7,6 +7,22 @@
   "requires": ["workspace"],
   "autostart": true,
   "priority": 0,
+  "i18n": {
+    "default_locale": "zh-CN",
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "messages": {
+      "zh-CN": {
+        "description": "查看工作区的 Git 状态、本地分支和文件差异。"
+      },
+      "en": {
+        "description": "Inspect Git status, local branches and file diffs in the workspace.",
+        "mounts.git.title": "Git"
+      }
+    }
+  },
   "description": "Workspace Git panel: status, branches and diffs",
   "ui": {
     "entry": "ui/main.js",

@@ -1,41 +1,43 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>架构：薄内核，进程外插件 — Lite Harness</title>
-  <meta name="description" content="Lite Harness 架构：Host 薄内核、进程外 Plugin、Frame 路由、Capability、Manifest 与 WebUI 挂载。">
+  <title>How the Host routes plugin calls — Lite Harness</title>
+  <meta name="description" content="Trace a request from the browser to an independent Go plugin. Explore capability routing, the frame protocol and localized Web Components.">
   <meta name="theme-color" content="#ffffff" id="themeColor">
   <meta name="color-scheme" content="light dark">
-  <meta property="og:type" content="article">
-  <meta property="og:title" content="架构：薄内核，进程外插件 — Lite Harness">
-  <meta property="og:description" content="Host 只负责发现、启动、路由和 UI 壳；插件是独立进程，通过 capability.method 接入。">
-  <meta property="og:image" content="https://raw.githubusercontent.com/Alphazer01214/lite-harness/main/site/assets/screenshots/app-plugins.png">
+  <link rel="canonical" href="https://liteharness.traesite.cn/architecture.html">
+  <link rel="alternate" hreflang="en" href="https://liteharness.traesite.cn/architecture.html">
+  <link rel="alternate" hreflang="zh-CN" href="https://liteharness.traesite.cn/zh-CN/architecture.html">
+  <link rel="alternate" hreflang="x-default" href="https://liteharness.traesite.cn/architecture.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Lite Harness">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="How the Host routes plugin calls — Lite Harness">
+  <meta property="og:description" content="Trace a request from the browser to an independent Go plugin. Explore capability routing, the frame protocol and localized Web Components.">
+  <meta property="og:image" content="https://liteharness.traesite.cn/assets/screenshots/plugins-en.png">
+  <meta property="og:url" content="https://liteharness.traesite.cn/architecture.html">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/logo-l-core.svg" type="image/svg+xml">
   <script src="theme.js"></script>
   <link rel="stylesheet" href="styles.css">
   <script src="main.js" defer></script>
 </head>
-<body id="top" class="architecture-page">
+<body id="top" class="page-architecture">
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand" href="index.html" aria-label="Lite Harness 首页">
-        <img class="brand-mark" src="assets/logo-l-core.svg" alt="">
-        <span>Lite Harness</span>
-      </a>
+      <a class="brand" href="index.html"><img class="brand-mark" src="assets/logo-l-core.svg" alt="">Lite Harness</a>
       <div class="header-actions">
-        <nav class="nav" id="nav" aria-label="主导航">
-          <a href="index.html#features">特性</a>
-          <a href="index.html#plugin-sdk">插件</a>
-          <a href="index.html#preview">界面</a>
-          <a href="examples.html">案例</a>
-          <a href="index.html#stack">技术栈</a>
-          <a href="architecture.html" aria-current="page">架构</a>
-          <a href="index.html#start">开发</a>
-          <a class="nav-github" href="https://github.com/Alphazer01214/lite-harness" target="_blank" rel="noreferrer">GitHub ↗</a>
+        <nav class="nav" id="nav" aria-label="Main navigation">
+          <a href="index.html#features">Overview</a>
+          <a href="index.html#start">Quick start</a>
+          <a href="architecture.html" aria-current="page">Architecture</a>
+          <a href="examples.html">Use cases</a>
+          <a class="nav-github" href="https://github.com/Alphazer01214/lite-harness">GitHub ↗</a>
         </nav>
-        <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换深浅色" title="切换深浅色">
+        <a class="language" hreflang="zh-CN" lang="zh-CN" href="zh-CN/architecture.html">简体中文</a>
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle theme" title="Toggle theme">
           <span class="theme-icon theme-icon-sun" aria-hidden="true">
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="3.1"></circle><path d="M8 1.4v1.4M8 13.2v1.4M1.4 8h1.4M13.2 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1"></path></svg>
           </span>
@@ -43,18 +45,18 @@
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8 5.6 5.6 0 1 0 13.2 9.6Z"></path></svg>
           </span>
         </button>
-        <button class="nav-toggle" id="navToggle" type="button" aria-expanded="false" aria-controls="nav">菜单</button>
+        <button class="nav-toggle" id="navToggle" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
       </div>
     </div>
   </header>
-
   <main>
+
     <section class="arch-hero">
       <div class="container">
         <p class="eyebrow">ARCHITECTURE</p>
-        <h1>薄内核，<br><span class="grad">进程外插件</span></h1>
-        <p class="lead">Host 只负责发现、启动、路由和 UI 壳；插件是独立进程，通过 Frame 暴露 Capability。项目不指定插件种类，也不要求所有插件组成某个固定产品。</p>
-        <div class="case-meta" aria-label="架构关键词">
+        <h1>Small Host.<br><span class="grad">Independent plugins.</span></h1>
+        <p class="lead">The Host starts plugins, routes requests and loads their UI. Plugins define their own capabilities, data and components.</p>
+        <div class="case-meta" aria-label="Architecture keywords">
           <span>Host</span>
           <span>Frame</span>
           <span>Capability</span>
@@ -68,12 +70,12 @@
       <div class="container">
         <div class="section-head reveal">
           <p class="eyebrow">STRUCTURE</p>
-          <h2>五个平台模块，一条 Frame 链路</h2>
-          <p>Browser 通过 Host Web Bridge 进入 Host；Host 用 pluginsdk 装载独立插件。插件之间不直连，所有调用回到 Host 路由。</p>
+          <h2>Follow a request through the Host</h2>
+          <p>A browser or desktop window calls the Host through the Web Bridge. The Host exchanges frames with plugins over standard input and output. Calls between plugins also go through the Host.</p>
         </div>
 
         <figure class="arch-diagram reveal">
-          <svg viewBox="0 0 960 360" role="img" aria-label="Lite Harness 架构：Browser 经 Host Web Bridge 进入 Host，pluginsdk 装载 Plugin A、B、C；插件通过 Host 返回 res 与 evt。">
+          <svg viewBox="0 0 960 360" role="img" aria-label="Browser requests pass through the Web Bridge and Host to plugin processes. Responses and events return through the Host.">
             <defs>
               <marker id="arch-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
                 <path d="M1 1 L7 4 L1 7 Z" class="arch-svg-arrow"></path>
@@ -125,19 +127,19 @@
         <div class="arch-table-wrap reveal">
           <table class="arch-table">
             <thead>
-              <tr><th>模块</th><th>职责</th><th>非职责</th></tr>
+              <tr><th>Module</th><th>Responsibilities</th><th>Handled elsewhere</th></tr>
             </thead>
             <tbody>
-              <tr><td>protocol</td><td>Frame 编解码、版本和错误码</td><td>业务数据</td></tr>
-              <tr><td>pluginsdk</td><td>注册、Call、Event、插件 UI 驱动接口</td><td>页面布局</td></tr>
-              <tr><td>internal/host</td><td>Plugin Instance、执行上下文、Frame 路由、pending</td><td>业务策略</td></tr>
-              <tr><td>internal/plugin</td><td>Manifest 发现和 autostart 排序</td><td>运行业务</td></tr>
-              <tr><td>internal/webui</td><td>Shell、Mount Bootstrap、静态资源、Browser Bridge</td><td>插件业务状态</td></tr>
-              <tr><td>cmd/lite-harness-server</td><td>组装 Host 与 WebUI，管理 HTTP 生命周期</td><td>业务实现</td></tr>
+              <tr><td>protocol</td><td>Frame encoding, protocol versions and error codes</td><td>Application data</td></tr>
+              <tr><td>pluginsdk</td><td>Handler registration, calls, events and UI updates</td><td>Page layout</td></tr>
+              <tr><td>internal/host</td><td>Plugin instances, execution contexts, routing and pending calls</td><td>Business rules</td></tr>
+              <tr><td>internal/plugin</td><td>Manifest discovery and startup ordering</td><td>Tool execution</td></tr>
+              <tr><td>internal/webui</td><td>Shell, mount data, static assets and browser transport</td><td>Plugin-owned state</td></tr>
+              <tr><td>cmd/lite-harness-server</td><td>Service startup and shutdown</td><td>Agent behavior</td></tr>
             </tbody>
           </table>
         </div>
-        <p class="arch-note reveal"><strong>plugins/ 是扩展层。</strong>插件能力、数据模型和 UI 由各自目录定义；平台文档只定义它们与 Host 的接口。</p>
+        <p class="arch-note reveal"><strong>Plugins live under plugins/.</strong> Each directory defines its own data model, handlers and UI. The platform defines how those parts connect to the Host.</p>
       </div>
     </section>
 
@@ -145,30 +147,30 @@
       <div class="container">
         <div class="section-head reveal">
           <p class="eyebrow">ROUTING</p>
-          <h2>只认 capability.method</h2>
-          <p>路由键是 (capability, method)。插件名只用于身份、日志和插件管理，不参与业务寻址。</p>
+          <h2>Route by capability and method</h2>
+          <p>A caller requests llm.stream without having to know which plugin implements it. Plugin names identify processes for logs and management.</p>
         </div>
 
         <ol class="steps reveal">
           <li>
             <span>01</span>
             <div>
-              <strong>请求</strong>
-              <p>插件 A 发 req，指定 capability.method 和 payload；Host 注入 from，用于溯源。</p>
+              <strong>Request</strong>
+              <p>The caller sends a req frame with a capability, a method and a payload. The Host supplies the caller identity.</p>
             </div>
           </li>
           <li>
             <span>02</span>
             <div>
-              <strong>路由</strong>
-              <p>Host 找到该路由的 Provider；有 context_id 时进入绑定的 Plugin Instance，否则进入默认实例。</p>
+              <strong>Routing</strong>
+              <p>Matching consumers run in priority order. A consumer may respond directly or call Request.Proceed to forward the original or modified payload to the next handler.</p>
             </div>
           </li>
           <li>
             <span>03</span>
             <div>
-              <strong>响应</strong>
-              <p>Provider 回 res，与请求同 id 闭环；带 id 的 evt 属于在途 Call，无 id 的 evt 是广播。</p>
+              <strong>Response</strong>
+              <p>The provider returns a res frame. The Host matches it to the original call and forwards any associated events.</p>
             </div>
           </li>
         </ol>
@@ -177,26 +179,26 @@
           <div class="stack-item">
             <span>Request</span>
             <strong>type=req</strong>
-            <p>要求对端执行一个 capability.method，可携带 context_id。</p>
+            <p>Invoke a method, optionally within an execution context.</p>
           </div>
           <div class="stack-item">
             <span>Call</span>
-            <strong>同步调用</strong>
-            <p>pluginsdk 发起的 Request，等待同 id 的 Response。</p>
+            <strong>Waiting for a reply</strong>
+            <p>The SDK tracks the call until a matching response arrives.</p>
           </div>
           <div class="stack-item">
             <span>Response</span>
             <strong>type=res</strong>
-            <p>与 Request 同 id 闭环，携带结果或稳定错误码。</p>
+            <p>Complete the request with a result or an error code.</p>
           </div>
           <div class="stack-item">
             <span>Event</span>
             <strong>type=evt</strong>
-            <p>不建立闭环；归因 Event 保留所属执行上下文。</p>
+            <p>Send progress or data without opening another request. An event ID links the event to an active call.</p>
           </div>
         </div>
 
-        <p class="arch-note reveal"><strong>执行上下文是第二层调度。</strong>它把 Capability 绑定到 Plugin Instance；Plugin Instance 不改变插件身份。请求可以标记取消，Host 负责把 cancel 送到正确的在途 Call。</p>
+        <p class="arch-note reveal"><strong>Execution contexts select instances.</strong> A context can bind a capability to a particular plugin instance. Calls without a context use the default instance. The Host also routes cancellation to the active call.</p>
       </div>
     </section>
 
@@ -204,40 +206,40 @@
       <div class="container">
         <div class="section-head reveal">
           <p class="eyebrow">EXTENSION</p>
-          <h2>插件自己决定三件事</h2>
-          <p>提供哪些 Capability、如何保存业务状态、哪些 Component 负责前端展示。Host 不读取插件业务状态。</p>
+          <h2>What a plugin owns</h2>
+          <p>The plugin declares what it provides, decides how to persist its data and can supply the UI that presents it.</p>
         </div>
 
         <div class="stack-grid reveal">
           <div class="stack-item">
             <span>Manifest</span>
-            <strong>静态声明</strong>
-            <p>身份、能力、自启动、UI 和 Settings Schema；不保存运行状态和真实密钥。</p>
+            <strong>Declaration</strong>
+            <p>Describe identity, capabilities, startup, components, languages and settings. Keep secrets out of the manifest.</p>
           </div>
           <div class="stack-item">
             <span>Runtime</span>
-            <strong>业务执行</strong>
-            <p>插件进程注册 handler，使用 Call 与 Emit 与其他 Capability 通信。</p>
+            <strong>Execution</strong>
+            <p>Register handlers and use SDK calls and events to communicate through the Host.</p>
           </div>
           <div class="stack-item">
             <span>Component</span>
-            <strong>业务展示</strong>
-            <p>插件拥有的原生 Custom Element；通过 setData 和 runCommand 接收状态与指令。</p>
+            <strong>Presentation</strong>
+            <p>A custom element receives state and commands and renders the plugin UI.</p>
           </div>
           <div class="stack-item">
             <span>Storage</span>
-            <strong>业务持久化</strong>
-            <p>插件自行保存业务状态；Host 只装载和连接，不解释业务字段。</p>
+            <strong>Persistence</strong>
+            <p>Each plugin chooses its storage format. Its own handlers interpret the data.</p>
           </div>
         </div>
 
-        <div class="arch-fields reveal" aria-label="Manifest 字段">
+        <div class="arch-fields reveal" aria-label="Manifest fields">
           <span>name</span><span>version</span><span>protocol</span><span>entry</span>
           <span>autostart</span><span>priority</span><span>provides</span><span>requires</span>
-          <span>consumes</span><span>tool_providers</span><span>ui</span><span>settings</span>
+          <span>consumes</span><span>tool_providers</span><span>ui</span><span>settings</span><span>i18n</span>
         </div>
 
-        <p class="arch-note reveal"><strong>能力声明</strong>　provides、requires 和 consumes 分别声明提供、调用和消费的能力。只有 autostart 决定插件是否随服务启动。</p>
+        <p class="arch-note reveal"><strong>Capability declarations.</strong>　 The provides, requires and consumes fields describe the plugin’s roles. The autostart flag controls startup. Actual routes come from handlers registered at runtime.</p>
       </div>
     </section>
 
@@ -245,8 +247,8 @@
       <div class="container">
         <div class="section-head reveal">
           <p class="eyebrow">WEBUI</p>
-          <h2>Host 装载，组件自己画</h2>
-          <p>Host WebUI 只提供 Shell、Slot、加载器和 Bridge；插件 Component 拥有业务状态和展示逻辑。</p>
+          <h2>From manifest to component</h2>
+          <p>The WebUI loads the declared custom elements. Each component owns its display logic and responds to state, commands and locale changes.</p>
         </div>
 
         <div class="start-grid reveal">
@@ -256,25 +258,25 @@
                 <span>01</span>
                 <div>
                   <strong>Host Shell</strong>
-                  <p>提供页面骨架和布局位置；Slot 为 top、left、center、right、bottom。</p>
+                  <p>The shell arranges workspace slots. The top area is reserved for the Host.</p>
                 </div>
               </li>
               <li>
                 <span>02</span>
                 <div>
                   <strong>Slot Registry + Component Loader</strong>
-                  <p>按 Manifest 的 ui.components 装载插件元素，把实例挂到 Mount。</p>
+                  <p>The loader reads ui.components and attaches each element to its declared mount.</p>
                 </div>
               </li>
               <li>
                 <span>03</span>
                 <div>
                   <strong>Browser Bridge</strong>
-                  <p>封装 Call、Response、Event、State 和 Command；不理解业务字段。</p>
+                  <p>The bridge carries calls, responses, events, state and commands.</p>
                 </div>
               </li>
             </ol>
-            <p class="arch-note">Mount 身份是 plugin_name + mount_id；mount_id 只定位实例，不参与业务路由。State 决定组件当前是什么，Command 决定此刻做什么。</p>
+            <p class="arch-note">A plugin name and mount_id identify a component instance. Use setLocale for English or Simplified Chinese and the optional i18n manifest for localized settings and tab titles.</p>
           </div>
 
           <div class="terminal reveal">
@@ -282,16 +284,20 @@
               <span class="sdk-file">Plugin Component contract</span>
             </div>
             <pre class="term is-active"><code>class HelloPanel extends HTMLElement {
+  setLocale(locale) {
+    this.lang = locale
+    this.render()
+  }
+
   setData(state) {
-    // 重建可预期的界面
+    this.state = state
+    this.render()
   }
 
-  runCommand(command, payload) {
-    // 响应滚动、聚焦等瞬时动作
+  render() {
+    this.textContent = this.state?.title ??
+      (this.lang === "en" ? "Hello" : "你好")
   }
-
-  connectedCallback() {}
-  disconnectedCallback() {}
 }</code></pre>
             <p class="terminal-note">pluginsdk: WebUI().SetState(mountID, state) · WebUI().SendCommand(mountID, command, payload)</p>
           </div>
@@ -303,41 +309,41 @@
       <div class="container">
         <div class="section-head reveal">
           <p class="eyebrow">CONTEXT</p>
-          <h2>术语表</h2>
-          <p>平台术语统一在 CONTEXT.md；插件业务术语由各插件文档定义。</p>
+          <h2>Glossary</h2>
+          <p>These terms describe the platform. Each plugin documents its own methods and data structures.</p>
         </div>
 
-        <h3 class="glossary-title">运行时</h3>
+        <h3 class="glossary-title">Runtime</h3>
         <div class="glossary-grid reveal">
-          <div class="glossary-item"><strong>Host</strong><p>薄平台内核。发现插件、启动进程、路由 Frame、维护调用闭环和提供 WebUI 壳。</p></div>
-          <div class="glossary-item"><strong>Plugin</strong><p>进程外可执行单元。通过 stdio 与 Host 交换 Frame；不得直连其他插件。</p></div>
-          <div class="glossary-item"><strong>Plugin Instance</strong><p>Plugin 的进程激活身份。同一插件可有多个实例，Host 用 instance_id 隔离进程、代号和 pending。</p></div>
-          <div class="glossary-item"><strong>Execution Context</strong><p>Host 管理的通用调度范围。记录根、父级和 Capability 绑定；Host 不解释业务术语。</p></div>
-          <div class="glossary-item"><strong>Config Revision</strong><p>配置快照的不透明版本标识。Host 只传递和追踪，不读取插件配置内容。</p></div>
-          <div class="glossary-item"><strong>Capability</strong><p>业务能力名。路由键是 (capability, method)；插件名不参与路由。</p></div>
-          <div class="glossary-item"><strong>Requires</strong><p>弱依赖能力。能力缺失时插件仍可启动，并在调用时返回可恢复错误。</p></div>
-          <div class="glossary-item"><strong>Consumes</strong><p>插件在请求到达 Provider 前接手的能力。</p></div>
-          <div class="glossary-item"><strong>Identity</strong><p>插件进程声明的插件名。用于日志、溯源和插件管理，不用于业务寻址。</p></div>
+          <div class="glossary-item"><strong>Host</strong><p>Starts plugin processes, routes calls and serves the workspace UI.</p></div>
+          <div class="glossary-item"><strong>Plugin</strong><p>An executable that communicates with the Host over standard input and output.</p></div>
+          <div class="glossary-item"><strong>Plugin Instance</strong><p>A running copy of a plugin with a distinct instance_id and its own pending calls.</p></div>
+          <div class="glossary-item"><strong>Execution Context</strong><p>A routing scope with a root, a parent and capability bindings.</p></div>
+          <div class="glossary-item"><strong>Config Revision</strong><p>An opaque identifier for a configuration snapshot.</p></div>
+          <div class="glossary-item"><strong>Capability</strong><p>A named service such as session or llm. Pair it with a method to identify a route.</p></div>
+          <div class="glossary-item"><strong>Requires</strong><p>Capabilities a plugin calls. Declaring them does not start their providers.</p></div>
+          <div class="glossary-item"><strong>Consumes</strong><p>Capabilities the plugin may handle before the provider runs.</p></div>
+          <div class="glossary-item"><strong>Identity</strong><p>The plugin name used in logs, management and request attribution.</p></div>
         </div>
 
-        <h3 class="glossary-title">通信</h3>
+        <h3 class="glossary-title">Messages</h3>
         <div class="glossary-grid reveal">
-          <div class="glossary-item"><strong>Frame</strong><p>Host 与 Plugin 之间的一条完整消息。线格式是 4 字节大端长度加 UTF-8 JSON。</p></div>
-          <div class="glossary-item"><strong>Request</strong><p>type=req 的 Frame。要求对端执行 capability.method，可携带 context_id。</p></div>
-          <div class="glossary-item"><strong>Call</strong><p>pluginsdk 发起的一次同步 Request，等待同 id 的 Response。</p></div>
-          <div class="glossary-item"><strong>Response</strong><p>type=res 的 Frame。与 Request 使用同一个 id 闭环。</p></div>
-          <div class="glossary-item"><strong>Event</strong><p>type=evt 的 Frame。不建立 Request/Response 闭环；带 id 的 Event 属于在途 Call。</p></div>
+          <div class="glossary-item"><strong>Frame</strong><p>A UTF-8 JSON message preceded by a four-byte big-endian length.</p></div>
+          <div class="glossary-item"><strong>Request</strong><p>A req frame that invokes a method, optionally with a context_id.</p></div>
+          <div class="glossary-item"><strong>Call</strong><p>A request tracked until its matching response arrives.</p></div>
+          <div class="glossary-item"><strong>Response</strong><p>A res frame that closes a request with the same ID.</p></div>
+          <div class="glossary-item"><strong>Event</strong><p>An evt frame for a progress update, data chunk or broadcast.</p></div>
         </div>
 
         <h3 class="glossary-title">WebUI</h3>
         <div class="glossary-grid reveal">
-          <div class="glossary-item"><strong>Manifest</strong><p>插件包的静态注册面。描述身份、能力、自启动、UI 和 Settings Schema；不保存运行状态和真实密钥。</p></div>
-          <div class="glossary-item"><strong>Component</strong><p>插件拥有的原生 Custom Element。通过 setData 接收状态，通过 runCommand 响应瞬时指令。</p></div>
-          <div class="glossary-item"><strong>Mount</strong><p>Component 的一个实例位置。实例身份是 plugin_name + mount_id；mount_id 不参与业务路由。</p></div>
-          <div class="glossary-item"><strong>Slot</strong><p>Host Shell 的布局位置。Slot 为 top、left、center、right 和 bottom。</p></div>
-          <div class="glossary-item"><strong>State</strong><p>决定 Component 当前是什么。State 的业务含义由插件定义。</p></div>
-          <div class="glossary-item"><strong>Command</strong><p>决定 Component 此刻做什么。滚动、聚焦和临时动画属于 Command，不是持久化记录。</p></div>
-          <div class="glossary-item"><strong>Web Bridge</strong><p>Host 对浏览器的传输适配器。封装 Call、Response、Event、State 和 Command；不理解业务字段。</p></div>
+          <div class="glossary-item"><strong>Manifest</strong><p>The plugin’s static description, including its executable and optional UI.</p></div>
+          <div class="glossary-item"><strong>Component</strong><p>A plugin-owned custom element mounted by the Host.</p></div>
+          <div class="glossary-item"><strong>Mount</strong><p>One component instance identified by plugin name and mount_id.</p></div>
+          <div class="glossary-item"><strong>Slot</strong><p>A named location in the Host layout.</p></div>
+          <div class="glossary-item"><strong>State</strong><p>A snapshot that a component can render again.</p></div>
+          <div class="glossary-item"><strong>Command</strong><p>A one-time instruction such as focusing a field or scrolling to a row.</p></div>
+          <div class="glossary-item"><strong>Web Bridge</strong><p>The transport between the Host and the browser or desktop WebView.</p></div>
         </div>
       </div>
     </section>
@@ -346,23 +352,23 @@
       <div class="container">
         <div class="section-head reveal">
           <p class="eyebrow">DIRECTORIES</p>
-          <h2>目录映射</h2>
-          <p>契约位置固定，扩展层独立。</p>
+          <h2>Source guide</h2>
+          <p>Start with the contract for the part you want to change.</p>
         </div>
 
         <div class="arch-table-wrap reveal">
           <table class="arch-table">
             <thead>
-              <tr><th>契约</th><th>位置</th></tr>
+              <tr><th>Contract</th><th>Directory or file</th></tr>
             </thead>
             <tbody>
               <tr><td>Frame</td><td>protocol/</td></tr>
-              <tr><td>插件 SDK</td><td>pluginsdk/</td></tr>
-              <tr><td>Host 路由</td><td>internal/host/</td></tr>
+              <tr><td>Plugin SDK</td><td>pluginsdk/</td></tr>
+              <tr><td>Host routing</td><td>internal/host/</td></tr>
               <tr><td>WebUI</td><td>internal/webui/</td></tr>
               <tr><td>Manifest</td><td>internal/plugin/</td></tr>
-              <tr><td>平台文档</td><td>docs/</td></tr>
-              <tr><td>插件契约</td><td>plugins/&lt;name&gt;/</td></tr>
+              <tr><td>Platform design</td><td>ARCHITECTURE.md</td></tr>
+              <tr><td>Plugin contracts</td><td>plugins/&lt;name&gt;/</td></tr>
             </tbody>
           </table>
         </div>
@@ -371,41 +377,42 @@
 
     <section class="cta">
       <div class="container cta-inner reveal">
-        <h2>从一个小插件开始。</h2>
-        <p>看 pluginsdk 的最小示例，或者直接读 file-tools 的插件契约。</p>
+        <h2>Build a small plugin</h2>
+        <p>Register a handler in Go, then follow the call through the Host.</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="index.html#plugin-sdk">查看插件 SDK</a>
+          <a class="btn btn-primary" href="index.html#plugin-sdk">View the SDK example</a>
           <a class="btn btn-ghost" href="https://github.com/Alphazer01214/lite-harness/tree/main/pluginsdk" target="_blank" rel="noreferrer">pluginsdk ↗</a>
         </div>
       </div>
     </section>
   </main>
-
   <footer class="site-footer">
     <div class="container footer-grid">
       <div class="footer-brand">
         <img src="assets/logo-l-core.svg" width="34" height="34" alt="">
-        <p>轻量化组件式 Go Harness 框架</p>
+        <p>A lightweight, extensible harness built in Go.</p>
       </div>
       <div class="footer-links">
-        <h4>项目</h4>
-        <a href="https://github.com/Alphazer01214/lite-harness" target="_blank" rel="noreferrer">GitHub</a>
-        <a href="examples.html">案例</a>
-        <a href="examples.html#case-code-context">Vibe Coding 案例</a>
-        <a href="index.html#start">开发</a>
-        <a href="index.html#features">特性</a>
+        <h4>Project</h4>
+        <a href="https://github.com/Alphazer01214/lite-harness">GitHub ↗</a>
+        <a href="https://github.com/Alphazer01214/lite-harness/releases/latest">Download</a>
+        <a href="index.html#preview">Product tour</a>
+        <a href="examples.html">Use cases</a>
       </div>
       <div class="footer-links">
-        <h4>文档</h4>
-        <a href="architecture.html">架构</a>
-        <a href="index.html#plugin-sdk">插件 SDK</a>
-        <a href="https://github.com/Alphazer01214/lite-harness/blob/main/CONTEXT.md" target="_blank" rel="noreferrer">术语</a>
-        <a href="https://github.com/Alphazer01214/lite-harness/tree/main/plugins" target="_blank" rel="noreferrer">插件契约</a>
+        <h4>Developers</h4>
+        <a href="index.html#plugin-sdk">Plugin SDK</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="https://github.com/Alphazer01214/lite-harness/tree/main/plugins">Plugin directory</a>
+        <a href="https://github.com/Alphazer01214/lite-harness/issues">Report an issue</a>
       </div>
     </div>
-    <div class="container footer-bottom">
-      <span>© 2026 Lite Harness</span>
-    </div>
+    <div class="container footer-bottom"><span>© 2026 Lite Harness</span><a href="#top">Back to top ↑</a></div>
   </footer>
+  <dialog class="lightbox" id="lightbox" aria-label="Screenshot viewer">
+    <button class="lightbox-close" type="button" aria-label="Close">×</button>
+    <img id="lightboxImg" alt="">
+    <p id="lightboxCaption"></p>
+  </dialog>
 </body>
 </html>

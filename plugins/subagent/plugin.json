@@ -3,6 +3,26 @@
   "version": "0.1.0",
   "protocol": 1,
   "entry": "subagent",
+  "i18n": {
+    "default_locale": "zh-CN",
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "messages": {
+      "zh-CN": {
+        "description": "将独立任务委派给子代理，并返回最终回答。"
+      },
+      "en": {
+        "description": "Delegate a self-contained task to a subagent and return its final answer.",
+        "mounts.subagent.title": "Subagents",
+        "settings.max_concurrent_runs.label": "Concurrent subagents per level",
+        "settings.max_concurrent_runs.description": "Shared by all subagents at the same delegation depth. Default 8.",
+        "settings.max_depth.label": "Maximum delegation depth",
+        "settings.max_depth.description": "Choose 1 to 3 levels. The default of 1 prevents subagents from delegating further."
+      }
+    }
+  },
   "description": "Delegate a self-contained task to a child agent and return its final answer",
   "autostart": true,
   "priority": 0,

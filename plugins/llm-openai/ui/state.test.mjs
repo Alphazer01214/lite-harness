@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+	addProvider,
 	applyRemoteModel,
 	deleteProvider,
 	duplicateProvider,
@@ -15,6 +16,7 @@ import {
 	setDefaultModel,
 	uniqueId,
 } from "./state.js";
+import { probeText, useLocale } from "./i18n.js";
 import { matchPreset, searchPresets } from "./presets.js";
 
 function sampleValues() {
@@ -252,4 +254,27 @@ test("endpoint concurrency survives export and import", () => {
 	assert.equal(values.max_concurrent_requests, 16);
 	values.max_concurrent_requests = 5;
 	assert.equal(normalizeValues(exportPayload(values)).max_concurrent_requests, 5);
+});
+
+test("the first provider chooses a default without overriding later selections", () => {
+	const empty = normalizeValues({});
+	const first = addProvider(empty, { id: "first" }, [{ id: "one" }, { id: "two" }]);
+	assert.equal(first.default_model, "one");
+	assert.equal(first.models[0].provider_id, "first");
+	assert.equal(empty.models.length, 0);
+	const next = addProvider(setDefaultModel(first, "two"), { id: "second" }, [{ id: "three" }]);
+	assert.equal(next.default_model, "two");
+});
+
+test("preset names and probe diagnostics follow the active language", t => {
+	t.after(() => useLocale("zh-CN"));
+	const preset = matchPreset("http://localhost:11434/v1");
+	const failure = { kind: "auth", status: 401, message: "鉴权失败" };
+	useLocale("en");
+	assert.equal(preset.name, "Ollama (local)");
+	assert.match(probeText(failure), /Authentication failed.*401/);
+	assert.match(probeText({ kind: "ok", latency_ms: 12 }), /Connected.*12 ms/);
+	useLocale("zh-CN");
+	assert.equal(preset.name, "Ollama 本地");
+	assert.equal(probeText(failure), failure.message);
 });

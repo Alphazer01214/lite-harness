@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pairTools, toolStatusText, turnActivity } from "./tool-state.js";
+import { groupExecution, pairTools, toolStatusText, turnActivity } from "./tool-state.js";
 
 const assistant = (step, ids) => ({
 	role: "assistant",
@@ -43,4 +43,30 @@ test("structured tool outcomes take precedence over output text", () => {
 	assert.match(toolStatusText({ meta: { truncated: true } }).label, /截断/);
 	assert.equal(turnActivity({ status: "stopping" }, ["a"]), "正在停止");
 	assert.equal(turnActivity(live, []), "等待模型响应");
+});
+
+test("grouping folds tools and reasoning but preserves the final answer and its original facts", () => {
+	const answer = { role: "assistant", text: "Answer", reasoning: "Notes" };
+	const items = [
+		{ kind: "message", key: "1", message: assistant(1, ["x"]), tools: [{ result: result("x", "ok") }] },
+		{ kind: "message", key: "2", message: assistant(2, ["x"]), tools: [{ result: result("x", "exit_code: 1") }] },
+		{ kind: "message", key: "3", message: answer },
+		{ kind: "turn_end", key: "4", status: "error" },
+	];
+	const [steps, final, failure] = groupExecution(items);
+	assert.equal(steps.calls, 2);
+	assert.equal(steps.failures, 1);
+	assert.equal(steps.rows[2].message.text, "");
+	assert.equal(final.message.text, "Answer");
+	assert.equal(final.message.reasoning, "");
+	assert.equal(answer.reasoning, "Notes");
+	assert.equal(failure, items[3]);
+});
+
+test("execution groups respect turn IDs even when history starts mid-turn", () => {
+	const rows = ["old", "new"].map(turnId => ({
+		kind: "message", key: turnId, turnId, message: assistant(1, ["x"]),
+		tools: [{ pending: turnId === "new" }],
+	}));
+	assert.deepEqual(groupExecution(rows).map(group => group.pending), [false, true]);
 });

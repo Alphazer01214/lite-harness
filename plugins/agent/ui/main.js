@@ -4,6 +4,16 @@
 import { PluginElement } from "/platform/ui/base.js";
 import { css, html, repeat } from "/platform/ui/lit.js";
 
+let language = "zh-CN";
+
+function useLocale(locale) {
+	language = locale;
+}
+
+function tr(zh, en) {
+	return language === "en" ? en : zh;
+}
+
 const ACTIVE_SESSION_EVENT = "liteharness:session-changed";
 const ACTIVE_SESSION_REQUEST = "liteharness:session-request";
 const TURN_SETTLED_EVENT = "liteharness:turn-settled";
@@ -149,12 +159,17 @@ const STYLES = css`
 `;
 
 function statusLabel(status) {
-	if (status === "completed") return "已完成";
-	if (status === "in_progress") return "进行中";
-	return "待办";
+	if (status === "completed") return tr("已完成", "Completed");
+	if (status === "in_progress") return tr("进行中", "In progress");
+	return tr("待办", "Pending");
 }
 
 class AgentPlanPanel extends PluginElement {
+	setLocale(locale) {
+		useLocale(locale);
+		this.requestUpdate();
+	}
+
 	static tabTitle = "任务计划";
 	static tabOrder = 10;
 
@@ -300,31 +315,31 @@ class AgentPlanPanel extends PluginElement {
 					aria-expanded=${this.dialogOpen ? "true" : "false"}
 					@click=${() => this.openDialog()}
 				>
-					任务计划
+					${tr("任务计划", "Task plan")}
 					${plan ? html`<span class="badge">${completed}/${plan.items.length}</span>` : null}
 				</button>
 			</div>
 			<dialog
 				class="plan-dialog"
-				aria-label="任务计划"
+				aria-label=${tr("任务计划", "Task plan")}
 				@close=${() => { this.dialogOpen = false; }}
 			>
 				<div class="panel">
 					<div class="head">
-						<h3 class="title">任务计划</h3>
+						<h3 class="title">${tr("任务计划", "Task plan")}</h3>
 						${plan ? html`<span class="progress">${completed}/${plan.items.length}</span>` : null}
 						<div class="actions">
 							<button type="button" ?disabled=${!this.sessionId || this.loading} @click=${() => this.#load()}>
-								刷新
+								${tr("刷新", "Refresh")}
 							</button>
-							<button type="button" class="close" aria-label="关闭" @click=${() => this.closeDialog()}>×</button>
+							<button type="button" class="close" aria-label=${tr("关闭", "Close")} @click=${() => this.closeDialog()}>×</button>
 						</div>
 					</div>
-					${this.error ? html`<span class="empty error">读取计划失败：${this.error}</span>` : null}
+					${this.error ? html`<span class="empty error">${tr("读取计划失败：", "Could not load plan: ")}${this.error}</span>` : null}
 					${!this.sessionId
-						? html`<span class="empty">暂无活动会话。</span>`
+						? html`<span class="empty">${tr("暂无活动会话。", "No active session.")}</span>`
 						: !plan
-							? html`<span class="empty">暂无计划。多步任务开始后会显示在这里。</span>`
+							? html`<span class="empty">${tr("暂无计划。多步任务开始后会显示在这里。", "No plan yet. Multi-step tasks will appear here.")}</span>`
 							: html`
 								<ul class="items">
 									${repeat(plan.items, (item) => item.id, (item) => html`

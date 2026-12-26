@@ -1,6 +1,6 @@
 import { PluginElement } from "/platform/ui/base.js";
 import { css, html, repeat, when, classMap } from "/platform/ui/lit.js";
-import { errorMessage } from "./client.js";
+import { errorMessage, tr, useLocale } from "./client.js";
 
 const ACTIVE_SESSION_EVENT = "liteharness:session-changed";
 const DIFF_LINE_LIMIT = 2000;
@@ -14,15 +14,15 @@ function clockTime(value) {
 
 function statusMeta(status) {
 	switch (status) {
-		case "M": return ["M", "修改", "st-M"];
-		case "A": return ["A", "新增", "st-A"];
-		case "D": return ["D", "删除", "st-D"];
-		case "R": return ["R", "重命名", "st-R"];
-		case "C": return ["C", "复制", "st-C"];
-		case "T": return ["T", "类型变更", "st-M"];
-		case "?": return ["?", "未跟踪", "st-untracked"];
-		case "U": return ["!", "冲突", "st-U"];
-		default: return [status || "?", status || "变更", "st-untracked"];
+		case "M": return ["M", tr("修改", "Modified"), "st-M"];
+		case "A": return ["A", tr("新增", "Added"), "st-A"];
+		case "D": return ["D", tr("删除", "Deleted"), "st-D"];
+		case "R": return ["R", tr("重命名", "Renamed"), "st-R"];
+		case "C": return ["C", tr("复制", "Copied"), "st-C"];
+		case "T": return ["T", tr("类型变更", "Type changed"), "st-M"];
+		case "?": return ["?", tr("未跟踪", "Untracked"), "st-untracked"];
+		case "U": return ["!", tr("冲突", "Conflict"), "st-U"];
+		default: return [status || "?", status || tr("变更", "Changed"), "st-untracked"];
 	}
 }
 
@@ -44,6 +44,11 @@ function diffLineValue(line) {
 }
 
 export class GitToolBoard extends PluginElement {
+	setLocale(locale) {
+		useLocale(locale);
+		this.requestUpdate();
+	}
+
 	static tabTitle = "Git";
 	static tabOrder = 15;
 
@@ -451,6 +456,7 @@ export class GitToolBoard extends PluginElement {
 		.st-U { background: var(--danger-surface, #fff5f5); color: var(--danger, #b42318); }
 		.st-untracked { background: var(--surface-muted, #eef1f4); color: var(--text-muted, #7a828d); }
 		.file-path {
+			display: flex;
 			flex: 1 1 auto;
 			min-width: 0;
 			overflow: hidden;
@@ -459,6 +465,9 @@ export class GitToolBoard extends PluginElement {
 			text-overflow: ellipsis;
 			white-space: nowrap;
 		}
+		.directory, .basename { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+		.directory { flex: 0 1 auto; color: var(--text-muted, #7a828d); }
+		.basename { flex: none; max-width: 100%; }
 		.file-stats {
 			flex: none;
 			display: inline-flex;
@@ -667,7 +676,7 @@ export class GitToolBoard extends PluginElement {
 		})()
 			.catch((error) => {
 				if (seq !== this.#loadSeq) return;
-				this.error = errorMessage(error);
+				this.error = error;
 			})
 			.finally(() => {
 				this.loading = false;
@@ -752,7 +761,7 @@ export class GitToolBoard extends PluginElement {
 		} catch (error) {
 			if (workspace !== this.workspace) return;
 			const errors = new Map(this.diffErrors);
-			errors.set(key, errorMessage(error));
+			errors.set(key, error);
 			this.diffErrors = errors;
 		} finally {
 			if (workspace === this.workspace) {
@@ -773,7 +782,7 @@ export class GitToolBoard extends PluginElement {
 			this.confirmBranch = "";
 			await this.load();
 		} catch (error) {
-			this.actionError = errorMessage(error);
+			this.actionError = error;
 		} finally {
 			this.busy = false;
 		}
@@ -791,7 +800,7 @@ export class GitToolBoard extends PluginElement {
 			this.branchesOpen = false;
 			await this.load();
 		} catch (error) {
-			this.actionError = errorMessage(error);
+			this.actionError = error;
 		} finally {
 			this.busy = false;
 		}
@@ -806,7 +815,7 @@ export class GitToolBoard extends PluginElement {
 			this.confirmBranch = "";
 			await this.load();
 		} catch (error) {
-			this.actionError = errorMessage(error);
+			this.actionError = error;
 		} finally {
 			this.busy = false;
 		}
@@ -818,11 +827,11 @@ export class GitToolBoard extends PluginElement {
 				<header class="head">
 					<span class="title">Git</span>
 					<span class="spacer"></span>
-					<span class="updated">${this.loading ? "更新中…" : this.updatedAt ? clockTime(this.updatedAt) : ""}</span>
+					<span class="updated">${this.loading ? tr("更新中…", "Updating…") : this.updatedAt ? clockTime(this.updatedAt) : ""}</span>
 					<button
 						type="button"
-						title="刷新 Git 状态"
-						aria-label="刷新 Git 状态"
+						title=${tr("刷新 Git 状态", "Refresh Git status")}
+						aria-label=${tr("刷新 Git 状态", "Refresh Git status")}
 						?disabled=${this.loading || this.busy}
 						@click=${() => this.load()}
 					>↻</button>
@@ -839,26 +848,26 @@ export class GitToolBoard extends PluginElement {
 		if (!this.error) return null;
 		// Keep the banner's children adjacent: `.error` is pre-wrap, so template
 		// newlines would show up as extra blank lines.
-		return html`<div class="error"><div>${this.error}</div><button type="button" @click=${() => this.load()}>重试</button></div>`;
+		return html`<div class="error"><div>${errorMessage(this.error)}</div><button type="button" @click=${() => this.load()}>${tr("重试", "Retry")}</button></div>`;
 	}
 
 	renderBody() {
 		if (!this.workspace) {
-			return html`<div class="empty">选择一个工作区后查看 Git 状态。</div>`;
+			return html`<div class="empty">${tr("选择一个工作区后查看 Git 状态。", "Select a workspace to view Git status.")}</div>`;
 		}
 		if (this.loading && !this.status) {
-			return html`<div class="empty">加载中…</div>`;
+			return html`<div class="empty">${tr("加载中…", "Loading…")}</div>`;
 		}
 		if (this.status && !this.status.repo) {
 			return html`
 				<div class="empty">
-					当前工作区不是 Git 仓库。
+					${tr("当前工作区不是 Git 仓库。", "This workspace is not a Git repository.")}
 					<div class="empty-path">${this.workspace}</div>
 				</div>
 			`;
 		}
 		if (!this.status) {
-			return html`<div class="empty">暂时没有读到 Git 状态。</div>`;
+			return html`<div class="empty">${tr("暂时没有读到 Git 状态。", "Git status is not available yet.")}</div>`;
 		}
 		return html`
 			${this.renderBranches()}
@@ -879,19 +888,19 @@ export class GitToolBoard extends PluginElement {
 					<button
 						class="branch-toggle"
 						type="button"
-						title="展开或收起本地分支"
+						title=${tr("展开或收起本地分支", "Show or hide local branches")}
 						@click=${() => this.toggleBranches()}
 					>
 						<span class="branch-mark">⑂</span>
-						<span class="branch-name">${detached ? "detached HEAD" : (current || "未知分支")}</span>
-						${when(status?.unborn, () => html`<span class="branch-tag">无提交</span>`)}
+						<span class="branch-name">${detached ? "detached HEAD" : (current || tr("未知分支", "Unknown branch"))}</span>
+						${when(status?.unborn, () => html`<span class="branch-tag">${tr("无提交", "No commits")}</span>`)}
 						${when(status?.upstream, () => html`<span class="branch-upstream">${status.upstream}</span>`)}
 						<span class="branch-chevron">›</span>
 					</button>
 					<button
 						class="branch-add"
 						type="button"
-						title="新建分支"
+						title=${tr("新建分支", "New branch")}
 						?disabled=${this.busy}
 						@click=${() => this.toggleNewBranch()}
 					>+</button>
@@ -899,12 +908,12 @@ export class GitToolBoard extends PluginElement {
 				${when(this.branchesOpen, () => html`
 					<div class="branch-list">
 						${branches.length === 0
-							? html`<div class="empty">还没有本地分支。</div>`
+							? html`<div class="empty">${tr("还没有本地分支。", "No local branches yet.")}</div>`
 							: repeat(branches, (branch) => branch.name, (branch) => this.renderBranch(branch))}
 					</div>
 				`)}
 				${when(this.newBranchOpen, () => this.renderBranchForm())}
-				${when(this.actionError, () => html`<div class="action-error">${this.actionError}</div>`)}
+				${when(this.actionError, () => html`<div class="action-error">${errorMessage(this.actionError)}</div>`)}
 			</div>
 		`;
 	}
@@ -923,14 +932,14 @@ export class GitToolBoard extends PluginElement {
 					}}
 				>
 					<span class="branch-name">${branch.name}</span>
-					${when(branch.current, () => html`<span class="branch-tag">当前</span>`)}
+					${when(branch.current, () => html`<span class="branch-tag">${tr("当前", "Current")}</span>`)}
 					${when(branch.upstream, () => html`<span class="branch-upstream">${branch.upstream}</span>`)}
 				</button>
 				${when(!branch.current, () => html`
 					<button
 						class="branch-remove"
 						type="button"
-						title=${`删除 ${branch.name}`}
+						title=${tr(`删除 ${branch.name}`, `Delete ${branch.name}`)}
 						?disabled=${this.busy}
 						@click=${() => {
 							this.confirmBranch = branch.name;
@@ -944,20 +953,20 @@ export class GitToolBoard extends PluginElement {
 	renderBranchConfirm(branch) {
 		return html`
 			<div class="branch-confirm">
-				<span>删除 ${branch.name}？</span>
+				<span>${tr(`删除 ${branch.name}？`, `Delete ${branch.name}?`)}</span>
 				<button
 					class="danger"
 					type="button"
 					?disabled=${this.busy}
 					@click=${() => this.deleteBranch(branch.name)}
-				>删除</button>
+				>${tr("删除", "Delete")}</button>
 				<button
 					type="button"
 					?disabled=${this.busy}
 					@click=${() => {
 						this.confirmBranch = "";
 					}}
-				>取消</button>
+				>${tr("取消", "Cancel")}</button>
 			</div>
 		`;
 	}
@@ -967,7 +976,7 @@ export class GitToolBoard extends PluginElement {
 			<div class="branch-form">
 				<input
 					type="text"
-					placeholder="新分支名"
+					placeholder=${tr("新分支名", "New branch name")}
 					.value=${this.newBranchName}
 					?disabled=${this.busy}
 					@input=${(event) => {
@@ -979,7 +988,7 @@ export class GitToolBoard extends PluginElement {
 					type="button"
 					?disabled=${this.busy}
 					@click=${() => this.createBranch()}
-				>创建</button>
+				>${tr("创建", "Create")}</button>
 			</div>
 		`;
 	}
@@ -997,9 +1006,9 @@ export class GitToolBoard extends PluginElement {
 				${when(Number(status?.ahead) > 0, () => html`<span class="chip ahead">↑${status.ahead}</span>`)}
 				${when(Number(status?.behind) > 0, () => html`<span class="chip behind">↓${status.behind}</span>`)}
 				${paths.size === 0
-					? html`<span class="clean">工作区干净</span>`
+					? html`<span class="clean">${tr("工作区干净", "Working tree clean")}</span>`
 					: html`
-						<span class="chip">${paths.size} 个文件</span>
+						<span class="chip">${paths.size} ${tr("个文件", paths.size === 1 ? "file" : "files")}</span>
 						${when(insertions > 0, () => html`<span class="add">+${insertions}</span>`)}
 						${when(deletions > 0, () => html`<span class="del">−${deletions}</span>`)}
 					`}
@@ -1012,8 +1021,8 @@ export class GitToolBoard extends PluginElement {
 		const unstaged = Array.isArray(this.status?.unstaged) ? this.status.unstaged.length : 0;
 		return html`
 			<div class="view-tabs">
-				${this.renderViewTab("unstaged", "工作区", unstaged)}
-				${this.renderViewTab("staged", "暂存", staged)}
+				${this.renderViewTab("unstaged", tr("工作区", "Unstaged"), unstaged)}
+				${this.renderViewTab("staged", tr("暂存", "Staged"), staged)}
 			</div>
 		`;
 	}
@@ -1036,17 +1045,18 @@ export class GitToolBoard extends PluginElement {
 		return html`
 			<div class="files">
 				${entries.length === 0
-					? html`<div class="empty">${this.view === "staged" ? "暂存区没有变更。" : "工作区没有未暂存变更。"}</div>`
+					? html`<div class="empty">${this.view === "staged" ? tr("暂存区没有变更。", "No staged changes.") : tr("工作区没有未暂存变更。", "No unstaged changes.")}</div>`
 					: repeat(entries, (entry) => `${this.view}:${entry.path}`, (entry) => this.renderFile(entry))}
 			</div>
 		`;
 	}
 
 	renderFile(entry) {
+		const split = Math.max(entry.path.lastIndexOf("/"), entry.path.lastIndexOf("\\")) + 1;
 		const staged = this.view === "staged";
 		const key = `${staged ? "staged" : "unstaged"}:${entry.path}`;
 		const open = this.openDiff === key;
-		const [label, , className] = statusMeta(entry.status);
+		const [label, description, className] = statusMeta(entry.status);
 		const insertions = Number(entry.insertions) || 0;
 		const deletions = Number(entry.deletions) || 0;
 		return html`
@@ -1058,8 +1068,8 @@ export class GitToolBoard extends PluginElement {
 					aria-expanded=${open ? "true" : "false"}
 					@click=${() => this.toggleDiff(entry, staged, key)}
 				>
-					<span class=${`file-status ${className}`}>${label}</span>
-					<span class="file-path">${entry.path}</span>
+					<span title=${description} aria-label=${description} class=${`file-status ${className}`}>${label}</span>
+					<span class="file-path"><span class="directory">${entry.path.slice(0, split)}</span><span class="basename">${entry.path.slice(split)}</span></span>
 					${insertions > 0 || deletions > 0
 						? html`
 							<span class="file-stats">
@@ -1083,25 +1093,25 @@ export class GitToolBoard extends PluginElement {
 
 	renderDiffContent(entry, staged, key) {
 		if (entry.binary) {
-			return html`<div class="diff-note">二进制文件，无法显示文本 diff。</div>`;
+			return html`<div class="diff-note">${tr("二进制文件，无法显示文本 diff。", "No text diff for binary files.")}</div>`;
 		}
 		if (this.diffLoading.has(key)) {
-			return html`<div class="diff-note">加载中…</div>`;
+			return html`<div class="diff-note">${tr("加载中…", "Loading…")}</div>`;
 		}
 		const error = this.diffErrors.get(key);
 		if (error) {
-			return html`<div class="diff-error">${error}</div>`;
+			return html`<div class="diff-error">${errorMessage(error)}</div>`;
 		}
 		const diff = this.diffs.get(key);
 		if (!diff) {
-			return html`<div class="diff-note">还没有读到 diff。</div>`;
+			return html`<div class="diff-note">${tr("还没有读到 diff。", "Diff not available yet.")}</div>`;
 		}
 		if (diff.untracked || entry.status === "?") {
-			return html`<div class="diff-note">未跟踪文件没有可比较的 diff。</div>`;
+			return html`<div class="diff-note">${tr("未跟踪文件没有可比较的 diff。", "No diff for an untracked file.")}</div>`;
 		}
 		const text = String(diff.diff || "");
 		if (!text.trim()) {
-			return html`<div class="diff-note">没有文本差异。</div>`;
+			return html`<div class="diff-note">${tr("没有文本差异。", "No text changes.")}</div>`;
 		}
 		const lines = text.split(/\r?\n/);
 		const shown = lines.slice(0, DIFF_LINE_LIMIT);
@@ -1111,8 +1121,8 @@ export class GitToolBoard extends PluginElement {
 					<div class=${`diff-line ${diffLineClass(line)}`.trim()}>${diffLineValue(line)}</div>
 				`)}
 			</div>
-			${when(diff.truncated, () => html`<div class="diff-note truncated">diff 已截断。</div>`)}
-			${when(lines.length > DIFF_LINE_LIMIT, () => html`<div class="diff-note truncated">仅显示前 ${DIFF_LINE_LIMIT} 行。</div>`)}
+			${when(diff.truncated, () => html`<div class="diff-note truncated">${tr("diff 已截断。", "Diff truncated.")}</div>`)}
+			${when(lines.length > DIFF_LINE_LIMIT, () => html`<div class="diff-note truncated">${tr(`仅显示前 ${DIFF_LINE_LIMIT} 行。`, `Showing only the first ${DIFF_LINE_LIMIT} lines.`)}</div>`)}
 		`;
 	}
 }

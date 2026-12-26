@@ -1,3 +1,4 @@
+import { tr, useLocale } from "./i18n.js";
 // MCP / Skills dock: a single button that opens a modal dialog listing Skills
 // and MCP servers, plus the raw mcpServers JSON editor. It only reads state
 // (resources.list / mcp.config.get) and writes config on explicit save.
@@ -64,7 +65,7 @@ function renderSkill(skill) {
 			<div class="item-head">
 				<span class="item-name">${skill.name || "unknown"}</span>
 				<span class="tag">${skill.source || "config"}</span>
-				<span class="tag">${skill.enabled ? "已启用" : "已禁用"}</span>
+				<span class="tag">${skill.enabled ? tr("已启用", "Enabled") : tr("已禁用", "Disabled")}</span>
 			</div>
 			${skill.description ? html`<div class="item-desc">${skill.description}</div>` : null}
 			${skill.path ? html`<div class="item-path">${skill.path}</div>` : null}
@@ -79,9 +80,9 @@ function renderServer(server) {
 		<div class="item">
 			<div class="item-head">
 				<span class="item-name">${server.name || "unknown"}</span>
-				<span class="tag">${server.status === "connected" ? "已连接" : server.status || "unknown"}</span>
+				<span class="tag">${server.status === "connected" ? tr("已连接", "Connected") : server.status || "unknown"}</span>
 				${server.transport ? html`<span class="tag">${server.transport}</span>` : null}
-				<span class="tag">${server.enabled ? "已启用" : "已禁用"}</span>
+				<span class="tag">${server.enabled ? tr("已启用", "Enabled") : tr("已禁用", "Disabled")}</span>
 			</div>
 			${server.description ? html`<div class="item-desc">${server.description}</div>` : null}
 			${tools.length > 0
@@ -103,6 +104,11 @@ function kv(key, value) {
 }
 
 export class PrompterResources extends PluginElement {
+	setLocale(locale) {
+		useLocale(locale);
+		this.requestUpdate();
+	}
+
 	static overlay = true;
 	static tabTitle = "MCP / Skills";
 	static tabOrder = 10;
@@ -304,16 +310,16 @@ export class PrompterResources extends PluginElement {
 						<span class="title">MCP / Skills</span>
 						<span class="spacer"></span>
 						<span class="muted">${data?.updated_at ? formatTime(data.updated_at) : ""}</span>
-						<button type="button" ?disabled=${this.loading} @click=${() => this.refresh()}>刷新</button>
-						<button type="button" class="close-button" aria-label="关闭" @click=${() => this.closeDialog()}>×</button>
+						<button type="button" ?disabled=${this.loading} @click=${() => this.refresh()}>${tr("刷新", "Refresh")}</button>
+						<button type="button" class="close-button" aria-label=${tr("关闭", "Close")} @click=${() => this.closeDialog()}>×</button>
 					</div>
 					<div class="dirs">
 						${data
 							? html`
-								${kv("全局目录", data.skills_global_dir || "禁用")}
-								${kv("工作区目录", data.skills_workspace_dir || "禁用")}
-								${kv("MCP", data.mcp?.enabled ? "启用" : "禁用")}
-								${kv("超时", `${formatNumber(data.mcp?.timeout_ms)} ms`)}
+								${kv(tr("全局目录", "Global directory"), data.skills_global_dir || tr("禁用", "Disabled"))}
+								${kv(tr("工作区目录", "Workspace directory"), data.skills_workspace_dir || tr("禁用", "Disabled"))}
+								${kv("MCP", data.mcp?.enabled ? tr("启用", "Enabled") : tr("禁用", "Disabled"))}
+								${kv(tr("超时", "Timeout"), `${formatNumber(data.mcp?.timeout_ms)} ms`)}
 							`
 							: null}
 					</div>
@@ -322,7 +328,7 @@ export class PrompterResources extends PluginElement {
 						<section>
 							<h3 class="section-title">Skills</h3>
 							<div>
-								${when(skills.length === 0 && showEmpty, () => html`<div class="empty">未发现 Skills。</div>`)}
+								${when(skills.length === 0 && showEmpty, () => html`<div class="empty">${tr("未发现 Skills。", "No skills found.")}</div>`)}
 								${repeat(skills, (skill) => skill.path || `${skill.source || "config"}:${skill.name || "unknown"}`, (skill) => renderSkill(skill))}
 								${repeat(skillErrors, (_issue, index) => `skill-error-${index}`, (issue) => html`<div class="error">${issue}</div>`)}
 							</div>
@@ -330,13 +336,13 @@ export class PrompterResources extends PluginElement {
 						<section>
 							<h3 class="section-title">MCP Servers</h3>
 							<div>
-								${when(servers.length === 0 && showEmpty, () => html`<div class="empty">未配置 MCP 服务器。</div>`)}
+								${when(servers.length === 0 && showEmpty, () => html`<div class="empty">${tr("未配置 MCP 服务器。", "No MCP servers configured.")}</div>`)}
 								${repeat(servers, (server, index) => server.name || `server-${index}`, (server) => renderServer(server))}
 							</div>
 						</section>
 					</div>
 					<details class="config">
-						<summary>MCP JSON 配置</summary>
+						<summary>${tr("MCP JSON 配置", "MCP JSON configuration")}</summary>
 						<textarea
 							spellcheck="false"
 							placeholder='{"mcpServers":{}}'
@@ -344,7 +350,7 @@ export class PrompterResources extends PluginElement {
 							@input=${() => { this.configDirty = true; }}
 						></textarea>
 						<div class="config-actions">
-							<button type="button" @click=${() => this.saveMCPConfig()}>保存配置</button>
+							<button type="button" @click=${() => this.saveMCPConfig()}>${tr("保存配置", "Save configuration")}</button>
 							<span class=${classMap({
 								"config-status": true,
 								ok: status.kind === "ok",
@@ -352,7 +358,7 @@ export class PrompterResources extends PluginElement {
 								info: status.kind === "info",
 							})}>${status.text}</span>
 						</div>
-						<div class="hint">修改 mcpServers（Claude 格式）。MCP 开关与超时在插件设置中配置。</div>
+						<div class="hint">${tr("修改 mcpServers（Claude 格式）。MCP 开关与超时在插件设置中配置。", "Edit mcpServers in Claude format. Configure MCP and timeouts in plugin settings.")}</div>
 					</details>
 				</div>
 			</dialog>

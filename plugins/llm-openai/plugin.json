@@ -92,6 +92,52 @@
       }
     ]
   },
+  "i18n": {
+    "default_locale": "zh-CN",
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "messages": {
+      "zh-CN": {
+        "description": "配置兼容 OpenAI 的模型供应商和流式请求。"
+      },
+      "en": {
+        "description": "Configure OpenAI-compatible providers, models and streaming requests.",
+        "settings.providers.label": "Providers",
+        "settings.providers.description": "API keys are stored in plain text in the local config.json file.",
+        "settings.providers.items.id.label": "Provider ID",
+        "settings.providers.items.label.label": "Display name",
+        "settings.providers.items.base_url.label": "Base URL",
+        "settings.providers.items.base_url.description": "OpenAI-compatible endpoint, e.g. https://api.deepseek.com/v1.",
+        "settings.providers.items.api_key.label": "API key",
+        "settings.models.label": "Models",
+        "settings.models.description": "Each model must reference an existing provider ID.",
+        "settings.models.items.id.label": "Model ID",
+        "settings.models.items.provider_id.label": "Provider ID",
+        "settings.models.items.provider_id.description": "Must match an ID in providers.",
+        "settings.models.items.label.label": "Display name",
+        "settings.models.items.context_window.label": "Context window",
+        "settings.models.items.max_tokens.label": "Max output tokens",
+        "settings.models.items.max_tokens.description": "Use 0 to omit max_tokens. Only set it for endpoints that support it.",
+        "settings.models.items.thinking_effort.label": "Thinking effort",
+        "settings.models.items.thinking_effort.description": "Sent as reasoning_effort. Leave blank to omit.",
+        "settings.models.items.thinking_efforts.label": "Available thinking efforts",
+        "settings.models.items.thinking_efforts.description": "Comma-separated options reported by the provider. Fetch and edit them in the provider panel.",
+        "settings.models.items.vision.label": "Image input",
+        "settings.default_model.label": "Default model",
+        "settings.default_model.description": "Used for new chats. Changing models in a session takes effect on the next send.",
+        "settings.request_timeout_ms.label": "Request timeout (ms)",
+        "settings.request_timeout_ms.description": "Total time allowed for a model request. Default 1500000 (25 minutes).",
+        "settings.stream_idle_timeout_ms.label": "Stream idle timeout (ms)",
+        "settings.stream_idle_timeout_ms.description": "Stop the request if no chunk arrives within this interval. Default 120000 (2 minutes).",
+        "settings.max_concurrent_requests.label": "Concurrent requests per endpoint",
+        "settings.max_concurrent_requests.description": "Shared by requests to the same model endpoint. Default 16.",
+        "settings.max_response_bytes.label": "Response limit (bytes)",
+        "settings.max_response_bytes.description": "Maximum size of a streaming response. Default 4194304 (4 MiB)."
+      }
+    }
+  },
   "description": "Stateless OpenAI-compatible LLM completion with streaming",
   "commands": [
     { "name": "config", "description": "Show or set model config", "usage": "/llm-openai config [get|set k=v]" }

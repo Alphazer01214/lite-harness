@@ -1,10 +1,11 @@
+import { tr, useLocale } from "./i18n.js";
 // 会话聊天面板（Lit 重写）：
 // - 消息列表用 keyed repeat，key 取消息 seq / turn key，集合变化时只增删对应行；
 // - 流式 chunk 直接改写草稿的文本节点，不触发 Lit 重渲染；
 // - store 的 on("state") 只在真正影响列表的引用变化后才安排一次渲染。
 import { PluginElement } from "/platform/ui/base.js";
 import { html, nothing, repeat } from "/platform/ui/lit.js";
-import { pairTools, toolStatusText, turnActivity } from "./tool-state.js";
+import { groupExecution, pairTools, toolStatusText, turnActivity } from "./tool-state.js";
 import { el } from "./dom.js";
 import { icon } from "./icons.js";
 import { renderMarkdown } from "./markdown.js";
@@ -26,7 +27,6 @@ import {
 	resumeFollowUps,
 	currentTurn,
 	isBusy,
-	isSessionRunning,
 	setSelectedModel,
 	selectedModelForTurn,
 	modelSupportsVision,
@@ -39,6 +39,8 @@ import {
 	workspaceLabel,
 	newChat,
 	activateTab,
+	closeIdleTabs,
+	tabRunning,
 	closeTab,
 	tabTitle,
 	friendlyErrorMessage,
@@ -142,6 +144,15 @@ function buildTimeline(messages, facts, turn) {
 	const ordered = [...(Array.isArray(messages) ? messages : [])]
 		.sort((a, b) => Number(a.seq) - Number(b.seq));
 	const { groups, paired, pending } = pairTools(ordered, turn);
+	const starts = new Map();
+	const durations = new Map();
+	for (const fact of facts || []) {
+		if (fact.type !== "turn_start" && fact.type !== "turn_end") continue;
+		const id = factMeta(fact).turn_id;
+		if (!id) continue;
+		if (fact.type === "turn_start") starts.set(id, fact.timestamp);
+		else if (starts.has(id) && fact.timestamp > starts.get(id)) durations.set(id, fact.timestamp - starts.get(id));
+	}
 	const items = [];
 	let lastUser = "";
 	let endIndex = 0;
@@ -169,7 +180,7 @@ function buildTimeline(messages, facts, turn) {
 		if (message?.role === "user") lastUser = String(message.text || "");
 	}
 	flush(Infinity);
-	return { timeline: items, pending };
+	return { timeline: items, pending, durations };
 }
 
 const MESSAGE_WINDOW = 80;
@@ -180,8 +191,8 @@ const REASONING_HINT_AFTER_MS = 120_000;
 
 function reasoningSummaryText(length, live = false) {
 	const count = Number(length) || 0;
-	const suffix = count > 0 ? ` · ${count.toLocaleString()} 字符` : "";
-	return `思考过程${suffix}${live ? " · 生成中" : ""}`;
+	const suffix = count > 0 ? ` · ${count.toLocaleString()}${tr(" 字符", " characters")}` : "";
+	return `${tr("思考过程", "Reasoning")}${suffix}${live ? tr(" · 生成中", " · Generating") : ""}`;
 }
 
 // 已落库消息里的思考过程：默认折叠，首次展开时才渲染 markdown。
@@ -214,12 +225,12 @@ function renderReasoningBody(body, text) {
 	const omitted = text.length - REASONING_RENDER_LIMIT;
 	const note = el("div", {
 		class: "more-note",
-		text: `已省略 ${omitted.toLocaleString()} 字符，共 ${text.length.toLocaleString()} 字符`,
+		text: `${tr("已省略 ", "Omitted ")}${omitted.toLocaleString()}${tr(" 字符，共 ", " characters · Total: ")}${text.length.toLocaleString()}${tr(" 字符", " characters")}`,
 	});
 	const button = el("button", {
 		class: "reasoning-full",
 		type: "button",
-		text: "展开全部",
+		text: tr("展开全部", "Show all"),
 	});
 	button.addEventListener("click", () => {
 		note.remove();
@@ -249,17 +260,17 @@ function appendOtherBody(role, text) {
 	const omitted = text.length - TOOL_PREVIEW_LIMIT;
 	const note = el("div", {
 		class: "more-note",
-		text: `已省略 ${omitted.toLocaleString()} 字符，共 ${formatBytes(text.length)}`,
+		text: `${tr("已省略 ", "Omitted ")}${omitted.toLocaleString()}${tr(" 字符，共 ", " characters · Total: ")}${formatBytes(text.length)}`,
 	});
 	const toggle = el("button", {
 		class: "load-full",
 		type: "button",
-		text: `展开全文（${formatBytes(text.length)}）`,
+		text: fullTextLabel(text.length),
 		onclick: () => {
 			expanded = !expanded;
 			content.data = prefix + (expanded ? text : text.slice(0, TOOL_PREVIEW_LIMIT));
 			note.hidden = expanded;
-			toggle.textContent = expanded ? "收起" : `展开全文（${formatBytes(text.length)}）`;
+			toggle.textContent = expanded ? tr("收起", "Collapse") : fullTextLabel(text.length);
 		},
 	});
 	body.append(content, note, toggle);
@@ -270,9 +281,9 @@ function messageText(message) {
 	const text = String(message?.text || "");
 	if (text) return text;
 	if (message?.files?.length) return "";
-	if (message?.tool_calls?.length) return "";
+	if (message?.tool_calls?.length || message?.reasoning) return "";
 	if (message?.role === "tool") return "";
-	return "(空)";
+	return tr("(空)", "(empty)");
 }
 
 function toolArgumentSummary(name, args) {
@@ -310,7 +321,7 @@ function toolDuration(message, result) {
 	const end = Number(result?.timestamp || 0);
 	if (!start || !end || end < start) return "";
 	const ms = end - start;
-	return ms >= 1000 ? `${(ms / 1000).toFixed(1)} 秒` : `${Math.round(ms)} 毫秒`;
+	return ms >= 1000 ? `${(ms / 1000).toFixed(1)}${tr(" 秒", " s")}` : `${Math.round(ms)}${tr(" 毫秒", " ms")}`;
 }
 
 function toolPre(text) {
@@ -320,6 +331,11 @@ function toolPre(text) {
 }
 
 const TOOL_RESULT_LIMIT = 8 * 1024;
+
+function fullTextLabel(length) {
+	const size = formatBytes(length);
+	return tr(`展开全文（${size}）`, `Show full text (${size})`);
+}
 
 // 工具结果默认只挂前 8KB 文本，展开时再补全，长结果不会拖慢列表渲染。
 function toolResultBlock(text) {
@@ -335,18 +351,18 @@ function toolResultBlock(text) {
 	if (raw.length > TOOL_RESULT_LIMIT) {
 		const note = el("div", {
 			class: "more-note",
-			text: `已省略 ${(raw.length - TOOL_RESULT_LIMIT).toLocaleString()} 字符，共 ${formatBytes(raw.length)}`,
+			text: `${tr("已省略 ", "Omitted ")}${(raw.length - TOOL_RESULT_LIMIT).toLocaleString()}${tr(" 字符，共 ", " characters · Total: ")}${formatBytes(raw.length)}`,
 		});
 		const toggle = el("button", {
 			class: "tool-expand",
 			type: "button",
-			text: `展开全文（${formatBytes(raw.length)}）`,
+			text: fullTextLabel(raw.length),
 		});
 		toggle.addEventListener("click", () => {
 			expanded = !expanded;
 			apply();
 			note.hidden = expanded;
-			toggle.textContent = expanded ? "收起" : `展开全文（${formatBytes(raw.length)}）`;
+			toggle.textContent = expanded ? tr("收起", "Collapse") : fullTextLabel(raw.length);
 		});
 		wrap.append(note, toggle);
 	}
@@ -354,6 +370,13 @@ function toolResultBlock(text) {
 }
 
 export class SessionChat extends PluginElement {
+	setLocale(locale) {
+		useLocale(locale);
+		this.#rowCache.clear();
+		this.#itemsCache = null;
+		this.requestUpdate();
+	}
+
 	static styles = CHAT_STYLES;
 
 	#draft = null;
@@ -400,6 +423,7 @@ export class SessionChat extends PluginElement {
 		this.off.push(on("progress", () => this.#schedule()));
 		this.settingsSaved = () => storeResync();
 		window.addEventListener("liteharness:settings-saved", this.settingsSaved);
+		window.addEventListener("liteharness:session-send", this.#sendFromPanel);
 		this.#observer = new MutationObserver(() => this.#onVisibility());
 		this.#observer.observe(this, { attributes: true, attributeFilter: ["hidden"] });
 		// 切换窄屏面板、拖动侧栏和输入框增高都会改变阅读区尺寸。
@@ -425,6 +449,7 @@ export class SessionChat extends PluginElement {
 	disconnectedCallback() {
 		if (this.settingsSaved) window.removeEventListener("liteharness:settings-saved", this.settingsSaved);
 		this.settingsSaved = null;
+		window.removeEventListener("liteharness:session-send", this.#sendFromPanel);
 		this.removeEventListener("liteharness:tab-show", this.#onVisibility);
 		this.#observer?.disconnect();
 		this.#observer = null;
@@ -517,7 +542,7 @@ export class SessionChat extends PluginElement {
 		if (cached && cached.messages === messages && cached.facts === facts && cached.key === key) {
 			return cached.result;
 		}
-		const { timeline, pending } = buildTimeline(messages, facts, turn);
+		const { timeline, pending, durations } = buildTimeline(messages, facts, turn);
 		const hidden = Math.max(0, timeline.length - this.messageWindow);
 		const visible = hidden ? timeline.slice(-this.messageWindow) : timeline;
 		let suppressEndSeq = null;
@@ -565,6 +590,7 @@ export class SessionChat extends PluginElement {
 				push({
 					kind: "message",
 					message: item.message,
+					turnId: messageTurnID(item.message),
 					tools: item.tools,
 					orphanTool: item.orphanTool,
 				}, seq ? `m:${seq}` : `m:i${hidden + index}`);
@@ -584,7 +610,7 @@ export class SessionChat extends PluginElement {
 		if (turn && shouldRenderTurn(turn, messages)) {
 			push({ kind: "draft", turn }, `d:${turn.key}`);
 		}
-		const result = { pending, empty: messages.length === 0 && !turn, hidden, serverMore: Boolean(state.messagesHasMore), items };
+		const result = { pending, empty: messages.length === 0 && !turn, hidden, serverMore: Boolean(state.messagesHasMore), items: groupExecution(items), durations };
 		this.#itemsCache = { messages, facts, key, result };
 		return result;
 	}
@@ -602,7 +628,7 @@ export class SessionChat extends PluginElement {
 					<div class="scroll" @scroll=${this.#onScroll}>
 						<div class="column" @click=${this.#onColumnClick}>
 							${state.sessionId && !state.messages.length && state.loading.messages
-								? html`<div class="loading-history" role="status">正在加载会话…</div>`
+								? html`<div class="loading-history" role="status">${tr("正在加载会话…", "Loading conversation…")}</div>`
 								: nothing}
 							${items.empty ? this.#emptyTpl() : html`
 								${items.hidden || items.serverMore ? this.#earlierTpl(items.hidden, items.serverMore) : nothing}
@@ -610,7 +636,7 @@ export class SessionChat extends PluginElement {
 							`}
 						</div>
 					</div>
-					<button class="jump" type="button" title="回到最新" ?hidden=${true} @click=${this.#onJump}>${this.#ui.jumpIcon}</button>
+					<button class="jump" type="button" title=${tr("回到最新", "Jump to latest")} ?hidden=${true} @click=${this.#onJump}>${this.#ui.jumpIcon}</button>
 				</div>
 				${this.#composerTpl()}
 			</div>
@@ -622,17 +648,21 @@ export class SessionChat extends PluginElement {
 		const activeKey = state.sessionId || "";
 		return html`
 			<div class="tabs-bar" ?hidden=${tabs.length === 0}>
-				<div class="tabs-list" role="tablist" aria-label="会话标签">
+				<div class="tabs-list" role="tablist" aria-label=${tr("会话标签", "Conversation tabs")}>
 					${repeat(tabs, (key) => key, (key) => this.#tabTpl(key, activeKey))}
 				</div>
-				<button class="tab-add" type="button" title="新建会话" aria-label="新建会话" @click=${this.#onNewChat}>${this.#ui.tabsAddIcon}</button>
+				<button class="tab-add close-all" type="button"
+					title=${tr("关闭全部标签，保留运行中的会话", "Close all tabs except running sessions")}
+					aria-label=${tr("关闭全部标签", "Close all tabs")} ?disabled=${tabs.every(tabRunning)}
+					@click=${() => closeIdleTabs()}>${icon("closeAll", 16)}</button>
+				<button class="tab-add" type="button" title=${tr("新建会话", "New chat")} aria-label=${tr("新建会话", "New chat")} @click=${this.#onNewChat}>${this.#ui.tabsAddIcon}</button>
 			</div>
 		`;
 	}
 
 	#tabTpl(key, activeKey) {
 		const active = key === activeKey;
-		const running = key ? isSessionRunning(key) : state.sessionId === "" && isBusy();
+		const running = tabRunning(key);
 		const title = tabTitle(key);
 		const extra = `${active}:${running}:${title}`;
 		return this.#cachedRow(`tab:${key}`, null, extra, () => html`
@@ -644,8 +674,8 @@ export class SessionChat extends PluginElement {
 				<button
 					class="tab-close"
 					type="button"
-					title=${running ? "生成中不可关闭" : "关闭标签"}
-					aria-label=${running ? `${title} 生成中，不能关闭` : `关闭 ${title}`}
+					title=${running ? tr("生成中不可关闭", "Cannot close while generating") : tr("关闭标签", "Close tab")}
+					aria-label=${running ? `${title}${tr(" 生成中，不能关闭", " is generating and cannot be closed")}` : `${tr("关闭 ", "Close ")}${title}`}
 					?disabled=${running}
 					@click=${(event) => {
 						event.stopPropagation();
@@ -658,32 +688,18 @@ export class SessionChat extends PluginElement {
 
 	#headTpl() {
 		const meta = state.meta;
-		const title = String(meta?.title || "").trim() || "新会话";
+		const title = String(meta?.title || "").trim() || tr("新会话", "New chat");
 		const workspace = workspaceLabel(meta?.workspace || state.workspace);
 		const count = state.messageCount || state.messages.length || meta?.message_count || 0;
-		const usage = meta?.session_usage;
-		const cache = usage?.cache_hit_percent == null ? "缓存未上报" : `缓存命中 ${usage.cache_hit_percent}%`;
-		const details = usage ? [
-			`${usage.requests} 次用量记录`,
-			`输入 ${usage.prompt_tokens.toLocaleString()}`,
-			`输出 ${usage.completion_tokens.toLocaleString()}`,
-			usage.cached_tokens == null ? cache : `命中 ${usage.cached_tokens.toLocaleString()} / ${usage.cache_prompt_tokens.toLocaleString()} 个已上报缓存数据的输入 token`,
-		].join(" · ") : "";
 		const metaText = state.sessionId
-			? `${workspace} · ${count} 条消息${isBusy() ? " · 生成中" : ""}`
-			: `工作区：${workspace}`;
+			? `${workspace} · ${count}${tr(" 条消息", count === 1 ? " message" : " messages")}${isBusy() ? tr(" · 生成中", " · Generating") : ""}`
+			: `${tr("工作区：", "Workspace: ")}${workspace}`;
 		return html`
 			<div class="head">
 				<div class="head-main">
 					<div class="head-title">${title}</div>
 					<div class="head-meta">${metaText}</div>
 				</div>
-				${usage ? html`
-					<div class="head-usage" title=${details}>
-						<div>累计 ${usage.total_tokens.toLocaleString()} tokens</div>
-						<div>${cache}</div>
-					</div>
-				` : nothing}
 			</div>
 		`;
 	}
@@ -692,7 +708,7 @@ export class SessionChat extends PluginElement {
 		return html`
 			<div class="banner" ?hidden=${!state.error}>
 				<span>${state.error || ""}</span>
-				<button class="icon-button" type="button" title="关闭" @click=${this.#onDismissError}>${this.#ui.bannerX}</button>
+				<button class="icon-button" type="button" title=${tr("关闭", "Close")} @click=${this.#onDismissError}>${this.#ui.bannerX}</button>
 			</div>
 		`;
 	}
@@ -704,20 +720,20 @@ export class SessionChat extends PluginElement {
 		const turn = currentTurn();
 		const blocked = state.pendingRollbackSeq || (isBusy() && (turn.recovered || turn.status === "stopping"));
 		return html`
-			<section class="follow-ups" aria-label="待发送的追问">
+			<section class="follow-ups" aria-label=${tr("待发送的追问", "Queued follow-ups")}>
 				<div class="follow-up">
-					<span role="status">${items.length} 条追问 · ${active ? "本轮成功后依次发送" : "已暂停"}</span>
+					<span role="status">${items.length} ${tr("条追问 ·", items.length === 1 ? "follow-up ·" : "follow-ups ·")} ${active ? tr("本轮成功后依次发送", "Sent in order after this turn succeeds") : tr("已暂停", "Paused")}</span>
 					<button type="button" ?disabled=${blocked} @click=${active ? pauseFollowUps : resumeFollowUps}>
-						${active ? "暂停" : "继续发送"}
+						${active ? tr("暂停", "Pause") : tr("继续发送", "Resume")}
 					</button>
 				</div>
 				<div class="follow-up-list">
 					${repeat(items, item => item, (item, index) => html`
 						<div class="follow-up">
 							<span title=${item.text}>${index + 1}. ${item.text}</span>
-							<button type="button" title="取回输入框并暂停队列" ?disabled=${this.hasText || this.attachments.length}
-								@click=${() => this.#editFollowUp(item)}>取回</button>
-							<button type="button" @click=${() => removeFollowUp(item)}>移除</button>
+							<button type="button" title=${tr("取回输入框并暂停队列", "Move back to the composer and pause the queue")} ?disabled=${this.hasText || this.attachments.length}
+								@click=${() => this.#editFollowUp(item)}>${tr("取回", "Edit")}</button>
+							<button type="button" @click=${() => removeFollowUp(item)}>${tr("移除", "Remove")}</button>
 						</div>
 					`)}
 				</div>
@@ -743,7 +759,7 @@ export class SessionChat extends PluginElement {
 		const rollback = Number(state.pendingRollbackSeq) || 0;
 		const target = rollback ? state.messages.find(message => Number(message.seq) === rollback) : null;
 		const queueable = turn?.status === "streaming" && turn.sessionId && !rollback && !this.attachments.length;
-		const hint = !busy ? "Enter 发送" : queueable ? "Enter 排队追问" : "本轮结束后可发送";
+		const hint = !busy ? tr("Enter 发送", "Enter to send") : queueable ? tr("Enter 排队追问", "Enter to queue") : tr("本轮结束后可发送", "Wait for this turn to finish");
 		return html`
 			<div class="composer">
 				${this.#followUpsTpl()}
@@ -751,10 +767,10 @@ export class SessionChat extends PluginElement {
 					${rollback ? html`
 						<div class="rollback-banner" role="alert">
 							<div class="rollback-text">
-								<strong>发送后将丢弃此消息之后的记录</strong>
-								<div>#${rollback} ${target?.text || (target?.files?.length ? "图片消息" : "")}</div>
+								<strong>${tr("发送后将丢弃此消息之后的记录", "Sending will discard everything after this message")}</strong>
+								<div>#${rollback} ${target?.text || (target?.files?.length ? tr("图片消息", "Image message") : "")}</div>
 							</div>
-							<button class="rollback-cancel" type="button" @click=${this.#onCancelRollback}>取消</button>
+							<button class="rollback-cancel" type="button" @click=${this.#onCancelRollback}>${tr("取消", "Cancel")}</button>
 						</div>
 					` : nothing}
 					${this.attachments.length ? html`
@@ -765,15 +781,15 @@ export class SessionChat extends PluginElement {
 										? html`<img class="attachment-thumb" src=${`data:${file.mime || "image/png"};base64,${file.data}`} alt=${file.name}>`
 										: nothing}
 									<span class="attachment-name">${file.name}</span>
-									<button class="attachment-remove" type="button" title="移除" aria-label=${`移除 ${file.name}`} @click=${() => this.#removeAttachment(index)}>×</button>
+									<button class="attachment-remove" type="button" title=${tr("移除", "Remove")} aria-label=${`${tr("移除 ", "Remove ")}${file.name}`} @click=${() => this.#removeAttachment(index)}>×</button>
 								</span>
 							`)}
 						</div>
 					` : nothing}
 					<textarea
-						placeholder=${queueable ? "写下追问，按 Enter 加入队列…" : "给 agent 发送消息…"}
+						placeholder=${queueable ? tr("写下追问，按 Enter 加入队列…", "Type a follow-up and press Enter to queue it…") : tr("给 agent 发送消息…", "Message the agent…")}
 						rows="1"
-						aria-label="消息输入框"
+						aria-label=${tr("消息输入框", "Message")}
 						@input=${this.#onInput}
 						@keydown=${this.#onKeydown}
 						@paste=${this.#onPaste}
@@ -790,29 +806,30 @@ export class SessionChat extends PluginElement {
 						<button
 							class="attach"
 							type="button"
-							title=${vision ? "添加图片" : "当前模型不支持图像输入"}
-							aria-label="添加图片附件"
+							title=${vision ? tr("添加图片", "Add image") : tr("当前模型不支持图像输入", "This model does not support images")}
+							aria-label=${tr("添加图片附件", "Attach an image")}
 							?disabled=${busy || !vision}
 							@click=${this.#onPickFiles}
 						>${this.#ui.attachIcon}</button>
 						<select
 							class="model-select"
-							aria-label="模型"
-							title="选择模型"
+							aria-label=${tr("模型", "Model")}
+							title=${tr("选择模型", "Select a model")}
 							?disabled=${busy || state.loading.models || options.length === 0}
 							@change=${this.#onModelChange}
 						>
+							${!options.length ? html`<option value="">${state.loading.models ? tr("加载中…", "Loading…") : tr("未配置模型", "No model configured")}</option>` : nothing}
 							${options.map((option) => html`<option value=${option.value} ?selected=${option.value === selected}>${option.label}</option>`)}
 						</select>
 						<span class="spacer"></span>
 						${busy ? html`
 							<button type="button" class="enqueue" ?disabled=${!this.hasText || !queueable}
-								@click=${this.#send}>排队</button>
+								@click=${this.#send}>${tr("排队", "Queue")}</button>
 						` : nothing}
 						<button
 							class="stop"
 							type="button"
-							title=${turn?.sessionId ? "停止生成" : "会话建立后可停止"}
+							title=${turn?.sessionId ? tr("停止生成", "Stop generating") : tr("会话建立后可停止", "You can stop once the session starts")}
 							?hidden=${!busy}
 							?disabled=${!turn?.sessionId || turn.status === "stopping"}
 							@click=${this.#onStop}
@@ -820,15 +837,15 @@ export class SessionChat extends PluginElement {
 						<button
 							class="send"
 							type="button"
-							title="发送（Enter）"
-							aria-label="发送"
+							title=${tr("发送（Enter）", "Send (Enter)")}
+							aria-label=${tr("发送", "Send")}
 							?hidden=${busy}
 							?disabled=${!this.hasText || busy}
 							@click=${this.#send}
 						>${this.#ui.sendIcon}</button>
 					</div>
 				</div>
-				<div class="footer">${hint} · Shift+Enter 换行 · 内容由模型生成</div>
+				<div class="footer">${hint} ${tr("· Shift+Enter 换行 · 内容由模型生成", "· Shift+Enter for a new line · AI-generated content")}</div>
 			</div>
 		`;
 	}
@@ -850,21 +867,25 @@ export class SessionChat extends PluginElement {
 			if (state.loading.messages) return nothing;
 			if (state.error || state.meta?.message_count > 0) {
 				return html`<div class="empty" role="status">
-					<p>未能加载会话消息</p>
+					<p>${tr("未能加载会话消息", "Could not load messages")}</p>
 					<button type="button" class="chip" @click=${() => {
 						clearError();
 						void refreshCurrent({ snapshot: true });
-					}}>重新加载</button>
+					}}>${tr("重新加载", "Reload")}</button>
 				</div>`;
 			}
 		}
 		const label = workspaceLabel(state.meta?.workspace || state.workspace);
-		return this.#cachedRow("empty", null, label, () => html`
+		const needsModel = !state.loading.models && !state.models.length;
+		return this.#cachedRow("empty", null, `${label}:${needsModel}:${state.workspace}`, () => html`
 			<div class="empty">
-				<h1>有什么可以帮忙的？</h1>
-				<p>当前工作区：${label}</p>
+				<h1>${tr("有什么可以帮忙的？", "How can I help?")}</h1>
+				${state.workspace || state.meta?.workspace
+					? html`<p>${tr("当前工作区：", "Current workspace: ")}${label}</p>`
+					: html`<p>${tr("请在左侧栏点击文件夹图标，添加工作区。", "Open the left sidebar and select the folder icon to add a workspace.")}</p>`}
+				${needsModel || !state.workspace ? html`<p>${tr("在设置 → 插件 → llm-openai 中配置供应商和默认模型。", "Configure your provider and default model in Settings → Plugins → llm-openai.")}</p>` : nothing}
 				<div class="chips">
-					${["介绍一下这个项目", "列出当前目录的结构", "总结最近一次改动"].map((prompt) => html`
+					${[tr("介绍一下这个项目", "Explain this project"), tr("列出当前目录的结构", "List the contents of this directory"), tr("总结最近一次改动", "Summarize the latest change")].map((prompt) => html`
 						<button class="chip" type="button" data-prompt=${prompt}>${prompt}</button>
 					`)}
 				</div>
@@ -873,7 +894,7 @@ export class SessionChat extends PluginElement {
 	}
 
 	#earlierTpl(hidden, serverMore = false) {
-		const label = serverMore ? "加载更早的消息" : `加载更早的 ${hidden} 条`;
+		const label = serverMore ? tr("加载更早的消息", "Load earlier messages") : `${tr("加载更早的 ", "Load the previous ")}${hidden}${tr(" 条", " messages")}`;
 		return this.#cachedRow("earlier", null, `${hidden}:${serverMore ? 1 : 0}`, () => html`
 			<button class="load-earlier" type="button" @click=${this.#onLoadEarlier}>${label}</button>
 		`);
@@ -881,6 +902,21 @@ export class SessionChat extends PluginElement {
 
 	#itemTpl(item) {
 		switch (item.kind) {
+			case "execution": {
+				const count = item.calls;
+				const elapsed = this.#itemsCache?.result.durations.get(item.turnId);
+				const label = count
+					? tr(`调用了 ${count} 次工具`, `${count} tool ${count === 1 ? "call" : "calls"}`)
+					: tr("思考过程", "Reasoning");
+				const status = item.pending ? tr("执行中", "Running") : item.failures
+					? tr(`${item.failures} 次失败`, `${item.failures} failed`) : "";
+				return html`<details class="execution" ?open=${item.pending}>
+					<summary>${icon("chevron", 12)}${label}${elapsed ? ` · ${this.formatElapsed(elapsed)}` : ""}
+						${status ? html`<span class=${item.pending ? "pending" : "error"}>${status}</span>` : nothing}
+					</summary>
+					<div class="steps">${repeat(item.rows, row => row.key, row => this.#messageRow(row))}</div>
+				</details>`;
+			}
 			case "message":
 				return this.#messageRow(item);
 			case "turn_end": {
@@ -937,13 +973,13 @@ export class SessionChat extends PluginElement {
 				body.push(html`<div class="tool-group">${tools.map((entry) =>
 					this.#toolCardTpl(entry.call, entry.result, message, entry.pending))}</div>`);
 			}
-			if (body.length === 0) body.push(renderMarkdown("(空)"));
+			if (body.length === 0) body.push(renderMarkdown(tr("(空)", "(empty)")));
 			return html`<div class="msg assistant"><div class="body">${body}</div></div>`;
 		}
 		if (role === "tool") {
 			return html`<div class="msg tool-orphan">${this.#toolCardTpl({
 				id: message?.tool_call_id || "",
-				function_call: { name: "工具结果", arguments: null },
+				function_call: { name: tr("工具结果", "Tool result"), arguments: null },
 			}, message, null)}</div>`;
 		}
 		return html`<div class="msg other">${appendOtherBody(role, text)}</div>`;
@@ -973,18 +1009,18 @@ export class SessionChat extends PluginElement {
 				<div class="tool-body">
 					${args !== null && args !== undefined ? html`
 						<div class="tool-section">
-							<div class="tool-section-title">参数</div>
+							<div class="tool-section-title">${tr("参数", "Arguments")}</div>
 							${toolPre(typeof args === "string" ? args : JSON.stringify(args, null, 2))}
 						</div>
 					` : null}
 					<div class="tool-section">
-						<div class="tool-section-title">结果</div>
+						<div class="tool-section-title">${tr("结果", "Result")}</div>
 						${resultImages.length ? this.#imageGrid(resultImages) : null}
 						${resultText
 							? toolResultBlock(resultText)
 							: resultImages.length
 								? null
-								: html`<div class="tool-empty">${result ? "(空结果)" : pending ? "等待工具返回…" : "未记录结果，执行状态未知"}</div>`}
+								: html`<div class="tool-empty">${result ? tr("(空结果)", "(empty result)") : pending ? tr("等待工具返回…", "Waiting for the tool…") : tr("未记录结果，执行状态未知", "No result recorded. Execution status unknown.")}</div>`}
 					</div>
 				</div>
 			</details>
@@ -1012,15 +1048,15 @@ export class SessionChat extends PluginElement {
 				<button
 					class="msg-action"
 					type="button"
-					title="丢弃这条消息之后的内容，从这里重新开始"
-					aria-label="重新开始"
+					title=${tr("丢弃这条消息之后的内容，从这里重新开始", "Discard later messages and restart from here")}
+					aria-label=${tr("重新开始", "Restart here")}
 					@click=${() => beginRollback(seq)}
 				>${icon("rewind", 13)}</button>
 				<button
 					class="msg-action"
 					type="button"
-					title="以这条消息为止复制为新的分支会话"
-					aria-label="由此分支"
+					title=${tr("以这条消息为止复制为新的分支会话", "Copy the conversation up to this message into a new branch")}
+					aria-label=${tr("由此分支", "Branch from here")}
 					@click=${() => forkFrom(seq)}
 				>${icon("fork", 13)}</button>
 			</div>
@@ -1029,7 +1065,7 @@ export class SessionChat extends PluginElement {
 			<div class="msg user">
 				<div class="bubble">
 					${images.length ? this.#imageGrid(images) : null}
-					${String(text || "").trim() && text !== "(空)" ? html`<div class="bubble-text">${text}</div>` : null}
+					${String(text || "").trim() && text !== tr("(空)", "(empty)") ? html`<div class="bubble-text">${text}</div>` : null}
 				</div>
 				${actions}
 			</div>
@@ -1044,14 +1080,14 @@ export class SessionChat extends PluginElement {
 				if (file?.omitted) {
 					wrap.append(el("span", {
 						class: "msg-image-omitted",
-						text: `${file?.name || "图片"}（过大，未加载）`,
+						text: `${file?.name || tr("图片", "Image")}${tr("（过大，未加载）", " (too large to load)")}`,
 					}));
 				}
 				continue;
 			}
 			const img = el("img", {
 				class: "msg-image",
-				alt: String(file?.name || "图片"),
+				alt: String(file?.name || tr("图片", "Image")),
 				loading: "lazy",
 				decoding: "async",
 				src,
@@ -1059,9 +1095,9 @@ export class SessionChat extends PluginElement {
 			const button = el("button", {
 				class: "msg-image-button",
 				type: "button",
-				title: "查看大图",
+				title: tr("查看大图", "View full image"),
 			}, img);
-			button.addEventListener("click", () => this.#openImage(src, file?.name || "图片"));
+			button.addEventListener("click", () => this.#openImage(src, file?.name || tr("图片", "Image")));
 			wrap.append(button);
 		}
 		return wrap;
@@ -1070,8 +1106,8 @@ export class SessionChat extends PluginElement {
 	#openImage(src, name) {
 		const existing = this.renderRoot.querySelector("dialog.image-lightbox");
 		if (existing) existing.remove();
-		const dialog = el("dialog", { class: "image-lightbox", "aria-label": String(name || "图片") });
-		const img = el("img", { src, alt: String(name || "图片") });
+		const dialog = el("dialog", { class: "image-lightbox", "aria-label": String(name || tr("图片", "Image")) });
+		const img = el("img", { src, alt: String(name || tr("图片", "Image")) });
 		dialog.append(img);
 		dialog.addEventListener("click", () => dialog.close());
 		dialog.addEventListener("close", () => dialog.remove());
@@ -1084,8 +1120,8 @@ export class SessionChat extends PluginElement {
 		const cancelled = item.status === "cancelled";
 		const code = String(meta.error_code || "");
 		const detail = String(meta.error || "").trim();
-		const title = cancelled ? "本轮已取消" : friendlyErrorMessage(code, "本轮执行失败");
-		const note = cancelled ? "已保留部分输出" : code ? `错误码：${code}` : "";
+		const title = cancelled ? tr("本轮已取消", "Turn canceled") : friendlyErrorMessage(code, tr("本轮执行失败", "Turn failed"));
+		const note = cancelled ? tr("已保留部分输出", "Partial output retained") : code ? `${tr("错误码：", "Error code: ")}${code}` : "";
 		const retryText = String(item.retryText || "");
 		return html`
 			<div class="turn-status ${cancelled ? "cancelled" : "error"}" role=${cancelled ? "status" : "alert"}>
@@ -1095,7 +1131,7 @@ export class SessionChat extends PluginElement {
 					${note ? html`<div class="turn-status-note">${note}</div>` : nothing}
 					${!cancelled && detail ? html`
 						<details class="turn-details">
-							<summary>查看详情</summary>
+							<summary>${tr("查看详情", "View details")}</summary>
 							<div class="turn-error-text">${detail}</div>
 						</details>
 					` : nothing}
@@ -1104,10 +1140,10 @@ export class SessionChat extends PluginElement {
 							<button
 								class="turn-retry"
 								type="button"
-								title=${retryText ? "重试本轮" : "缺少原始输入"}
+								title=${retryText ? tr("重试本轮", "Retry this turn") : tr("缺少原始输入", "Original input unavailable")}
 								?disabled=${isBusy() || !retryText}
 								@click=${() => this.#retry(retryText)}
-							>重试</button>
+							>${tr("重试", "Retry")}</button>
 						</div>
 					`}
 				</div>
@@ -1167,11 +1203,11 @@ export class SessionChat extends PluginElement {
 			<div class="turn-status error" role="alert">
 				<span class="turn-status-mark" aria-hidden="true">!</span>
 				<div class="turn-status-main">
-					<div class="turn-status-title">${friendlyErrorMessage(code, "本轮执行失败")}</div>
-					${code ? html`<div class="turn-status-note">错误码：${code}</div>` : nothing}
+					<div class="turn-status-title">${friendlyErrorMessage(code, tr("本轮执行失败", "Turn failed"))}</div>
+					${code ? html`<div class="turn-status-note">${tr("错误码：", "Error code: ")}${code}</div>` : nothing}
 					${detail ? html`
 						<details class="turn-details">
-							<summary>查看详情</summary>
+							<summary>${tr("查看详情", "View details")}</summary>
 							<div class="turn-error-text">${detail}</div>
 						</details>
 					` : nothing}
@@ -1179,10 +1215,10 @@ export class SessionChat extends PluginElement {
 						<button
 							class="turn-retry"
 							type="button"
-							title=${retryText ? "重试本轮" : "缺少原始输入"}
+							title=${retryText ? tr("重试本轮", "Retry this turn") : tr("缺少原始输入", "Original input unavailable")}
 							?disabled=${isBusy() || !retryText}
 							@click=${() => this.#retry(retryText)}
-						>重试</button>
+						>${tr("重试", "Retry")}</button>
 					</div>
 				</div>
 			</div>
@@ -1207,7 +1243,7 @@ export class SessionChat extends PluginElement {
 		if (!force && now - draft.lastSummaryAt < 500) return;
 		draft.lastSummaryAt = now;
 		const live = turn.status === "streaming" || turn.status === "stopping";
-		const suffix = draft.truncated ? " · 显示已截断" : "";
+		const suffix = draft.truncated ? tr(" · 显示已截断", " · Display truncated") : "";
 		const text = reasoningSummaryText(String(turn.assistantReasoning || "").length, live) + suffix;
 		if (draft.summaryNode.data !== text) draft.summaryNode.data = text;
 	}
@@ -1258,28 +1294,29 @@ export class SessionChat extends PluginElement {
 			const pending = this.#itemsCache?.result.pending || [];
 			const base = turnActivity(turn, pending);
 			const hint = !pending.length && turn.status === "streaming" && !turn.assistantText && elapsedMs >= REASONING_HINT_AFTER_MS
-				? " · 等待时间较长，可停止后重试"
+				? tr(" · 等待时间较长，可停止后重试", " · Taking longer than usual. You can stop and retry.")
 				: "";
-			const truncated = turn.draftTruncated ? " · 已恢复到最近保存点" : "";
+			const truncated = turn.draftTruncated ? tr(" · 已恢复到最近保存点", " · Restored to the latest checkpoint") : "";
 			const progress = turn.progress || {};
 			const stepText = progress.step && progress.maxSteps
-				? ` · 第 ${progress.step}/${progress.maxSteps} 步`
+				? tr(` · 第 ${progress.step}/${progress.maxSteps} 步`, ` · Step ${progress.step}/${progress.maxSteps}`)
 				: "";
 			const planText = progress.planTotal
-				? ` · 计划 ${progress.planDone}/${progress.planTotal}`
+				? `${tr(" · 计划 ", " · Plan ")}${progress.planDone}/${progress.planTotal}`
 				: "";
-			return `${base}${stepText}${planText} · 已用时 ${this.formatElapsed(elapsedMs)}${hint}${truncated}`;
+			return `${base}${stepText}${planText}${tr(" · 已用时 ", " · Elapsed ")}${this.formatElapsed(elapsedMs)}${hint}${truncated}`;
 		}
-		if (turn.status === "stopped") return "已停止";
-		if (turn.status === "done") return "已完成";
-		return "本轮失败";
+		if (turn.status === "stopped") return tr("已停止", "Stopped");
+		if (turn.status === "done") return tr("已完成", "Completed");
+		return tr("本轮失败", "Turn failed");
 	}
 
 	formatElapsed(ms) {
+		if (ms > 0 && ms < 1000) return `${Math.round(ms)}${tr(" 毫秒", " ms")}`;
 		const seconds = Math.max(0, Math.floor(Number(ms || 0) / 1000));
 		const minutes = Math.floor(seconds / 60);
 		const rest = seconds % 60;
-		return minutes > 0 ? `${minutes} 分 ${rest} 秒` : `${rest} 秒`;
+		return minutes > 0 ? `${minutes}${tr(" 分 ", " min ")}${rest}${tr(" 秒", " s")}` : `${rest}${tr(" 秒", " s")}`;
 	}
 
 	// 计时器只更新草稿状态行与思考摘要，不碰消息列表。
@@ -1421,6 +1458,24 @@ export class SessionChat extends PluginElement {
 		this.requestUpdate();
 	}
 
+	// A preview can target only the session it was prepared for. Never
+	// consume a rollback, attachments, or an unsent composer draft.
+	#sendFromPanel = event => {
+		const { text, workspace, sessionId, respond } = event.detail || {};
+		if (typeof respond !== "function" || typeof text !== "string" || !text.trim() || event.defaultPrevented) return;
+		event.preventDefault();
+		if (!workspace || workspace !== state.workspace || sessionId !== state.sessionId) {
+			return respond(tr("会话已切换，请重新预览。", "Session changed. Preview again."));
+		}
+		if (isBusy() || state.pendingRollbackSeq || this.textarea?.value.trim() || this.drafts.get(this.inputKey || "new")?.trim() || this.attachments.length || pendingFollowUps().length) {
+			return respond(tr("会话正在运行或有待处理的输入，请先回到对话处理。", "Finish the current turn or resolve pending input in Chat first."));
+		}
+		this.pinned = true;
+		void sendTurn(text, selectedModelForTurn());
+		this.dispatchEvent(new CustomEvent("la-activate-mount"));
+		respond("");
+	};
+
 	#onModelChange = () => {
 		// 会话内可随时切换模型：下一次发送生效并写回 session meta。
 		const select = this.modelSelect;
@@ -1440,7 +1495,7 @@ export class SessionChat extends PluginElement {
 		const key = this.inputKey;
 		const unbound = this.#unboundTurn;
 		if (!modelSupportsVision(selectedModelForTurn())) {
-			reportError("附件", new Error("当前模型不支持图像输入，请先切换 vision 模型"));
+			reportError(tr("附件", "Attachments"), new Error(tr("当前模型不支持图像输入，请先切换 vision 模型", "Switch to a vision model to attach images.")));
 			return;
 		}
 		try {
@@ -1453,7 +1508,7 @@ export class SessionChat extends PluginElement {
 			this.attachments = [...this.attachments, ...normalized];
 			this.requestUpdate();
 		} catch (error) {
-			reportError("附件", error);
+			reportError(tr("附件", "Attachments"), error);
 		}
 	}
 
@@ -1469,11 +1524,11 @@ export class SessionChat extends PluginElement {
 			return;
 		}
 		if (!state.workspace && !state.meta?.workspace) {
-			reportError("发送", new Error("请先选择工作区"));
+			reportError(tr("发送", "Send"), new Error(tr("请先选择工作区", "Select a workspace first.")));
 			return;
 		}
 		if (this.attachments.length && !modelSupportsVision(selectedModelForTurn())) {
-			reportError("发送", new Error("当前模型不支持图像输入，请切换 vision 模型或移除图片"));
+			reportError(tr("发送", "Send"), new Error(tr("当前模型不支持图像输入，请切换 vision 模型或移除图片", "Switch to a vision model or remove the images.")));
 			return;
 		}
 		const files = this.attachments;

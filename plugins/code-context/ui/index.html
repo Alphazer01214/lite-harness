@@ -2,35 +2,35 @@
   <header class="appbar">
     <div class="brand">
       <span class="brand-badge"><i data-i="code" data-s="16"></i></span>
-      <span>代码地图</span>
+      <span data-en="Code map">代码地图</span>
     </div>
     <span class="divider"></span>
-    <button class="repo" data-act="about" title="查看仓库快照与导出数据">
+    <button class="repo" data-act="about" title="查看仓库快照与导出数据" data-en-title="View snapshot and export data">
       <i data-i="repo" data-s="15"></i>
       <span id="workspace"></span><b id="warnings" hidden></b>
       <i data-i="down" data-s="13"></i>
     </button>
-    <button class="searchbar" title="搜索包、文件或符号 (Ctrl K)" data-act="search">
+    <button class="searchbar" title="搜索包、文件或符号 (Ctrl K)" data-en-title="Search packages, files or symbols (Ctrl+K)" data-act="search">
       <i data-i="search" data-s="15"></i>
-      <span>搜索包、文件、符号…</span>
+      <span data-en="Search code…">搜索包、文件、符号…</span>
       <kbd>Ctrl K</kbd>
     </button>
     <nav>
-      <button class="hover-toggle" data-act="hoverToggle" id="hover-toggle" aria-pressed="true" title="悬停查看">
+      <button class="hover-toggle" data-act="hoverToggle" id="hover-toggle" aria-pressed="true" title="悬停查看" data-en-title="Hover preview">
         <i data-i="eye" data-s="15"></i>
-        <span>悬停查看</span>
+        <span data-en="Hover preview">悬停查看</span>
       </button>
-      <button class="note-library" data-act="library" title="查看注释与待审批草稿">
+      <button class="note-library" data-act="library" title="查看注释与待审批草稿" data-en-title="View notes and drafts awaiting review">
         <i data-i="book" data-s="15"></i>
-        <span>注释库</span>
+        <span data-en="Notes">注释库</span>
         <b id="pending" hidden></b>
       </button>
-      <button class="analyze" data-act="refresh" title="分析工作区（非 Go 项目自动调用 cgr 建立或同步索引）" aria-label="分析工作区">
+      <button class="analyze" data-act="refresh" title="分析工作区（非 Go 项目自动调用 cgr 建立或同步索引）" data-en-title="Analyze workspace. For non-Go projects, cgr builds or updates the index." aria-label="分析工作区" data-en-aria-label="Analyze workspace">
         <i data-i="refresh" data-s="16"></i>
-        <span>分析</span>
+        <span data-en="Analyze">分析</span>
       </button>
       <span class="divider"></span>
-      <button class="square" data-act="help" title="操作指南" aria-label="操作指南">
+      <button class="square" data-act="help" title="操作指南" data-en-title="Map guide" aria-label="操作指南" data-en-aria-label="Map guide">
         <i data-i="help" data-s="18"></i>
       </button>
     </nav>
@@ -39,33 +39,33 @@
     <section class="workspace">
       <div class="topline">
         <div class="nav-crumbs">
-          <button class="square" data-act="back" id="back" title="返回上一位置" aria-label="返回上一位置">
+          <button class="square" data-act="back" id="back" title="返回上一位置" data-en-title="Go back" aria-label="返回上一位置" data-en-aria-label="Go back">
             <i data-i="left" data-s="18"></i>
           </button>
           <div id="crumbs"></div>
           <div id="summary"></div>
         </div>
         <div class="map-actions">
-          <div class="switch" aria-label="视图">
+          <div class="switch" aria-label="视图" data-en-aria-label="View">
             <button data-act="map">
               <i data-i="map"></i>
-              热力图
+              <span data-en="Heatmap">热力图</span>
             </button>
             <button data-act="graph">
               <i data-i="network"></i>
-              关系图
+              <span data-en="Graph">关系图</span>
             </button>
           </div>
           <span class="divider"></span>
-          <button class="square" data-act="select" id="multi" title="多选模式 (M)" aria-label="多选模式">
-            <i data-i="select" data-s="17"></i><span>多选</span>
+          <button class="square" data-act="select" id="multi" title="多选模式 (M)" data-en-title="Multi-select (M)" aria-label="多选模式" data-en-aria-label="Multi-select">
+            <i data-i="select" data-s="17"></i><span data-en="Select">多选</span>
           </button>
           <button
             class="square"
             data-act="fullscreen"
             id="expand"
-            aria-label="放大地图"
-            title="放大地图 (F)"
+            aria-label="放大地图" data-en-aria-label="Enlarge map"
+            title="放大地图 (F)" data-en-title="Enlarge map (F)"
           >
             <i data-i="expand" data-s="17"></i>
           </button>
@@ -77,44 +77,44 @@
       </div>
       <div class="legend">
         <button id="detail-open" data-act="detail" aria-haspopup="dialog">
-          <i data-i="expand" data-s="14"></i>详情<span id="detail-name"></span>
+          <i data-i="expand" data-s="14"></i><span data-en="Details">详情</span><span id="detail-name"></span>
         </button>
         <span id="tips"></span>
         <div id="pages" hidden></div>
         <label id="measure">
-          <span>少</span>
+          <span data-en="Low">少</span>
           <i class="scale"></i>
-          <span>多</span>
-          <select id="metric" aria-label="热力图颜色指标">
-            <option value="symbols">符号数</option>
-            <option value="lines">代码行数</option>
-            <option value="links">关联数</option>
+          <span data-en="High">多</span>
+          <select id="metric" aria-label="热力图颜色指标" data-en-aria-label="Heatmap metric">
+            <option value="symbols" data-en="Symbols">符号数</option>
+            <option value="lines" data-en="Lines">代码行数</option>
+            <option value="links" data-en="Links">关联数</option>
           </select>
           <i data-i="down" data-s="12"></i>
         </label>
       </div>
-      <section class="composer" aria-label="需求编辑器">
+      <section class="composer" aria-label="需求编辑器" data-en-aria-label="Request editor">
         <div class="targets">
-          <button class="target-title" data-act="scope" title="设置修改范围与参考项">
+          <button class="target-title" data-act="scope" title="设置修改范围与参考项" data-en-title="Choose edit targets and references">
             <i data-i="target"></i>
-            修改范围
+            <span data-en="Scope">修改范围</span>
             <strong id="num">0</strong>
           </button>
-          <div id="chips"></div><button class="small-link" data-act="scope" id="configure" hidden>逐项要求</button>
-          <button class="small-link" data-act="clear" id="clear" hidden>清空</button>
+          <div id="chips"></div><button class="small-link" data-act="scope" id="configure" hidden data-en="Instructions">逐项要求</button>
+          <button class="small-link" data-act="clear" id="clear" hidden data-en="Clear">清空</button>
         </div>
         <div class="compose-body">
           <textarea
             id="request"
             rows="2"
-            placeholder="描述希望 Agent 如何修改选中的代码…"
-            aria-label="修改需求"
+            placeholder="描述希望 Agent 如何修改选中的代码…" data-en-placeholder="Describe the changes you want the agent to make…"
+            aria-label="修改需求" data-en-aria-label="Change request"
           ></textarea>
           <div class="composer-actions">
             <button data-act="include" id="include" class="subtle"></button>
-            <button data-act="preview" class="primary" title="预览并复制提示词 (Ctrl + Enter)">
+            <button data-act="preview" class="primary" title="预览并复制提示词 (Ctrl + Enter)" data-en-title="Preview and copy the prompt (Ctrl+Enter)">
               <i data-i="spark" data-s="16"></i>
-              生成提示词
+              <span data-en="Build prompt">生成提示词</span>
               <i data-i="arrow" data-s="15"></i>
             </button>
           </div>

@@ -2,6 +2,16 @@
 import { PluginElement } from "/platform/ui/base.js";
 import { css, html, repeat } from "/platform/ui/lit.js";
 
+let language = "zh-CN";
+
+function useLocale(locale) {
+	language = locale;
+}
+
+function tr(zh, en) {
+	return language === "en" ? en : zh;
+}
+
 const STYLES = css`
 	:host {
 		display: block;
@@ -106,6 +116,11 @@ const STYLES = css`
 `;
 
 class ToolsProvidersPanel extends PluginElement {
+	setLocale(locale) {
+		useLocale(locale);
+		this.requestUpdate();
+	}
+
 	static properties = {
 		values: { state: true },
 		loading: { state: true },
@@ -153,7 +168,7 @@ class ToolsProvidersPanel extends PluginElement {
 				info_timeout_ms: Number(values.info_timeout_ms) || 1500,
 			};
 			this.errorMessage = values.discovery_error
-				? `Provider 发现失败：${values.discovery_error}`
+				? `${tr("Provider 发现失败：", "Provider discovery failed: ")}${values.discovery_error}`
 				: "";
 			this.status = { kind: "", text: "" };
 		} catch (error) {
@@ -177,7 +192,7 @@ class ToolsProvidersPanel extends PluginElement {
 
 	async save() {
 		this.saving = true;
-		this.status = { kind: "", text: "保存中…" };
+		this.status = { kind: "", text: tr("保存中…", "Saving…") };
 		try {
 			const providers = this.values.providers.map((provider) => ({
 				capability: provider.capability,
@@ -190,7 +205,7 @@ class ToolsProvidersPanel extends PluginElement {
 					info_timeout_ms: Number(this.values.info_timeout_ms) || 1500,
 				},
 			});
-			this.status = { kind: "success", text: "已保存" };
+			this.status = { kind: "success", text: tr("已保存", "Saved") };
 			window.dispatchEvent(new CustomEvent("liteharness:settings-saved", {
 				detail: { plugin: "tools" },
 			}));
@@ -206,10 +221,10 @@ class ToolsProvidersPanel extends PluginElement {
 
 	#renderProviders() {
 		if (this.loading) {
-			return html`<span class="hint">读取 Provider…</span>`;
+			return html`<span class="hint">${tr("读取 Provider…", "Loading providers…")}</span>`;
 		}
 		if (this.values.providers.length === 0) {
-			return html`<span class="empty">没有发现活动的 Tool Provider。启动 Provider 插件后点击“重新发现”。</span>`;
+			return html`<span class="empty">${tr("没有发现活动的 Tool Provider。启动 Provider 插件后点击“重新发现”。", "No active tool providers. Start a provider plugin and select Rescan.")}</span>`;
 		}
 		return repeat(
 			this.values.providers,
@@ -232,24 +247,24 @@ class ToolsProvidersPanel extends PluginElement {
 		return html`
 			<div class="panel">
 				<div class="header">
-					<h3 class="title">工具 Provider</h3>
+					<h3 class="title">${tr("工具 Provider", "Tool providers")}</h3>
 					<div class="actions">
 						<button type="button" ?disabled=${this.loading || this.saving} @click=${() => this.reload()}>
-							重新发现
+							${tr("重新发现", "Rescan")}
 						</button>
 						<button class="primary" type="button" ?disabled=${this.loading || this.saving} @click=${() => this.save()}>
-							${this.saving ? "保存中…" : "保存"}
+							${this.saving ? tr("保存中…", "Saving…") : tr("保存", "Save")}
 						</button>
 					</div>
 				</div>
 				<span class="hint">
-					Provider 从 Host 动态发现。取消勾选会写入 disabled_capabilities，新 Provider 默认启用。
+					${tr("Provider 从 Host 动态发现。取消勾选会写入 disabled_capabilities，新 Provider 默认启用。", "Providers are discovered through the Host. Unchecked capabilities are saved in disabled_capabilities. New providers are enabled by default.")}
 				</span>
 				${this.errorMessage ? html`<span class="status status-error">${this.errorMessage}</span>` : null}
 				<div class="providers">${this.#renderProviders()}</div>
 				<div class="timings">
 					<div class="field">
-						<label for="tools-ttl">目录刷新间隔 (ms)</label>
+						<label for="tools-ttl">${tr("目录刷新间隔 (ms)", "Catalog refresh interval (ms)")}</label>
 						<input
 							id="tools-ttl"
 							type="number"
@@ -259,7 +274,7 @@ class ToolsProvidersPanel extends PluginElement {
 						>
 					</div>
 					<div class="field">
-						<label for="tools-info-timeout">Provider info 超时 (ms)</label>
+						<label for="tools-info-timeout">${tr("Provider info 超时 (ms)", "Provider info timeout (ms)")}</label>
 						<input
 							id="tools-info-timeout"
 							type="number"

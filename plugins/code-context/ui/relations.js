@@ -1,6 +1,7 @@
+import {tr} from "./i18n.js";
 // Draw a single hop at a time. Pages belong to this view, not the code snapshot.
 import {icon as iconSVG} from "./icons.js";
-  const pages = new WeakMap();
+
 
   function element(parent, tag, className, text) {
     const child = document.createElement(tag);
@@ -44,7 +45,7 @@ import {icon as iconSVG} from "./icons.js";
       row,
       "cr-add",
       selected ? "check" : "plus",
-      (selected ? "从范围移除 " : "加入范围 ") + node.name,
+      (selected ? tr("从范围移除 ", "Remove from scope: ") : tr("加入范围 ", "Add to scope: ")) + node.name,
       () => model.onToggle(node.id),
     );
     add.setAttribute("aria-pressed", String(selected));
@@ -71,9 +72,10 @@ import {icon as iconSVG} from "./icons.js";
 
   export function renderRelations(host, model) {
     const { center, incoming, outgoing } = model;
-    const old = pages.get(host);
-    const state = old?.id === center.id ? old : { id: center.id, left: 0, right: 0 };
-    pages.set(host, state);
+    const key = JSON.stringify([center.id, model.filter]);
+    const old = model.pages.get(key);
+    const state = old || { left: 0, right: 0 };
+    model.pages.set(key, state);
     const root = document.createElement("div");
     root.className = "cc-rel";
     const scene = element(root, "div", "cr-scene");
@@ -100,24 +102,24 @@ import {icon as iconSVG} from "./icons.js";
           state[key] += delta;
           renderRelations(host, model);
         };
-        button(controls, "cr-step", "left", title + "上一页", () => step(-1), 13).disabled = page === 0;
+        button(controls, "cr-step", "left", title + tr("上一页", " · previous page"), () => step(-1), 13).disabled = page === 0;
         element(controls, "span", "", `${page + 1}/${count}`);
-        button(controls, "cr-step", "right", title + "下一页", () => step(1), 13).disabled =
+        button(controls, "cr-step", "right", title + tr("下一页", " · next page"), () => step(1), 13).disabled =
           page === count - 1;
       }
       const stack = element(col, "div", "cr-stack");
-      if (!data.length) element(stack, "div", "cr-empty", "未发现" + title + "关联");
+      if (!data.length) element(stack, "div", "cr-empty", tr(`未发现${title}关联`, `No ${title.toLowerCase()} links`));
       const rows = data
         .slice(page * capacity, (page + 1) * capacity)
         .map((node) => card(stack, node, model, false));
       return { key, color, rows };
     }
-    const left = side("left", "上游", incoming, "var(--rel-up)");
+    const left = side("left", tr("上游", "Upstream"), incoming, "var(--rel-up)");
     const middle = column("var(--rel-core)");
-    const heading = element(middle, "div", "cr-heading", "当前节点");
+    const heading = element(middle, "div", "cr-heading", tr("当前节点", "Current node"));
     heading.style.justifyContent = "center";
     const core = card(element(middle, "div", "cr-stack"), center, model, true);
-    const right = side("right", "下游", outgoing, "var(--rel-down)");
+    const right = side("right", tr("下游", "Downstream"), outgoing, "var(--rel-down)");
 
     // SVG and cards share coordinates inside the scrolling scene.
     const bounds = scene.getBoundingClientRect();
@@ -133,7 +135,7 @@ import {icon as iconSVG} from "./icons.js";
         else wire(svg, port(core, "right", y), port(row, "left"), color, row);
       });
     }
-    if (state !== old) state.scroll = (root.scrollWidth - root.clientWidth) / 2;
+    if (!old) state.scroll = (root.scrollWidth - root.clientWidth) / 2;
     root.scrollLeft = state.scroll || 0;
     root.onscroll = () => {
       state.scroll = root.scrollLeft;

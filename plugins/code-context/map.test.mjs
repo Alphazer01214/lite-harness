@@ -76,7 +76,7 @@ async function browserMap(t, snapshot) {
   await page.route("**/*", route => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/") return route.fulfill({contentType: "text/html", body: '<main style="width:800px;height:740px"></main><aside></aside>'});
-    if (!/^\/(app|model|icons|relations)\.js$/.test(path)) return route.abort();
+    if (!/^\/(app|model|icons|relations|i18n|tree)\.js$/.test(path)) return route.abort();
     return route.fulfill({path: new URL(path.slice(1), base), contentType: "text/javascript"});
   });
   await page.goto("http://map.test/");
@@ -86,11 +86,16 @@ async function browserMap(t, snapshot) {
     const right = document.querySelector("aside").attachShadow({mode: "open"});
     root.innerHTML = "<style>" + styleText + "</style>" + markup;
     const panel = {mount(el) { right.replaceChildren(el); }, restore() {}, unmount() {}};
-    initCodeMap(root, snapshot, {
+    const map = initCodeMap(root, snapshot, {
       panel, styleText, sessionKey: "demo",
       source: async () => ({start: 5, end: 6, total: 8, content: "body"}),
       draft: async () => ({"jobs#Task.Run": "pending text"}),
     });
+    const {useLocale} = await import("/i18n.js");
+    window.switchLanguage = locale => {
+      useLocale(locale);
+      map.refreshLocale();
+    };
   }, {snapshot, markup: await readFile(new URL("index.html", base), "utf8"),
       styleText: await readFile(new URL("style.css", base), "utf8")});
   t.after(() => assert.deepEqual(errors, []));
@@ -158,4 +163,73 @@ test("hover immediately lists up to 200 symbols and keeps the card scrollable", 
   await tile("p200").dblclick();
   await tile("p200/f.go").hover();
   assert.equal(await rows.count(), 200);
+});
+
+test("language changes keep map selection, graph view and draft instructions", browserTest, async t => {
+  const page = await browserMap(t, snapshot);
+  await page.evaluate(() => window.switchLanguage("en"));
+  assert.equal(await page.getAttribute(".searchbar", "title"), "Search packages, files or symbols (Ctrl+K)");
+  await page.fill("#request", "保留中文 · Keep this request");
+  await page.locator(".tile [data-act=add]").first().click();
+  await page.locator('[data-act="graph"]').click();
+  assert.match(await page.innerText(".cc-rel"), /Route · store.save/);
+  await page.evaluate(() => window.switchLanguage("zh-CN"));
+  assert.match(await page.innerText(".cc-rel"), /路由 · store.save/);
+  assert.equal(await page.textContent("#num"), "1");
+  assert.equal(await page.inputValue("#request"), "保留中文 · Keep this request");
+  await page.evaluate(() => window.switchLanguage("en"));
+  await page.locator("[data-act=preview]").click();
+  const prompt = await page.inputValue("#prompt");
+  assert.match(prompt, /保留中文 · Keep this request/);
+  assert.match(prompt, /## Files and symbols to edit/);
+  assert.match(prompt, /ask for approval first/);
+});
+
+test("empty maps localize analysis instructions after mounting", browserTest, async t => {
+  const page = await browserMap(t, {...snapshot, packages: [], warnings: ["无法打开 示例.go"]});
+  await page.evaluate(() => window.switchLanguage("en"));
+  assert.match(await page.innerText(".empty-workspace"), /Cannot open 示例.go/);
+  await page.evaluate(() => window.switchLanguage("zh-CN"));
+  assert.match(await page.innerText(".empty-workspace"), /无法打开 示例.go/);
+});
+
+test("search paginates beyond 80 and resets both scroll and filters", browserTest, async t => {
+  const symbols = Array.from({length:206}, (_, i) => ({
+    id: "shop#Context" + i, name: "Context" + i, kind: "func", line: i+1, end: i+1,
+  }));
+  const page = await browserMap(t, {...snapshot, packages:[...snapshot.packages,
+    {id:"shop",name:"shop",lines:206,files:[{id:"shop/shop.go",name:"shop.go",lines:206,symbols}]}]});
+  await page.click(".searchbar");
+  await page.fill("#query", "Context");
+  assert.equal(await page.textContent("#hit-page"), "1 / 3");
+  await page.click("#next-hits");
+  await page.click("#next-hits");
+  assert.equal(await page.locator("#hits .jump").count(), 46);
+  await page.locator("#hits").evaluate(el => { el.scrollTop = 600; });
+  await page.fill("#query", "Context1");
+  assert.equal(await page.locator("#hits").evaluate(el => el.scrollTop), 0);
+  assert.equal(await page.textContent("#hit-page"), "1 / 2");
+  await page.selectOption("#kind-filter", "file");
+  assert.equal(await page.locator("#hits .jump").count(), 0);
+  await page.fill("#query", "");
+  await page.selectOption("#pkg-filter", "jobs");
+  assert.equal(await page.locator("#hits .jump").count(), 2);
+});
+
+test("graph tree, filter and navigation keep the focused source and scope in sync", browserTest, async t => {
+  const page = await browserMap(t, snapshot);
+  await page.evaluate(() => window.switchLanguage("en"));
+  await page.click('[data-act="graph"]');
+  await page.locator(".tree-name").filter({hasText:"run.go"}).click();
+  await page.locator(".tree-name").filter({hasText:"Task.Run"}).click();
+  assert.equal(await page.textContent("#detail-name"), "Task.Run");
+  await page.locator(".tree-row.current .tree-add").click();
+  await page.selectOption(".graph-filter", "路由");
+  assert.equal(await page.locator(".cr-card").count(), 2);
+  await page.locator(".cr-main").filter({hasText:"Save"}).click();
+  assert.equal(await page.textContent("#detail-name"), "Save");
+  await page.click("#back");
+  assert.equal(await page.textContent("#detail-name"), "Task.Run");
+  assert.equal(await page.textContent("#num"), "1");
+  assert.equal(await page.inputValue(".graph-filter"), "路由");
 });

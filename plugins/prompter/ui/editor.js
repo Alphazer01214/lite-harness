@@ -1,16 +1,17 @@
+import { editorError, tr } from "./i18n.js";
 import { PluginElement } from "/platform/ui/base.js";
 import { css, html, repeat } from "/platform/ui/lit.js";
 import { panelStyles } from "./styles.js";
 import { errorMessage, stringify } from "./client.js";
 
 const labels = {
-	system_prompt: "系统",
-	runtime_context: "运行环境",
-	plan: "计划",
-	context_compaction: "压缩摘要",
-	checkpoint: "步骤提醒",
-	failure_guard: "失败提醒",
-	code_advice: "代码建议",
+	get system_prompt() { return tr("系统", "System"); },
+	get runtime_context() { return tr("运行环境", "Runtime"); },
+	get plan() { return tr("计划", "Plan"); },
+	get context_compaction() { return tr("压缩摘要", "Compaction summary"); },
+	get checkpoint() { return tr("步骤提醒", "Step reminder"); },
+	get failure_guard() { return tr("失败提醒", "Failure reminder"); },
+	get code_advice() { return tr("代码建议", "Code suggestions"); },
 };
 const roles = ["user", "assistant", "system", "developer"];
 const customKey = () => "c:" + (globalThis.crypto?.randomUUID?.() || Date.now() + "-" + Math.random());
@@ -107,7 +108,9 @@ class PrompterEditor extends PluginElement {
 		try {
 			await work();
 		} catch (e) {
-			this.error = errorMessage(e);
+			this.error = e?.code === "session_conflict"
+				? tr("会话已更新，请在最新版本中复核修改", "The session has changed. Review your edits against the latest version.")
+				: editorError(errorMessage(e));
 		} finally {
 			this.busy = false;
 			if (this.pending) {
@@ -136,12 +139,12 @@ class PrompterEditor extends PluginElement {
 			expected: rebase ? undefined : expected,
 		});
 		if (next.version.history_id !== expected.history_id)
-			throw new Error("会话已经回退或重开，请放弃草稿并重新加载。");
+			throw new Error(tr("会话已经回退或重开，请放弃草稿并重新加载。", "The session was rolled back or reopened. Discard the draft and reload."));
 		this.steps = steps;
 		this.redo = redo;
 		this.view = next;
 		this.form = null;
-		if (rebase) this.notice = "已按最新记录重新预览，请复核后应用。";
+		if (rebase) this.notice = tr("已按最新记录重新预览，请复核后应用。", "Preview updated with the latest events. Review before applying.");
 	}
 
 	stage(...ops) {
@@ -149,7 +152,7 @@ class PrompterEditor extends PluginElement {
 	}
 
 	commit(reset = false) {
-		if (reset && !confirm("恢复默认上下文并清除本会话的自定义消息、工具设置和旧摘要？原始会话将保留。")) return;
+		if (reset && !confirm(tr("恢复默认上下文并清除本会话的自定义消息、工具设置和旧摘要？原始会话将保留。", "Restore default context and clear custom messages, tool settings and previous summaries for this session? The original session will be kept."))) return;
 		this.run(async () => {
 			await this.request(reset ? "reset" : "apply", {
 				operations: reset ? [] : this.steps.flat(),
@@ -160,7 +163,7 @@ class PrompterEditor extends PluginElement {
 			this.form = null;
 			this.expanded = false;
 			this.view = await this.request("preview");
-			this.notice = reset ? "已恢复默认上下文" : "已应用，将用于下次装配。";
+			this.notice = reset ? tr("已恢复默认上下文", "Default context restored") : tr("已应用，将用于下次装配。", "Changes will apply to the next request.");
 		});
 	}
 
@@ -201,7 +204,7 @@ class PrompterEditor extends PluginElement {
 				op.tool_calls = JSON.parse(args);
 				if (!Array.isArray(op.tool_calls)) throw new Error();
 			} catch {
-				this.error = "请检查工具调用的 JSON 数组。";
+				this.error = tr("请检查工具调用的 JSON 数组。", "Check the JSON array of tool calls.");
 				return;
 			}
 		}
@@ -213,30 +216,30 @@ class PrompterEditor extends PluginElement {
 		const r = f.row;
 		const movable = !r || (r.group === r.key && !r.tool_calls?.length);
 		return html`<div class="config">
-			<div class="actions"><strong>${r ? "编辑" : "添加消息"} ${labels[r?.kind] || ""}</strong>
+			<div class="actions"><strong>${r ? tr("编辑", "Edit") : tr("添加消息", "Add message")} ${labels[r?.kind] || ""}</strong>
 			${
 				movable
-					? html`<select aria-label="消息角色" @change=${(e) => (f.role = e.target.value)}>
+					? html`<select aria-label=${tr("消息角色", "Message role")} @change=${(e) => (f.role = e.target.value)}>
 				${roles.map((role) => html`<option .selected=${f.role === role}>${role}</option>`)}</select>`
 					: r.role
 			}</div>
-			${r && isRule(r) ? html`<span class="muted">仅在触发时使用以下文本，恢复原文可重新启用自动生成。</span>` : null}
-			<textarea aria-label="消息正文" spellcheck="false" .value=${f.text} @input=${(e) => (f.text = e.target.value)}></textarea>
+			${r && isRule(r) ? html`<span class="muted">${tr("仅在触发时使用以下文本，恢复原文可重新启用自动生成。", "This text is used only when triggered. Restore the original to enable automatic generation.")}</span>` : null}
+			<textarea aria-label=${tr("消息正文", "Message text")} spellcheck="false" .value=${f.text} @input=${(e) => (f.text = e.target.value)}></textarea>
 			${
 				r?.tool_calls?.length
-					? html`工具调用 · 保留 ID 和类型
-				<textarea class="args" aria-label="工具调用" spellcheck="false" .value=${f.args} @input=${(e) => (f.args = e.target.value)}></textarea>`
+					? html`${tr("工具调用 · 保留 ID 和类型", "Tool calls · Keep IDs and types")}
+				<textarea class="args" aria-label=${tr("工具调用", "Tool calls")} spellcheck="false" .value=${f.args} @input=${(e) => (f.args = e.target.value)}></textarea>`
 					: null
 			}
 			${r?.files?.map(
 				(file, i) => html`<label><input type="checkbox" .checked=${f.files.has(i)}
-				@change=${(e) => (e.target.checked ? f.files.add(i) : f.files.delete(i))}>排除附件 ${file.name || i + 1}</label>`,
+				@change=${(e) => (e.target.checked ? f.files.add(i) : f.files.delete(i))}>${tr("排除附件", "Exclude attachments")} ${file.name || i + 1}</label>`,
 			)}
 			<div class="actions"><button @click=${() => {
 				this.form = null;
 				this.error = "";
-			}}>取消</button>
-				<button class="primary" ?disabled=${this.busy} @click=${() => this.saveForm()}>预览修改</button></div>
+			}}>${tr("取消", "Cancel")}</button>
+				<button class="primary" ?disabled=${this.busy} @click=${() => this.saveForm()}>${tr("预览修改", "Preview changes")}</button></div>
 		</div>`;
 	}
 
@@ -258,21 +261,21 @@ class PrompterEditor extends PluginElement {
 	}
 
 	renderBatch() {
-		return html`<details class="batch"><summary>批量操作与模板</summary>
+		return html`<details class="batch"><summary>${tr("批量操作与模板", "Batch actions and templates")}</summary>
 			<div class="actions">
-				<select aria-label="按角色选择"><option value="">全部对话</option>${[...roles, "tool"].map((r) => html`<option>${r}</option>`)}</select>
-				<input aria-label="起始序号" type="number" min="1" placeholder="从 #">
-				<input aria-label="结束序号" type="number" min="1" placeholder="至 #">
+				<select aria-label=${tr("按角色选择", "Select by role")}><option value="">${tr("全部对话", "All messages")}</option>${[...roles, "tool"].map((r) => html`<option>${r}</option>`)}</select>
+				<input aria-label=${tr("起始序号", "Start index")} type="number" min="1" placeholder=${tr("从 #", "From #")}>
+				<input aria-label=${tr("结束序号", "End index")} type="number" min="1" placeholder=${tr("至 #", "To #")}>
 			</div>
-			<div class="actions"><button @click=${() => this.batch(true)}>批量排除</button>
-			<button @click=${() => this.batch(false)}>批量恢复</button>
-			<button @click=${() => this.commit(true)} ?disabled=${!this.view.customized || this.busy}>恢复默认</button></div>
+			<div class="actions"><button @click=${() => this.batch(true)}>${tr("批量排除", "Exclude selected")}</button>
+			<button @click=${() => this.batch(false)}>${tr("批量恢复", "Restore selected")}</button>
+			<button @click=${() => this.commit(true)} ?disabled=${!this.view.customized || this.busy}>${tr("恢复默认", "Restore defaults")}</button></div>
 			<div class="actions">
-				<button @click=${() => this.exportTemplate()}>导出模板</button>
-				<button @click=${(e) => e.target.nextElementSibling.click()}>导入模板</button>
+				<button @click=${() => this.exportTemplate()}>${tr("导出模板", "Export template")}</button>
+				<button @click=${(e) => e.target.nextElementSibling.click()}>${tr("导入模板", "Import template")}</button>
 				<input type="file" hidden accept=".json" @change=${(e) => this.importTemplate(e.target)}>
 			</div>
-			<span class="muted">模板仅包含自定义消息、已改的系统与运行规则及工具排除项。分享前请检查其中的私人信息。</span>
+			<span class="muted">${tr("模板仅包含自定义消息、已改的系统与运行规则及工具排除项。分享前请检查其中的私人信息。", "Templates include custom messages, edited system and runtime rules, and tool exclusions. Check for private information before sharing.")}</span>
 		</details>`;
 	}
 
@@ -314,9 +317,9 @@ class PrompterEditor extends PluginElement {
 		input.value = "";
 		if (!file) return;
 		this.run(async () => {
-			if (file.size > 4 * 1024 * 1024) throw new Error("模板不能超过 4 MiB");
+			if (file.size > 4 * 1024 * 1024) throw new Error(tr("模板不能超过 4 MiB", "Templates cannot exceed 4 MiB."));
 			const { version, operations } = JSON.parse(await file.text());
-			if (version !== 1 || !Array.isArray(operations)) throw new Error("模板格式不正确");
+			if (version !== 1 || !Array.isArray(operations)) throw new Error(tr("模板格式不正确", "Invalid template format"));
 			const keys = new Map();
 			const ops = operations.map(({ op, key, text, role, value }) => {
 				if (op === "insert") keys.set(key, customKey());
@@ -327,11 +330,11 @@ class PrompterEditor extends PluginElement {
 							!["system_prompt", "runtime_context", "checkpoint", "failure_guard"].includes(key) &&
 							!keys.has(key)))
 				)
-					throw new Error("模板操作不受支持");
+					throw new Error(tr("模板操作不受支持", "Unsupported template operation"));
 				return { op, key: keys.get(key) || key, text, role, value };
 			});
 			await this.preview([...this.steps, ops]);
-			this.notice = "模板已载入，请检查后应用。";
+			this.notice = tr("模板已载入，请检查后应用。", "Template loaded. Review before applying.");
 		});
 	}
 
@@ -345,16 +348,16 @@ class PrompterEditor extends PluginElement {
 		const text =
 			r.text ||
 			(rule
-				? "按需自动生成"
+				? tr("按需自动生成", "Generated on demand")
 				: r.tool_calls?.length
-					? "工具调用 × " + r.tool_calls.length
+					? tr("工具调用 × ", "Tool calls × ") + r.tool_calls.length
 					: r.truncated
-						? "正文已截断"
-						: "空消息");
+						? tr("正文已截断", "Content truncated")
+						: tr("空消息", "Empty message"));
 		const off = r.excluded || blocked || r.deleted || r.covered;
 		return html`<article class=${off ? "off" : ""}>
 			<div class="line">
-				<input type="checkbox" title="勾选排除" aria-label=${"排除 " + label + " " + (r.seq || key)}
+				<input type="checkbox" title=${tr("勾选排除", "Check to exclude")} aria-label=${tr("排除 ", "Exclude ") + label + " " + (r.seq || key)}
 					.checked=${!!r.excluded || blocked} ?disabled=${blocked || r.deleted || this.busy}
 					@click=${(e) => {
 						e.preventDefault();
@@ -367,7 +370,7 @@ class PrompterEditor extends PluginElement {
 					}}>
 					<strong>${label}</strong>${r.seq ? html`<span class="muted">#${r.seq}</span>` : null}
 					<span class="clip">${text.slice(0, 160)}</span>
-					${off || r.changed || custom ? html`<span class="tag">${r.deleted ? "已删除" : blocked ? "随组排除" : r.excluded ? "已排除" : r.covered ? "已压缩" : custom ? "自定义" : r.hide_result ? "已隐藏" : "已修改"}</span>` : null}
+					${off || r.changed || custom ? html`<span class="tag">${r.deleted ? tr("已删除", "Deleted") : blocked ? tr("随组排除", "Excluded with group") : r.excluded ? tr("已排除", "Excluded") : r.covered ? tr("已压缩", "Compacted") : custom ? tr("自定义", "Custom") : r.hide_result ? tr("已隐藏", "Hidden") : tr("已修改", "Edited")}</span>` : null}
 					<span>${open ? "⌄" : "›"}</span>
 				</button>
 			</div>
@@ -375,27 +378,27 @@ class PrompterEditor extends PluginElement {
 				open
 					? html`<div class="body">
 				<pre>${r.text || text}</pre>
-				${r.kind === "code_advice" ? html`<div class="muted">按需提示 Go 代码位置、阅读成本和过期读段。勾选排除并应用后，本会话停用自动建议，仍可主动查询。</div>` : null}
-				${r.truncated ? html`<div class="muted">此处仅为预览，编辑时加载全文。</div>` : null}
+				${r.kind === "code_advice" ? html`<div class="muted">${tr("按需提示 Go 代码位置、阅读成本和过期读段。勾选排除并应用后，本会话停用自动建议，仍可主动查询。", "Suggests Go code locations, reading costs and outdated excerpts. Exclude and apply to turn off automatic suggestions for this session. Manual queries still work.")}</div>` : null}
+				${r.truncated ? html`<div class="muted">${tr("此处仅为预览，编辑时加载全文。", "Preview only. Edit to load the full text.")}</div>` : null}
 				${r.tool_calls?.length ? html`<pre>${stringify(r.tool_calls)}</pre>` : null}
-				${r.files?.map((file, i) => html`<div>${r.omit_files?.includes(i) ? "已排除附件" : "附件"} · ${file.name || i + 1}</div>`)}
-				${r.tool_call_id ? html`<div class="muted">${r.tool_call_id} · 排除将同时移除对应调用，隐藏仅替换结果。</div>` : null}
-				${r.covered ? html`<div>修改这条历史会使旧摘要失效。</div>` : null}
+				${r.files?.map((file, i) => html`<div>${r.omit_files?.includes(i) ? tr("已排除附件", "Attachments excluded") : tr("附件", "Attachments")} · ${file.name || i + 1}</div>`)}
+				${r.tool_call_id ? html`<div class="muted">${r.tool_call_id} ${tr("· 排除将同时移除对应调用，隐藏仅替换结果。", "· Excluding also removes the call. Hiding replaces only the result.")}</div>` : null}
+				${r.covered ? html`<div>${tr("修改这条历史会使旧摘要失效。", "Editing this event invalidates the existing summary.")}</div>` : null}
 				<div class="actions">
-					${!r.deleted && r.kind !== "code_advice" ? html`<button @click=${() => this.edit(r)}>编辑</button>` : null}
-					${!custom && (r.changed || r.excluded) ? html`<button @click=${() => this.stage({ op: "restore", key })}>恢复原文</button>` : null}
-					${r.role === "tool" ? html`<button @click=${() => this.stage({ op: "hide", key, value: !r.hide_result })}>${r.hide_result ? "显示结果" : "隐藏结果"}</button>` : null}
-					<button @click=${() => this.stage({ op: "delete", key, value: !r.deleted })}>${r.deleted ? "还原" : "删除"}</button>
+					${!r.deleted && r.kind !== "code_advice" ? html`<button @click=${() => this.edit(r)}>${tr("编辑", "Edit")}</button>` : null}
+					${!custom && (r.changed || r.excluded) ? html`<button @click=${() => this.stage({ op: "restore", key })}>${tr("恢复原文", "Restore original")}</button>` : null}
+					${r.role === "tool" ? html`<button @click=${() => this.stage({ op: "hide", key, value: !r.hide_result })}>${r.hide_result ? tr("显示结果", "Show result") : tr("隐藏结果", "Hide result")}</button>` : null}
+					<button @click=${() => this.stage({ op: "delete", key, value: !r.deleted })}>${r.deleted ? tr("还原", "Restore") : tr("删除", "Delete")}</button>
 					${
 						index >= 0
 							? html`
-						<button @click=${() => this.edit(null, key)}>前插</button>
-						<button @click=${() => this.edit(null, groups[index + 1] || "")}>后插</button>
-						<button ?disabled=${index === 0} @click=${() => this.stage({ op: "move", key, before: groups[index - 1] })}>上移</button>
-						<button ?disabled=${index + 1 === groups.length} @click=${() => this.stage({ op: "move", key, before: groups[index + 2] || "" })}>下移</button>`
+						<button @click=${() => this.edit(null, key)}>${tr("前插", "Insert before")}</button>
+						<button @click=${() => this.edit(null, groups[index + 1] || "")}>${tr("后插", "Insert after")}</button>
+						<button ?disabled=${index === 0} @click=${() => this.stage({ op: "move", key, before: groups[index - 1] })}>${tr("上移", "Move up")}</button>
+						<button ?disabled=${index + 1 === groups.length} @click=${() => this.stage({ op: "move", key, before: groups[index + 2] || "" })}>${tr("下移", "Move down")}</button>`
 							: null
 					}
-					${r.turn ? html`<button @click=${() => this.stage(...this.view.rows.filter((x) => x.turn === r.turn).map((x) => ({ op: "exclude", key: x.key, value: !r.excluded })))}>${r.excluded ? "恢复整轮" : "排除整轮"}</button>` : null}
+					${r.turn ? html`<button @click=${() => this.stage(...this.view.rows.filter((x) => x.turn === r.turn).map((x) => ({ op: "exclude", key: x.key, value: !r.excluded })))}>${r.excluded ? tr("恢复整轮", "Restore turn") : tr("排除整轮", "Exclude turn")}</button>` : null}
 				</div>
 			</div>`
 					: null
@@ -417,7 +420,7 @@ class PrompterEditor extends PluginElement {
 		const list = filtered.filter((r) => !r.group || shown.has(r));
 		return html`
 			${this.renderBatch()}
-			${removed ? html`<button class="flat" @click=${() => (this.showRemoved = !this.showRemoved)}>${this.showRemoved ? "收起" : "显示"}已删除的 ${removed} 条</button>` : null}
+			${removed ? html`<button class="flat" @click=${() => (this.showRemoved = !this.showRemoved)}>${this.showRemoved ? tr("收起", "Collapse") : tr("显示", "Show")}${tr("已删除的", " deleted")} ${removed} ${tr("条", "messages")}</button>` : null}
 			${
 				this.view.covered_to_seq
 					? html`<button class="flat" @click=${() =>
@@ -425,15 +428,15 @@ class PrompterEditor extends PluginElement {
 								this.expanded = !this.expanded;
 								this.limit = this.expanded ? Math.max(this.limit, history.length + 40) : 40;
 								await this.preview(this.steps, this.redo);
-							})}>${this.expanded ? "收起" : "展开"}已压缩历史 · 至 #${this.view.covered_to_seq}</button>`
+							})}>${this.expanded ? tr("收起", "Collapse") : tr("展开", "Expand")}${tr("已压缩历史 · 至 #", " compacted history · Through #")}${this.view.covered_to_seq}</button>`
 					: null
 			}
 			${repeat(
 				list,
 				(r) => r.key,
 				(r) => html`
-				${r === history[start] && start > 0 ? html`<button class="flat" @click=${() => (this.limit += 40)}>显示更早的消息（${start}）</button>` : null}
-				${r.kind === "checkpoint" ? html`<div class="section-title">动态提示 · 仅在触发时加入</div>` : null}
+				${r === history[start] && start > 0 ? html`<button class="flat" @click=${() => (this.limit += 40)}>${tr("显示更早的消息（", "Show earlier messages (")}${start}${tr("）", ")")}</button>` : null}
+				${r.kind === "checkpoint" ? html`<div class="section-title">${tr("动态提示 · 仅在触发时加入", "Dynamic prompts · Included only when triggered")}</div>` : null}
 				${this.renderRow(r, groups, r.group !== r.key && owners.has(r.group))}`,
 			)}
 		`;
@@ -447,13 +450,13 @@ class PrompterEditor extends PluginElement {
 		const count = v.tools.filter((t) => !off.has(t.name)).length;
 		return html`
 			<div class="bar">
-				<span>预计 ${v.estimated_tokens.toLocaleString()}${v.window ? " / " + v.window.toLocaleString() : ""} tokens · ${v.count} 条 · ${count} 个工具</span>
+				<span>${tr("预计", "Estimated")} ${v.estimated_tokens.toLocaleString()}${v.window ? " / " + v.window.toLocaleString() : ""} tokens · ${v.count} ${tr("条 ·", "messages ·")} ${count} ${tr("个工具", "tools")}</span>
 				${
 					tools
-						? html`<span>勾选的工具将从模型目录排除</span>`
+						? html`<span>${tr("勾选的工具将从模型目录排除", "Checked tools will be excluded from the model’s tool list.")}</span>`
 						: html`
-					<button @click=${() => this.edit(null)} ?disabled=${this.busy}>＋ 添加消息</button>
-					<span class="spacer"></span><span>勾选排除 · ${v.rows.filter((r) => r.excluded).length} 条</span>`
+					<button @click=${() => this.edit(null)} ?disabled=${this.busy}>${tr("＋ 添加消息", "+ Add message")}</button>
+					<span class="spacer"></span><span>${tr("勾选排除 ·", "Check to exclude ·")} ${v.rows.filter((r) => r.excluded).length} ${tr("条", "messages")}</span>`
 				}
 			</div>
 			<div class="scroll">
@@ -469,21 +472,21 @@ class PrompterEditor extends PluginElement {
 							this.stage({ op: "tool", key: t.name, value: e.target.checked });
 						}}>${t.name}</label>
 					<span class="muted">${t.description}</span>
-					<details><summary>参数</summary><pre>${stringify(t.parameters)}</pre></details>
+					<details><summary>${tr("参数", "Arguments")}</summary><pre>${stringify(t.parameters)}</pre></details>
 				</div>`,
 							)
 						: this.renderRows()
 				}
 			</div>
-			${v.invalidated ? html`<div class="note">应用后旧摘要失效，将按修改后的历史重新计算。</div>` : null}
+			${v.invalidated ? html`<div class="note">${tr("应用后旧摘要失效，将按修改后的历史重新计算。", "Applying changes invalidates the existing summary. It will be recalculated from the edited history.")}</div>` : null}
 			${
 				dirty || this.redo.length
 					? html`<footer>
-				<button ?disabled=${!dirty || this.busy} @click=${() => this.run(() => this.preview(this.steps.slice(0, -1), [...this.redo, this.steps.at(-1)]))}>撤销</button>
-				<button ?disabled=${!this.redo.length || this.busy} @click=${() => this.run(() => this.preview([...this.steps, this.redo.at(-1)], this.redo.slice(0, -1)))}>重做</button>
-				<button ?disabled=${this.busy} @click=${() => this.discard()}>放弃</button>
+				<button ?disabled=${!dirty || this.busy} @click=${() => this.run(() => this.preview(this.steps.slice(0, -1), [...this.redo, this.steps.at(-1)]))}>${tr("撤销", "Undo")}</button>
+				<button ?disabled=${!this.redo.length || this.busy} @click=${() => this.run(() => this.preview([...this.steps, this.redo.at(-1)], this.redo.slice(0, -1)))}>${tr("重做", "Redo")}</button>
+				<button ?disabled=${this.busy} @click=${() => this.discard()}>${tr("放弃", "Discard")}</button>
 				<span class="spacer"></span>
-				<button class="primary" ?disabled=${!dirty || this.busy} @click=${() => this.commit()}>应用修改</button>
+				<button class="primary" ?disabled=${!dirty || this.busy} @click=${() => this.commit()}>${tr("应用修改", "Apply changes")}</button>
 			</footer>`
 					: null
 			}
@@ -510,15 +513,15 @@ class PrompterEditor extends PluginElement {
 							const form = this.form;
 							await this.preview(this.steps, this.redo, true);
 							this.form = form;
-						})}>按最新记录复核</button>
-					<button @click=${() => this.discard()}>放弃并刷新</button></div>`
+						})}>${tr("按最新记录复核", "Review latest events")}</button>
+					<button @click=${() => this.discard()}>${tr("放弃并刷新", "Discard and refresh")}</button></div>`
 						: null
 				}
 			</div>`
 					: null
 			}
 			${this.notice ? html`<div class="note" role="status">${this.notice}</div>` : null}
-			${this.form ? this.renderForm() : this.view ? this.renderView() : this.busy ? html`<div class="note">正在读取上下文…</div>` : null}
+			${this.form ? this.renderForm() : this.view ? this.renderView() : this.busy ? html`<div class="note">${tr("正在读取上下文…", "Loading context…")}</div>` : null}
 		`;
 	}
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { newChat, selectSession, state } from "./store.js";
+import { closeIdleTabs, newChat, selectSession, state } from "./store.js";
 
 function setup(t) {
 	const previous = globalThis.LiteHarness;
@@ -102,4 +102,20 @@ test("rapidly reopening the same version shares an in-flight image read", async 
 	assert.deepEqual(reads, [["facts", undefined]]);
 	assert.equal(state.messages[0].text, id);
 	assert.equal(state.loading.messages, false);
+});
+
+test("close all retains active work and never removes session records", async t => {
+	const { id } = setup(t);
+	state.tabs = [id, "other", ""];
+	state.sessionId = id;
+	state.turns.set("s:" + id, { status: "streaming", key: "s:" + id });
+	t.after(() => state.turns.clear());
+	await closeIdleTabs();
+	assert.deepEqual(state.tabs, [id]);
+	assert.equal(state.sessionId, id);
+	state.turns.clear();
+	await closeIdleTabs();
+	assert.deepEqual(state.tabs, []);
+	assert.equal(state.sessionId, "");
+	assert.equal(state.sessions[0].session_id, id);
 });

@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lite Harness — 轻量、可扩展的 Harness 框架</title>
+  <meta name="description" content="对话、调用工具、派子代理、看 Git diff。Lite Harness 的全部能力都来自插件。">
+  <meta name="theme-color" content="#ffffff" id="themeColor">
+  <meta name="color-scheme" content="light dark">
+  <link rel="canonical" href="https://liteharness.traesite.cn/zh-CN/">
+  <link rel="alternate" hreflang="en" href="https://liteharness.traesite.cn/">
+  <link rel="alternate" hreflang="zh-CN" href="https://liteharness.traesite.cn/zh-CN/">
+  <link rel="alternate" hreflang="x-default" href="https://liteharness.traesite.cn/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Lite Harness">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:title" content="Lite Harness — 轻量、可扩展的 Harness 框架">
+  <meta property="og:description" content="对话、调用工具、派子代理、看 Git diff。Lite Harness 的全部能力都来自插件。">
+  <meta property="og:image" content="https://liteharness.traesite.cn/assets/screenshots/workspace-zh.png">
+  <meta property="og:url" content="https://liteharness.traesite.cn/zh-CN/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../assets/logo-l-core.svg" type="image/svg+xml">
+  <script src="../theme.js"></script>
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../main.js" defer></script>
+</head>
+<body id="top" class="page-index">
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html"><img class="brand-mark" src="../assets/logo-l-core.svg" alt="">Lite Harness</a>
+      <div class="header-actions">
+        <nav class="nav" id="nav" aria-label="主导航">
+          <a href="index.html#features" aria-current="page">项目介绍</a>
+          <a href="index.html#start">快速开始</a>
+          <a href="architecture.html">架构</a>
+          <a href="examples.html">案例</a>
+          <a class="nav-github" href="https://github.com/Alphazer01214/lite-harness">GitHub ↗</a>
+        </nav>
+        <a class="language" hreflang="en" lang="en" href="../index.html">English</a>
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换深浅色" title="切换深浅色">
+          <span class="theme-icon theme-icon-sun" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="3.1"></circle><path d="M8 1.4v1.4M8 13.2v1.4M1.4 8h1.4M13.2 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1"></path></svg>
+          </span>
+          <span class="theme-icon theme-icon-moon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8 5.6 5.6 0 1 0 13.2 9.6Z"></path></svg>
+          </span>
+        </button>
+        <button class="nav-toggle" id="navToggle" type="button" aria-expanded="false" aria-controls="nav">菜单</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="hero-bg" aria-hidden="true"></div>
+      <div class="container hero-inner">
+        <h1>轻量、可扩展的<br><span class="grad">Harness 框架</span></h1>
+        <p class="lead">对话、调用工具、派子代理、看 Git diff。<br class="desktop-break">Lite Harness 的全部能力都来自插件。</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/Alphazer01214/lite-harness/releases/latest">下载 Lite Harness ↓</a>
+        </div>
+        <p class="hero-meta">Windows、macOS 和 Linux 网页版 · Windows 桌面版</p>
+        <div class="tour" id="preview">
+          <div class="tour-switch" role="group" aria-label="选择工作区视图">
+            <button type="button" data-view="workspace" aria-pressed="true">对话与 Git</button>
+            <button type="button" data-view="map" aria-pressed="false">代码地图</button>
+            <button type="button" data-view="plugins" aria-pressed="false">插件设置</button>
+          </div>
+          <figure class="preview-shot" data-panel="workspace">
+            <button class="shot-btn" type="button" data-full="../assets/screenshots/workspace-zh.png" data-caption="在代码差异旁查看超时配置的影响范围。">
+              <img width="1440" height="900" fetchpriority="high" src="../assets/screenshots/workspace-zh.png" alt="在代码差异旁查看超时配置的影响范围。">
+            </button>
+          </figure>
+          <figure class="preview-shot" data-panel="map" hidden>
+            <button class="shot-btn" type="button" data-full="../assets/screenshots/map-zh.png" data-caption="追踪 FetchFeed 的三个调用方并选择修改目标。">
+              <img width="1440" height="900" loading="lazy" src="../assets/screenshots/map-zh.png" alt="追踪 FetchFeed 的三个调用方并选择修改目标。">
+            </button>
+          </figure>
+          <figure class="preview-shot" data-panel="plugins" hidden>
+            <button class="shot-btn" type="button" data-full="../assets/screenshots/plugins-zh.png" data-caption="查看插件能力并直接调整配置。">
+              <img width="1440" height="900" loading="lazy" src="../assets/screenshots/plugins-zh.png" alt="查看插件能力并直接调整配置。">
+            </button>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="features">
+      <div class="container">
+        <div class="section-head"><h2>Lite Harness 的能力</h2></div>
+        <div class="feature-grid">
+          <article class="feature-card"><span class="feature-index">01</span><h3>本机工作区</h3><p>工作区与配置留在本机，接入你选择的模型端点。</p></article>
+          <article class="feature-card"><span class="feature-index">02</span><h3>模型自由配置</h3><p>支持 OpenAI 兼容端点，可管理供应商、拉取模型并检查连通性。</p></article>
+          <article class="feature-card"><span class="feature-index">03</span><h3>工作区与桌面工具</h3><p>读写和搜索文件、运行命令与 Python；支持浏览器自动化，Windows 还可操作桌面。</p></article>
+          <article class="feature-card"><span class="feature-index">04</span><h3>Git 状态与 Diff</h3><p>查看文件变更和逐行 diff，管理本地分支；Git 操作限定在本机。</p></article>
+          <article class="feature-card"><span class="feature-index">05</span><h3>操作规则与确认</h3><p>可选 Sandbox 为选定的工具操作设置规则：放行、确认、修改或拒绝，并记录裁决。</p></article>
+          <article class="feature-card"><span class="feature-index">06</span><h3>会话过程可追溯</h3><p>查看消息、工具调用、Facts 和真实 token 用量；支持筛选、复制与导出。</p></article>
+          <article class="feature-card"><span class="feature-index">07</span><h3>长任务有计划</h3><p>跟踪任务步骤与进度；长会话自动压缩上下文，原始记录仍保留。</p></article>
+          <article class="feature-card"><span class="feature-index">08</span><h3>子代理与插件 SDK</h3><p>独立子会话分担任务；用 Go + pluginsdk 写进程外插件，注册 capability.method 接入。</p></article>
+        </div>
+      </div>
+    </section>
+    <section class="section" id="start">
+      <div class="container start-grid">
+        <div class="start-copy">
+          <p class="eyebrow">快速开始</p>
+          <h2>第一次对话</h2>
+          <ol class="steps">
+            <li><span>01</span><div><strong>启动应用</strong><p>完整解压发行包，保留同级 plugins/ 目录。Windows 双击 lite-harness.exe，也可以运行独立服务，访问 <a href="http://127.0.0.1:2333/">127.0.0.1:2333</a>。</p></div></li>
+            <li><span>02</span><div><strong>接入模型</strong><p>打开「设置 → 插件 → llm-openai」，填写兼容 OpenAI 的端点地址和所需密钥，选择默认模型。</p></div></li>
+            <li><span>03</span><div><strong>选择工作区</strong><p>在左侧栏添加已有目录。试着让 Agent 追踪一次请求，并列出阅读过的文件。</p></div></li>
+          </ol>
+        </div>
+        <div class="build">
+          <h3>从源码构建</h3>
+          <div class="terminal">
+          <div class="terminal-tabs">
+            <button class="tab is-active" type="button" data-tab="unix" role="tab" aria-selected="true">macOS / Linux</button>
+            <button class="tab" type="button" data-tab="win" role="tab" aria-selected="false">Windows</button>
+            <button class="copy" type="button">复制</button>
+          </div>
+          <pre class="term is-active" id="term-unix"><code><span class="prompt">$ </span>git clone https://github.com/Alphazer01214/lite-harness.git
+<span class="prompt">$ </span>cd lite-harness
+<span class="prompt">$ </span>bash scripts/build.sh
+<span class="prompt">$ </span>./dist/lite-harness-server
+<span class="comment"># open http://127.0.0.1:2333</span></code></pre>
+          <pre class="term" id="term-win"><code><span class="prompt">$ </span>git clone https://github.com/Alphazer01214/lite-harness.git
+<span class="prompt">$ </span>cd lite-harness
+<span class="prompt">$ </span>powershell -File scripts\build.ps1
+<span class="prompt">$ </span>.\dist\lite-harness-server.exe
+<span class="comment"># open http://127.0.0.1:2333</span></code></pre>
+        </div>
+
+          <p class="dev-note">Windows 桌面应用需要 WebView2。</p>
+        </div>
+      </div>
+    </section>
+    <section class="section section-alt" id="plugin-sdk">
+      <div class="container start-grid" id="stack">
+        <div class="start-copy">
+          <p class="eyebrow">插件 SDK</p>
+          <h2>一个插件，一个进程</h2>
+          <p>Go Host 启动插件并路由调用。每个插件都可以提供工具、拦截请求或挂载 Web Component。</p>
+          <p>示例注册 greeting.hello 方法。配套编写 plugin.json 清单，将可执行文件安装到插件目录。</p>
+          <p class="dev-note"><a href="https://github.com/Alphazer01214/lite-harness/blob/main/README.zh-CN.md#插件-sdk">完整 SDK 示例 ↗</a> · <a href="architecture.html">了解路由机制 →</a></p>
+        </div>
+        <div class="terminal">
+          <div class="terminal-tabs"><span class="sdk-file">plugins/greeting/main.go</span></div>
+          <pre class="term is-active"><code>package main
+
+import (
+    "context"
+    "encoding/json"
+
+    "github.com/Alphazer01214/lite-harness/pluginsdk"
+)
+
+func main() {
+    p := pluginsdk.NewPlugin("greeting")
+    p.Register("greeting", "hello", func(
+        _ context.Context, _ *pluginsdk.Request,
+    ) (json.RawMessage, error) {
+        return json.RawMessage(`{"message":"Hello from Lite Harness"}`), nil
+    })
+    if err := p.Serve(); err != nil {
+        panic(err)
+    }
+}</code></pre>
+        </div>
+      </div>
+    </section>
+    <section class="section">
+      <div class="container">
+        <div class="section-head"><p class="eyebrow">演示录像</p><h2>让 Agent 解释自己的 Host</h2></div>
+        <div id="demo" class="demo-player">
+          <video controls playsinline preload="metadata" width="1920" height="1080" poster="../assets/demo/poster.jpg" aria-label="Lite Harness Host 是如何工作的（中文字幕）" src="../assets/demo/lite-harness.mp4">
+            <a href="../assets/demo/lite-harness.mp4">下载演示视频</a>
+          </video>
+          <div class="demo-chapters" role="group" aria-label="跳转到视频章节">
+            <button type="button" data-time="0" aria-current="true"><span>00:00</span>概览</button>
+            <button type="button" data-time="2.5"><span>00:02</span>构建</button>
+            <button type="button" data-time="6.5"><span>00:06</span>模型配置</button>
+            <button type="button" data-time="21"><span>00:21</span>提问</button>
+            <button type="button" data-time="26"><span>00:26</span>阅读源码</button>
+            <button type="button" data-time="34"><span>00:34</span>Host 实现</button>
+            <button type="button" data-time="46"><span>00:46</span>用量</button>
+          </div>
+        </div>
+        <p class="hero-meta">00:52 · DeepSeek V4.1 Flash · 含加速片段　<a href="../assets/demo/lite-harness.mp4" download>下载演示视频 ↓</a></p>
+
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div class="footer-brand">
+        <img src="../assets/logo-l-core.svg" width="34" height="34" alt="">
+        <p>用 Go 编写的轻量级 Harness 框架。</p>
+      </div>
+      <div class="footer-links">
+        <h4>项目</h4>
+        <a href="https://github.com/Alphazer01214/lite-harness">GitHub ↗</a>
+        <a href="https://github.com/Alphazer01214/lite-harness/releases/latest">下载发行版</a>
+        <a href="index.html#preview">界面预览</a>
+        <a href="examples.html">案例</a>
+      </div>
+      <div class="footer-links">
+        <h4>开发者</h4>
+        <a href="index.html#plugin-sdk">插件 SDK</a>
+        <a href="architecture.html">架构</a>
+        <a href="https://github.com/Alphazer01214/lite-harness/tree/main/plugins">插件目录</a>
+        <a href="https://github.com/Alphazer01214/lite-harness/issues">反馈问题</a>
+      </div>
+    </div>
+    <div class="container footer-bottom"><span>© 2026 Lite Harness</span><a href="#top">返回顶部 ↑</a></div>
+  </footer>
+  <dialog class="lightbox" id="lightbox" aria-label="截图预览">
+    <button class="lightbox-close" type="button" aria-label="关闭">×</button>
+    <img id="lightboxImg" alt="">
+    <p id="lightboxCaption"></p>
+  </dialog>
+</body>
+</html>

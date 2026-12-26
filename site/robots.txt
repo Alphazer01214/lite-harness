@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://liteharness.traesite.cn/sitemap.xml

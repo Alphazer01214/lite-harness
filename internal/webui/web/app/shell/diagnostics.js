@@ -1,3 +1,5 @@
+import { t } from "../i18n/index.js";
+import { watchPreferences } from "../preferences.js";
 import { LitElement, css, html, repeat } from "/platform/ui/lit.js";
 
 export class LaDiagnostics extends LitElement {
@@ -103,23 +105,24 @@ export class LaDiagnostics extends LitElement {
 
 	constructor() {
 		super();
+		watchPreferences(this);
 		this.items = [];
 		this.open = false;
 	}
 
 	render() {
 		return html`
-			<div class="panel" role="region" aria-label="诊断">
+			<div class="panel" role="region" aria-label=${t("diagnostics")}>
 				<div class="header">
-					<strong>诊断</strong>
+					<strong>${t("diagnostics")}</strong>
 					<div>
-						<span>非模态</span>
-						<button class="close" type="button" aria-label="关闭诊断面板" @click=${() => this.dispatchEvent(new CustomEvent("la-close-diagnostics", { bubbles: true, composed: true }))}>×</button>
+						<span>${t("nonModal")}</span>
+						<button class="close" type="button" aria-label=${t("closeDiagnostics")} @click=${() => this.dispatchEvent(new CustomEvent("la-close-diagnostics", { bubbles: true, composed: true }))}>×</button>
 					</div>
 				</div>
 				<ul>
 					${this.items.length === 0
-						? html`<li class="empty">暂无诊断信息</li>`
+						? html`<li class="empty">${t("noDiagnostics")}</li>`
 						: repeat(this.items, (item) => `${item.plugin ?? ""}\u0000${item.path ?? ""}\u0000${item.code ?? ""}`, (item) => html`
 							<li>
 								<strong>${item.plugin || "Host"}</strong>

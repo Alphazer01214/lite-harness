@@ -34,13 +34,24 @@ type Server struct {
 // Close waits for the plugins and the HTTP server to stop.
 func (s *Server) Close() { s.close() }
 
+const releasesURL = "https://github.com/Alphazer01214/lite-harness/releases"
+
 // Start binds the listener before launching any plugins. Port zero lets the
 // operating system choose the port without a separate availability check.
 func Start(address, version string) (*Server, error) {
-	return start(address, version, pluginsDir())
+	return start(address, version, pluginsDir(), "")
 }
 
-func start(address, version, pluginDir string) (*Server, error) {
+// StartDesktop keeps interface preferences independent of the dynamic loopback port.
+func StartDesktop(address, version string) (*Server, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return nil, err
+	}
+	return start(address, version, pluginsDir(), filepath.Join(dir, "Lite Harness", "interface.json"))
+}
+
+func start(address, version, pluginDir, preferencesPath string) (*Server, error) {
 	logOut, closeLog := setupLogOutput()
 	logf := func(level, format string, args ...any) {
 		logLine(logOut, level, format, args...)
@@ -70,6 +81,10 @@ func start(address, version, pluginDir string) (*Server, error) {
 	h.SetTraceFunc(traceTo(logOut, traceMode()))
 
 	uiServer := webui.NewServer(registry, h)
+	uiServer.SetAppInfo(webui.AppInfo{Version: version, ReleasesURL: releasesURL})
+	if preferencesPath != "" {
+		uiServer.SetDesktopPreferences(preferencesPath)
+	}
 	uiServer.SetLogFunc(func(format string, args ...any) {
 		logf("INFO", format, args...)
 	})

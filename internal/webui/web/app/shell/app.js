@@ -1,21 +1,25 @@
+import { t, stateLabel } from "../i18n/index.js";
+import { watchPreferences, initPreferences } from "../preferences.js";
 import { ContextProvider, LitElement, css, html } from "/platform/ui/lit.js";
 import { bridgeContext } from "/platform/ui/context.js";
 import { bridge } from "../bridge/instance.js";
 import { AppStore, mountKey } from "../stores/app.js";
 import { MountRegistry } from "./mount-registry.js";
-import { THEME_EVENT, currentTheme, initTheme, toggleTheme } from "./theme.js";
+import { THEME_EVENT, currentTheme, toggleTheme } from "./theme.js";
 import "./topbar.js";
 import "./slot.js";
 import "./resizer.js";
 import "./diagnostics.js";
-import "./plugin-center.js";
+import "./settings-center.js";
+import "./version-popover.js";
 
 class LaApp extends LitElement {
 	static properties = {
 		status: { state: true },
 		panel: { state: true },
-		pluginDrawerOpen: { state: true },
+		settingsOpen: { state: true },
 		diagnosticsOpen: { state: true },
+		versionOpen: { state: true },
 		theme: { state: true },
 	};
 
@@ -104,11 +108,13 @@ class LaApp extends LitElement {
 
 	constructor() {
 		super();
+		watchPreferences(this);
 		this.status = bridge.status;
 		this.panel = "center";
-		this.pluginDrawerOpen = false;
+		this.settingsOpen = false;
 		this.diagnosticsOpen = false;
-		this.theme = initTheme();
+		this.versionOpen = false;
+		this.theme = currentTheme();
 		this.store = new AppStore();
 		this.registry = new MountRegistry();
 		this.onAutostart = (plugin) => this.#managePlugin(plugin, "autostart");
@@ -157,7 +163,11 @@ class LaApp extends LitElement {
 
 	#onKeyDown = (event) => {
 		if (event.key !== "Escape") return;
-		if (this.pluginDrawerOpen) return;
+		if (this.versionOpen) {
+			this.versionOpen = false;
+			return;
+		}
+		if (this.settingsOpen) return;
 		if (this.diagnosticsOpen) {
 			this.diagnosticsOpen = false;
 		} else if (!event.defaultPrevented && !event.isComposing && this.panel !== "center" &&
@@ -167,10 +177,15 @@ class LaApp extends LitElement {
 	};
 
 	#onDocumentClick = (event) => {
-		if (!this.diagnosticsOpen) return;
+		if (!this.diagnosticsOpen && !this.versionOpen) return;
 		const path = event.composedPath?.() || [];
-		if (path.some((node) => node?.tagName === "LA-DIAGNOSTICS" || node?.tagName === "LA-TOPBAR")) return;
-		this.diagnosticsOpen = false;
+		const inTopbar = path.some((node) => node?.tagName === "LA-TOPBAR");
+		if (this.diagnosticsOpen && !path.some((node) => node?.tagName === "LA-DIAGNOSTICS") && !inTopbar) {
+			this.diagnosticsOpen = false;
+		}
+		if (this.versionOpen && !path.some((node) => node?.tagName === "LA-VERSION-POPOVER") && !inTopbar) {
+			this.versionOpen = false;
+		}
 	};
 
 	#dispatchUI(frame) {
@@ -197,7 +212,9 @@ class LaApp extends LitElement {
 	async #refresh({ resync = false } = {}) {
 		try {
 			// The HTTP listener can be ready before plugin routes are registered.
-			const payload = await this.#waitForSettled(await bridge.bootstrap());
+			const initial = await bridge.bootstrap();
+			initPreferences(initial.app?.desktop);
+			const payload = await this.#waitForSettled(initial);
 			this.store.setBootstrap(payload);
 			this.#notice = "";
 			if (resync) await this.#resyncSlots();
@@ -220,7 +237,7 @@ class LaApp extends LitElement {
 			payload = null;
 		}
 		if (!response.ok) {
-			throw new Error(payload?.error?.message || `管理请求失败：HTTP ${response.status}`);
+			throw new Error(payload?.error?.message || t("httpError", { status: response.status }));
 		}
 		return payload;
 	}
@@ -242,8 +259,8 @@ class LaApp extends LitElement {
 	async #managePlugin(plugin, action) {
 		if (!plugin?.name) return;
 		const saving = action === "autostart";
-		const label = saving ? "保存自启动设置" : action === "start" ? "启动" : "停止";
-		this.store.setActionStatus(`${label} ${plugin.name}…`, "info");
+		const params = { name: plugin.name };
+		this.store.setActionStatus(() => t("action." + action, params), "info", plugin.name);
 		try {
 			const response = await fetch(`/bridge/plugins/${encodeURIComponent(plugin.name)}/${action}`, {
 				method: "POST",
@@ -254,23 +271,23 @@ class LaApp extends LitElement {
 			if (action === "start") payload = await this.#waitForSettled(payload, plugin.name);
 			if (payload) this.store.setBootstrap(payload);
 			if (saving) {
-				this.store.setActionStatus(`${plugin.name} 已${plugin.autostart ? "关闭" : "开启"}自启动，下次启动服务时生效`, "success");
+				this.store.setActionStatus(() => t(plugin.autostart ? "autoOff" : "autoOn", params), "success", plugin.name);
 				return;
 			}
 			await this.#resyncSlots();
 			const state = payload?.plugins?.find((entry) => entry.name === plugin.name)?.state;
 			if (action === "start" && state !== "active") {
-				this.store.setActionStatus(`${plugin.name} 启动未完成（${state || "unknown"}），请稍后刷新`, "error");
+				this.store.setActionStatus(() => t("incomplete", { ...params, state: stateLabel(state) || t("unknown") }), "error", plugin.name);
 				return;
 			}
-			this.store.setActionStatus(`${plugin.name} 已${action === "start" ? "启动" : "停止"}`, "success");
+			this.store.setActionStatus(() => t(action === "start" ? "started" : "stopped", params), "success", plugin.name);
 		} catch (error) {
-			this.store.setActionStatus(error instanceof Error ? error.message : String(error), "error");
+			this.store.setActionStatus(error instanceof Error ? error.message : String(error), "error", plugin.name);
 		}
 	}
 
 	async #rescan() {
-		this.store.setActionStatus("正在重新扫描插件目录…", "info");
+		this.store.setActionStatus(() => t("scanning"), "info");
 		try {
 			const response = await fetch("/bridge/plugins/rescan", {
 				method: "POST",
@@ -279,21 +296,29 @@ class LaApp extends LitElement {
 			const payload = await this.#parseManagement(response);
 			this.store.setBootstrap(payload);
 			await this.#resyncSlots();
-			this.store.setActionStatus(`扫描完成，共 ${payload.plugins?.length || 0} 个插件`, "success");
+			this.store.setActionStatus(() => t("scanned", { n: payload.plugins?.length || 0 }), "success");
 		} catch (error) {
 			this.store.setActionStatus(error instanceof Error ? error.message : String(error), "error");
 		}
 	}
 
-	#togglePlugins() {
+	#toggleSettings() {
 		this.diagnosticsOpen = false;
-		this.pluginDrawerOpen = !this.pluginDrawerOpen;
+		this.versionOpen = false;
+		this.settingsOpen = !this.settingsOpen;
 	}
 
 	#toggleDiagnostics() {
 		if (this.store.diagnostics().length === 0) return;
-		this.pluginDrawerOpen = false;
+		this.settingsOpen = false;
+		this.versionOpen = false;
 		this.diagnosticsOpen = !this.diagnosticsOpen;
+	}
+
+	#toggleVersion() {
+		this.settingsOpen = false;
+		this.diagnosticsOpen = false;
+		this.versionOpen = !this.versionOpen;
 	}
 
 	#onResize(event) {
@@ -309,44 +334,51 @@ class LaApp extends LitElement {
 		return html`
 			<la-topbar
 				.status=${this.status}
-				.pluginCount=${store.plugins.length}
 				.diagnosticCount=${diagnostics.length}
-				.drawerOpen=${this.pluginDrawerOpen}
+				.drawerOpen=${this.settingsOpen}
 				.diagnosticsOpen=${this.diagnosticsOpen}
+				.versionOpen=${this.versionOpen}
 				.theme=${this.theme}
-				@la-toggle-plugins=${() => this.#togglePlugins()}
+				@la-toggle-settings=${() => this.#toggleSettings()}
 				@la-toggle-diagnostics=${() => this.#toggleDiagnostics()}
+				@la-toggle-version=${() => this.#toggleVersion()}
 				@la-toggle-theme=${() => { this.theme = toggleTheme(); }}
 			></la-topbar>
 			${this.#notice ? html`<div class="notice">${this.#notice}</div>` : null}
-			<nav class="panels" aria-label="切换工作区面板">
-				${[["left", "左侧栏"], ["center", "主视图"], ["right", "右侧栏"]].map(([side, label]) => html`
+			<nav class="panels" aria-label=${t("panels")}>
+				${[["left", t("left")], ["center", t("center")], ["right", t("right")]].map(([side, label]) => html`
 					<button aria-pressed=${this.panel === side} @click=${() => { this.panel = side; }}>${label}</button>
 				`)}
 			</nav>
 			<div class="workspace" style=${workspaceStyle} @la-show-center=${() => { this.panel = "center"; }}>
-				<la-slot class="slot-left ${this.panel === "left" ? "current" : ""}" slot-name="left" .mounts=${store.mountsForSlot("left")} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
+				<la-slot class="slot-left ${this.panel === "left" ? "current" : ""}" slot-name="left" .mounts=${store.mountsForSlot("left")} .registry=${this.registry} .plugins=${store.plugins} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
 				<la-resizer side="left" .width=${store.leftWidth} @la-resize=${(event) => this.#onResize(event)}></la-resizer>
-				<la-slot class="slot-center ${this.panel === "center" ? "current" : ""}" slot-name="center" .mounts=${store.mountsForSlot("center")} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
+				<la-slot class="slot-center ${this.panel === "center" ? "current" : ""}" slot-name="center" .mounts=${store.mountsForSlot("center")} .registry=${this.registry} .plugins=${store.plugins} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
 				<la-resizer side="right" .width=${store.rightWidth} @la-resize=${(event) => this.#onResize(event)}></la-resizer>
-				<la-slot class="slot-right ${this.panel === "right" ? "current" : ""}" slot-name="right" .mounts=${store.mountsForSlot("right")} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
+				<la-slot class="slot-right ${this.panel === "right" ? "current" : ""}" slot-name="right" .mounts=${store.mountsForSlot("right")} .registry=${this.registry} .plugins=${store.plugins} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
 			</div>
-			<la-slot class="slot-bottom ${bottomMounts.length ? "has-mounts" : ""}" slot-name="bottom" .mounts=${bottomMounts} .registry=${this.registry} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
-			<la-plugin-center
+			<la-slot class="slot-bottom ${bottomMounts.length ? "has-mounts" : ""}" slot-name="bottom" .mounts=${bottomMounts} .registry=${this.registry} .plugins=${store.plugins} .onDiagnostic=${(diagnostic) => store.addLocalDiagnostic(diagnostic)}></la-slot>
+			<la-settings-center
 				.store=${store}
-				.open=${this.pluginDrawerOpen}
+				.open=${this.settingsOpen}
 				.onStart=${this.onStart}
 				.onStop=${this.onStop}
 				.onAutostart=${this.onAutostart}
 				.onRescan=${this.onRescan}
-				@la-close-plugins=${() => { this.pluginDrawerOpen = false; }}
-			></la-plugin-center>
+				@la-close-settings=${() => { this.settingsOpen = false; }}
+			></la-settings-center>
 			<la-diagnostics
 				.items=${diagnostics}
 				.open=${this.diagnosticsOpen}
 				?hidden=${!this.diagnosticsOpen}
 				@la-close-diagnostics=${() => { this.diagnosticsOpen = false; }}
 			></la-diagnostics>
+			<la-version-popover
+				id="la-version-popover"
+				.app=${store.app}
+				?hidden=${!this.versionOpen}
+				@la-close-version=${() => { this.versionOpen = false; }}
+			></la-version-popover>
 		`;
 	}
 }

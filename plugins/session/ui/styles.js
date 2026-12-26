@@ -382,7 +382,8 @@ export const CHAT_STYLES = css`${BASE}
 	background: transparent;
 	color: var(--la-muted);
 }
-.tab-add:hover { background: var(--la-hover); color: var(--la-text); }
+.tab-add:disabled { opacity: .4; cursor: default; }
+.tab-add:hover:not(:disabled) { background: var(--la-hover); color: var(--la-text); }
 .head {
 	display: flex;
 	align-items: center;
@@ -402,14 +403,6 @@ export const CHAT_STYLES = css`${BASE}
 	font-weight: 600;
 	letter-spacing: -.01em;
 }
-.head-usage {
-	flex: none;
-	text-align: right;
-	font-size: 11px;
-	font-variant-numeric: tabular-nums;
-	color: var(--la-muted);
-}
-.head-usage > :first-child { color: var(--la-text); font-weight: 600; }
 .head-meta {
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -833,6 +826,32 @@ export const CHAT_STYLES = css`${BASE}
 .tool-expand:hover { background: var(--la-hover); }
 .tool-empty { color: var(--la-faint); font-size: 12px; }
 .msg.tool-orphan .tool-card { margin-top: 0; }
+.execution { min-width: 0; color: var(--la-muted); }
+.execution > summary {
+	display: flex; align-items: center; gap: 7px; width: fit-content; cursor: pointer;
+	list-style: none; font-size: 12px; line-height: 24px; user-select: none;
+}
+.execution > summary::-webkit-details-marker { display: none; }
+.execution > summary:hover { color: var(--la-text); }
+.execution > summary svg { transition: transform .15s; }
+.execution[open] > summary svg { transform: rotate(90deg); }
+.execution .pending { color: var(--la-accent-strong); }
+.execution .error { color: var(--la-danger); }
+.steps { margin: 6px 0 0 6px; padding-left: 14px; border-left: 1px solid var(--la-border); }
+.steps .body { width: 100%; font-size: 13px; }
+.steps .tool-group { margin: 0; gap: 1px; }
+.steps .tool-card, .msg.assistant .reasoning { background: transparent; border: none; margin: 0; }
+.steps .tool-head, .msg.assistant .reasoning summary {
+	padding: 5px 6px; font-size: 12px; background: transparent; font-weight: 400; border-radius: 6px;
+}
+.steps .tool-head:hover, .msg.assistant .reasoning summary:hover { background: var(--la-hover); }
+.steps .tool-icon { width: 16px; height: 16px; border: none; background: none; }
+.steps .tool-status.ok { background: none; color: var(--la-muted); }
+.steps .tool-body { border: none; padding: 6px; color: var(--la-text); }
+.steps .tool-section { min-width: 0; }
+.steps .tool-card, .steps .tool-head { min-width: 0; }
+.steps .tool-name { max-width: 36%; }
+
 .draft-status { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--la-muted); font-size: 12px; }
 .draft.stopped .draft-status { color: var(--la-warning); }
 .draft.error .draft-status { color: var(--la-danger); }
@@ -1124,6 +1143,7 @@ export const TRACE_STYLES = css`${BASE}
 .head .icon-button { margin-left: auto; }
 .filters {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 2px;
 	flex: none;
 	margin: 10px 12px 8px;
@@ -1132,7 +1152,9 @@ export const TRACE_STYLES = css`${BASE}
 	background: var(--la-layer-strong);
 }
 .filter {
-	flex: 1;
+	flex: 1 0 auto;
+	white-space: nowrap;
+	padding: 0 4px;
 	height: 26px;
 	border: none;
 	border-radius: 7px;
@@ -1147,6 +1169,7 @@ export const TRACE_STYLES = css`${BASE}
 }
 .selection-bar {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
 	flex: none;
@@ -1155,13 +1178,13 @@ export const TRACE_STYLES = css`${BASE}
 	color: var(--la-muted);
 	font-size: 11px;
 }
-.select-all { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.select-all { white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .select-all-box, .select-box { width: 14px; height: 14px; margin: 0; accent-color: var(--la-accent); cursor: pointer; }
 .selection-count { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .selection-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .text-button, .export-button {
 	height: 26px;
-	padding: 0 8px;
+	padding: 0 6px;
 	border: 1px solid var(--la-border);
 	border-radius: 7px;
 	background: var(--la-panel);

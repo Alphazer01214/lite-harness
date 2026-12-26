@@ -106,6 +106,7 @@ Fact 的 `role` 为 `host`，`meta` 包含 `items`、`note` 和 `turn_id`。
 
 最新 `plan` Fact 由 Prompter 注入模型上下文。
 Agent UI 提供 `agent-plan` 组件，挂载在 bottom slot。
+计划面板、状态标签和设置表单跟随[平台界面语言](../../ARCHITECTURE.md#插件界面国际化)。计划条目、备注和模型指令保留原文。
 入口是按钮而不是常驻列表，与子代理 / MCP 面板一致：
 
 - 有活动计划时，Host 顶栏显示「任务计划」按钮。

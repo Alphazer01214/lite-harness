@@ -369,6 +369,10 @@ kbd {
   color: var(--warning);
 }
 #multi {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
   min-width: 32px;
   width: auto;
   padding-inline: 8px;
@@ -1592,8 +1596,25 @@ dialog.reader .source-code { font-size: 13px; line-height: 1.65; }
   outline: none;
 }
 .search-dialog .modal-content {
-  height: min(520px, 66vh);
+  height: min(560px, 68vh);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 10px;
+  overflow: hidden;
 }
+.search-dialog .searchbox { flex: none; margin: 0; }
+.search-filters, .search-page { display: flex; align-items: center; gap: 8px; }
+.search-filters select {
+  min-width: 0; flex: 1; padding: 6px 8px; border: 1px solid var(--border);
+  font: inherit; color: var(--fg); background: var(--raised);
+}
+.search-filters #pkg-filter { flex: 2; }
+.search-page { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#hit-count { margin-right: auto; }
+#hits { overflow: auto; min-height: 0; overscroll-behavior: contain; }
+#send-error { color: var(--danger); }
+
 .scope-item + .scope-item {
   padding-top: 14px;
   border-top: 1px solid var(--line);
@@ -1682,6 +1703,40 @@ dialog.reader .source-code { font-size: 13px; line-height: 1.65; }
 }
 
 /* ── lit relations view ────────────────────────────────── */
+#canvas.graph { display: flex; flex-direction: column; overflow: hidden; }
+.graph-bar, .graph-bar button, .related-only, .tree-row, .tree-name { display: flex; align-items: center; }
+.graph-bar {
+  gap: 8px; flex: none; flex-wrap: wrap; padding: 7px 10px; border-bottom: 1px solid var(--line);
+  background: var(--raised); font-size: 12px; color: var(--muted);
+}
+.graph-bar button, .graph-filter { gap: 5px; padding: 5px 8px; font-size: 12px; }
+.graph-filter { border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+.related-only { gap: 5px; cursor: pointer; }
+.related-only input { width: 14px; height: 14px; accent-color: var(--accent); }
+.graph-edit { margin-left: auto; }
+.graph-bar button[aria-pressed=true], .graph-bar button:hover, .tree-row.current {
+  background: var(--accent-bg); color: var(--accent-strong);
+}
+.graph-body { flex: 1; display: flex; position: relative; min-height: 0; }
+.graph-view { flex: 1; position: relative; min-width: 0; }
+.code-tree {
+  width: clamp(174px,26%,275px); overflow: auto; flex: none; padding: 6px;
+  background: var(--panel); border-right: 1px solid var(--border); scrollbar-width: thin;
+}
+.code-tree.overlay { position: absolute; z-index: 2; inset: 0 auto 0 0; width: min(260px,85%); box-shadow: var(--shadow); }
+.tree-row { padding-left: calc(10px * var(--level)); min-height: 30px; border-radius: 6px; }
+.tree-row:hover { background: var(--hover); }
+.tree-row.upstream { box-shadow: inset 2px 0 #0d9488; }
+.tree-row.downstream { box-shadow: inset 2px 0 var(--accent); }
+.tree-name { flex: 1; min-width: 0; justify-content: flex-start; gap: 5px; font: 11px var(--mono); min-height: 30px; }
+.tree-name span { text-overflow: ellipsis; overflow: hidden; }
+.tree-name svg { flex: none; color: var(--muted); }
+.tree-add, .tree-fold { flex: none; width: 20px; color: var(--muted); height: 24px; }
+.tree-add[aria-pressed=true] { color: var(--accent-strong); background: var(--accent-bg); }
+.tree-more { color: var(--accent-strong); padding: 8px; font-size: 12px; }
+.graph-view .cc-rel .cr-scene { min-width: 490px; column-gap: 6%; }
+.graph-view .cc-rel .cr-card { padding-right: 3px; }
+.graph-view .cc-rel .cr-main { padding-left: 6px; }
 .cc-rel {
   --rel-up: #0d9488;
   --rel-down: var(--la-accent);
@@ -1696,7 +1751,41 @@ dialog.reader .source-code { font-size: 13px; line-height: 1.65; }
     radial-gradient(var(--line) 0.85px, transparent 1px);
   background-size: 100% 100%, 18px 18px;
 }
-.app[data-theme="dark"] .cc-rel {
+.app[data-theme="dark"] #canvas.graph { display: flex; flex-direction: column; overflow: hidden; }
+.graph-bar, .graph-bar button, .related-only, .tree-row, .tree-name { display: flex; align-items: center; }
+.graph-bar {
+  gap: 8px; flex: none; flex-wrap: wrap; padding: 7px 10px; border-bottom: 1px solid var(--line);
+  background: var(--raised); font-size: 12px; color: var(--muted);
+}
+.graph-bar button, .graph-filter { gap: 5px; padding: 5px 8px; font-size: 12px; }
+.graph-filter { border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+.related-only { gap: 5px; cursor: pointer; }
+.related-only input { width: 14px; height: 14px; accent-color: var(--accent); }
+.graph-edit { margin-left: auto; }
+.graph-bar button[aria-pressed=true], .graph-bar button:hover, .tree-row.current {
+  background: var(--accent-bg); color: var(--accent-strong);
+}
+.graph-body { flex: 1; display: flex; position: relative; min-height: 0; }
+.graph-view { flex: 1; position: relative; min-width: 0; }
+.code-tree {
+  width: clamp(174px,26%,275px); overflow: auto; flex: none; padding: 6px;
+  background: var(--panel); border-right: 1px solid var(--border); scrollbar-width: thin;
+}
+.code-tree.overlay { position: absolute; z-index: 2; inset: 0 auto 0 0; width: min(260px,85%); box-shadow: var(--shadow); }
+.tree-row { padding-left: calc(10px * var(--level)); min-height: 30px; border-radius: 6px; }
+.tree-row:hover { background: var(--hover); }
+.tree-row.upstream { box-shadow: inset 2px 0 #0d9488; }
+.tree-row.downstream { box-shadow: inset 2px 0 var(--accent); }
+.tree-name { flex: 1; min-width: 0; justify-content: flex-start; gap: 5px; font: 11px var(--mono); min-height: 30px; }
+.tree-name span { text-overflow: ellipsis; overflow: hidden; }
+.tree-name svg { flex: none; color: var(--muted); }
+.tree-add, .tree-fold { flex: none; width: 20px; color: var(--muted); height: 24px; }
+.tree-add[aria-pressed=true] { color: var(--accent-strong); background: var(--accent-bg); }
+.tree-more { color: var(--accent-strong); padding: 8px; font-size: 12px; }
+.graph-view .cc-rel .cr-scene { min-width: 490px; column-gap: 6%; }
+.graph-view .cc-rel .cr-card { padding-right: 3px; }
+.graph-view .cc-rel .cr-main { padding-left: 6px; }
+.cc-rel {
   --rel-up: #4ed1b0;
 }
 .cc-rel * {
@@ -1935,7 +2024,7 @@ dialog.reader .source-code { font-size: 13px; line-height: 1.65; }
   display: none;
 }
 .app.compact .searchbar {
-  width: clamp(150px, 24vw, 280px);
+  width: clamp(140px, 17vw, 220px);
 }
 .app.compact .searchbar kbd {
   display: none;

@@ -445,6 +445,7 @@ rm -rf "$STASH"
 
 # ── docs ─────────────────────────────────────────────────────────────────────
 copy_dist_asset "README.md" "$DIST/"
+copy_dist_asset "README.zh-CN.md" "$DIST/"
 copy_dist_asset "CONTEXT.md" "$DIST/"
 copy_dist_asset "plugins/README.md" "$DIST/plugins/README.md"
 

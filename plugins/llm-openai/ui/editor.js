@@ -1,3 +1,4 @@
+import { probeText, tr } from "./i18n.js";
 // 添加/编辑供应商的全屏 dialog。mode "add" 先选预设再填表单；"edit" 直接进表单。
 // onSave({ provider, models }) 返回 Promise，成功后关闭；失败保留表单并显示错误。
 import { PluginElement } from "/platform/ui/base.js";
@@ -25,10 +26,10 @@ function formatTokenCount(value) {
 
 function remoteParameterText(model) {
 	const parts = [];
-	if (Number(model.context_window) > 0) parts.push(`上下文 ${formatTokenCount(model.context_window)}`);
-	if (Number(model.max_tokens) > 0) parts.push(`输出 ${formatTokenCount(model.max_tokens)}`);
+	if (Number(model.context_window) > 0) parts.push(`${tr("上下文 ", "Context: ")}${formatTokenCount(model.context_window)}`);
+	if (Number(model.max_tokens) > 0) parts.push(`${tr("输出 ", "Output: ")}${formatTokenCount(model.max_tokens)}`);
 	if (model.thinking_effort) parts.push(`Thinking ${model.thinking_effort}`);
-	if (model.vision) parts.push("图像");
+	if (model.vision) parts.push(tr("图像", "Vision"));
 	return parts.join(" · ");
 }
 
@@ -156,12 +157,12 @@ export class LlmProviderEditor extends PluginElement {
 
 	#baseURLError() {
 		const baseURL = this.provider.base_url.trim();
-		if (!baseURL) return "请填写 Base URL";
+		if (!baseURL) return tr("请填写 Base URL", "Enter a base URL.");
 		try {
 			const parsed = new URL(baseURL);
-			if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "请输入完整的 http(s) 地址";
+			if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return tr("请输入完整的 http(s) 地址", "Enter a complete HTTP or HTTPS URL.");
 		} catch {
-			return "请输入完整的 http(s) 地址";
+			return tr("请输入完整的 http(s) 地址", "Enter a complete HTTP or HTTPS URL.");
 		}
 		return "";
 	}
@@ -181,16 +182,16 @@ export class LlmProviderEditor extends PluginElement {
 		for (const model of this.models) {
 			const id = model.id.trim();
 			if (!id && (model.label || model.context_window || model.max_tokens || model.thinking_effort || (model.thinking_efforts || []).length > 0 || model.vision)) {
-				modelErrors[model.key] = "请填写模型 ID，或移除此行";
+				modelErrors[model.key] = tr("请填写模型 ID，或移除此行", "Enter a model ID or remove this row.");
 				continue;
 			}
 			if (!id) continue;
 			if (seen.has(id)) {
-				modelErrors[model.key] = "模型 ID 重复";
-				modelErrors[seen.get(id)] = "模型 ID 重复";
+				modelErrors[model.key] = tr("模型 ID 重复", "Duplicate model ID");
+				modelErrors[seen.get(id)] = tr("模型 ID 重复", "Duplicate model ID");
 			} else {
 				seen.set(id, model.key);
-				if (otherModelIDs.has(id)) modelErrors[model.key] = "模型 ID 已被其他供应商使用";
+				if (otherModelIDs.has(id)) modelErrors[model.key] = tr("模型 ID 已被其他供应商使用", "Another provider already uses this model ID.");
 			}
 		}
 
@@ -202,7 +203,7 @@ export class LlmProviderEditor extends PluginElement {
 	}
 
 	#close({ force = false } = {}) {
-		if (!force && this.dirty && !window.confirm("有未保存的修改，确定关闭？")) return;
+		if (!force && this.dirty && !window.confirm(tr("有未保存的修改，确定关闭？", "Discard unsaved changes and close?"))) return;
 		this.#finish();
 	}
 
@@ -307,7 +308,7 @@ export class LlmProviderEditor extends PluginElement {
 			return;
 		}
 		this.probing = true;
-		this.probe = { kind: "probing", message: "正在检查连接…" };
+		this.probe = { kind: "probing", message: tr("正在检查连接…", "Checking connection…") };
 		try {
 			const result = await this.#call("probe", {
 				base_url: this.provider.base_url,
@@ -315,7 +316,7 @@ export class LlmProviderEditor extends PluginElement {
 			});
 			this.probe = {
 				kind: result?.ok ? "ok" : result?.kind,
-				message: result?.message || (result?.ok ? "端点可达" : "检查失败"),
+				message: probeText(result),
 			};
 		} catch (error) {
 			this.probe = { kind: "network", message: describeError(error) };
@@ -332,14 +333,14 @@ export class LlmProviderEditor extends PluginElement {
 			return;
 		}
 		this.fetchingModels = true;
-		this.remote = { kind: "note", text: "正在从端点拉取模型列表…" };
+		this.remote = { kind: "note", text: tr("正在从端点拉取模型列表…", "Fetching models from the endpoint…") };
 		try {
 			const result = await this.#call("models.fetch", {
 				base_url: this.provider.base_url,
 				api_key: this.provider.api_key,
 			});
 			if (!result?.ok) {
-				this.remote = { kind: "error", text: result?.message || "拉取失败" };
+				this.remote = { kind: "error", text: probeText(result) };
 				return;
 			}
 			this.remote = {
@@ -385,7 +386,7 @@ export class LlmProviderEditor extends PluginElement {
 		this.fieldErrors = validation.fieldErrors;
 		this.modelErrors = validation.modelErrors;
 		if (!validation.ok) {
-			this.error = "请先修正标记的配置项";
+			this.error = tr("请先修正标记的配置项", "Fix the highlighted fields first.");
 			return;
 		}
 		const provider = this.provider;
@@ -401,6 +402,10 @@ export class LlmProviderEditor extends PluginElement {
 				thinking_efforts: model.thinking_efforts,
 				vision: model.vision,
 			}));
+		if (!models.length && !this.#existing?.models?.length) {
+			this.error = tr("请先添加或拉取至少一个模型。", "Add or fetch at least one model before saving.");
+			return;
+		}
 		if (this.mode === "add") {
 			const taken = new Set((this.#existing?.providers || []).map((item) => item.id));
 			provider.id = uniqueId(providerIdFromURL(provider.base_url), taken);
@@ -429,14 +434,14 @@ export class LlmProviderEditor extends PluginElement {
 		return html`
 			<div class="provider-dialog-content preset-step">
 				<div class="dialog-header">
-					<h2 class="dialog-title">添加供应商</h2>
-					<span class="step-tag active">第 1 步 / 共 2 步 · 选择预设</span>
-					<button class="link" type="button" @click=${() => this.#close({ force: true })}>关闭</button>
+					<h2 class="dialog-title">${tr("添加供应商", "Add provider")}</h2>
+					<span class="step-tag active">${tr("第 1 步 / 共 2 步 · 选择预设", "Step 1 of 2 · Choose a preset")}</span>
+					<button class="link" type="button" @click=${() => this.#close({ force: true })}>${tr("关闭", "Close")}</button>
 				</div>
 				<input
 					type="search"
-					placeholder="搜索预设（名称 / 端点）"
-					aria-label="搜索预设"
+					placeholder=${tr("搜索预设（名称 / 端点）", "Search presets by name or endpoint")}
+					aria-label=${tr("搜索预设", "Search presets")}
 					.value=${this.presetQuery}
 					@input=${(event) => { this.presetQuery = event.target.value; }}
 				>
@@ -449,8 +454,8 @@ export class LlmProviderEditor extends PluginElement {
 						</button>
 					`)}
 					<button class="preset-card custom" type="button" @click=${() => this.#choosePreset(null)}>
-						<span class="preset-name">自定义供应商</span>
-						<span class="preset-url">手动填写 OpenAI-compatible 端点</span>
+						<span class="preset-name">${tr("自定义供应商", "Custom provider")}</span>
+						<span class="preset-url">${tr("手动填写 OpenAI-compatible 端点", "Enter an OpenAI-compatible endpoint manually")}</span>
 					</button>
 				</div>
 			</div>
@@ -469,45 +474,45 @@ export class LlmProviderEditor extends PluginElement {
 				<div class="model-edit-main">
 					<span class="model-index">${index + 1}</span>
 					<label class="model-field model-id-field">
-						<span>模型 ID</span>
+						<span>${tr("模型 ID", "Model ID")}</span>
 						<input
 							type="text"
 							.value=${model.id}
-							placeholder="例如 deepseek-chat"
-							aria-label=${`模型 ${index + 1} ID`}
+							placeholder=${tr("例如 deepseek-chat", "e.g. deepseek-chat")}
+							aria-label=${`${tr("模型 ", "Model ")}${index + 1} ID`}
 							aria-invalid=${error ? "true" : "false"}
 							@input=${(event) => this.#updateModel(model, { id: event.target.value })}
 						>
 					</label>
 					<label class="model-field">
-						<span>显示名（可选）</span>
+						<span>${tr("显示名（可选）", "Display name (optional)")}</span>
 						<input
 							type="text"
 							.value=${model.label}
-							placeholder="例如 DeepSeek Chat"
-							aria-label=${`模型 ${index + 1} 显示名`}
+							placeholder=${tr("例如 DeepSeek Chat", "e.g. DeepSeek Chat")}
+							aria-label=${`${tr("模型 ", "Model ")}${index + 1}${tr(" 显示名", " display name")}`}
 							@input=${(event) => this.#updateModel(model, { label: event.target.value })}
 						>
 					</label>
 					<label class="model-field compact">
-						<span>上下文窗口</span>
+						<span>${tr("上下文窗口", "Context window")}</span>
 						<input
 							type="number"
 							.value=${model.context_window || ""}
 							min="0"
 							placeholder="0"
-							aria-label=${`模型 ${index + 1} 上下文窗口`}
+							aria-label=${`${tr("模型 ", "Model ")}${index + 1}${tr(" 上下文窗口", " context window")}`}
 							@input=${(event) => this.#updateModel(model, { context_window: Math.max(0, Math.floor(Number(event.target.value)) || 0) })}
 						>
 					</label>
 					<label class="model-field compact">
-						<span>最大输出</span>
+						<span>${tr("最大输出", "Max output")}</span>
 						<input
 							type="number"
 							.value=${model.max_tokens || ""}
 							min="0"
-							placeholder="0 = 不下发"
-							aria-label=${`模型 ${index + 1} 最大输出 tokens`}
+							placeholder="0 = ${tr("不下发", "Omit")}"
+							aria-label=${`${tr("模型 ", "Model ")}${index + 1}${tr(" 最大输出 tokens", " max output tokens")}`}
 							@input=${(event) => this.#updateModel(model, { max_tokens: Math.max(0, Math.floor(Number(event.target.value)) || 0) })}
 						>
 					</label>
@@ -517,8 +522,8 @@ export class LlmProviderEditor extends PluginElement {
 							type="text"
 							.value=${model.thinking_effort || ""}
 							list=${effortListID}
-							placeholder="空 = 不下发"
-							aria-label=${`模型 ${index + 1} Thinking effort`}
+							placeholder=${tr("空 = 不下发", "Optional")}
+							aria-label=${`${tr("模型 ", "Model ")}${index + 1} Thinking effort`}
 							@input=${(event) => this.#updateModel(model, { thinking_effort: event.target.value.trim() })}
 						>
 					</label>
@@ -528,8 +533,8 @@ export class LlmProviderEditor extends PluginElement {
 					<button
 						class="remove-model"
 						type="button"
-						title="移除此模型"
-						aria-label=${`移除模型 ${index + 1}`}
+						title=${tr("移除此模型", "Remove this model")}
+						aria-label=${`${tr("移除模型 ", "Remove model ")}${index + 1}`}
 						@click=${() => this.#removeModel(model)}
 					>×</button>
 				</div>
@@ -538,10 +543,10 @@ export class LlmProviderEditor extends PluginElement {
 						<input
 							type="checkbox"
 							.checked=${Boolean(model.vision)}
-							aria-label=${`模型 ${index + 1} 图像输入`}
+							aria-label=${`${tr("模型 ", "Model ")}${index + 1}${tr(" 图像输入", " image input")}`}
 							@change=${(event) => this.#updateModel(model, { vision: event.target.checked })}
 						>
-						<span>支持图像输入</span>
+						<span>${tr("支持图像输入", "Supports image input")}</span>
 					</label>
 				</div>
 				${error ? html`<p class="field-error model-error" role="alert">${error}</p>` : null}
@@ -554,23 +559,23 @@ export class LlmProviderEditor extends PluginElement {
 			<div class="models-editor">
 				<div class="models-editor-title">
 					<div class="models-heading">
-						<strong>模型列表</strong>
-						<span>${this.models.length} 个模型</span>
+						<strong>${tr("模型列表", "Model list")}</strong>
+						<span>${this.models.length} ${tr("个模型", this.models.length === 1 ? "model" : "models")}</span>
 					</div>
 					<div class="actions">
-						<button type="button" @click=${() => this.#addModel()}>+ 添加模型</button>
+						<button type="button" @click=${() => this.#addModel()}>${tr("+ 添加模型", "+ Add model")}</button>
 						<button type="button" ?disabled=${this.fetchingModels} @click=${() => this.#fetchModels()}>
-							${this.fetchingModels ? "拉取中…" : "从端点拉取"}
+							${this.fetchingModels ? tr("拉取中…", "Fetching…") : tr("从端点拉取", "Fetch models")}
 						</button>
 					</div>
 				</div>
-				<p class="section-note">模型 ID 必填；显示名和能力参数可以稍后补充。</p>
+				<p class="section-note">${tr("模型 ID 必填；显示名和能力参数可以稍后补充。", "Model ID is required. Display name and capabilities can be set later.")}</p>
 				<div class="model-edit-list">
 					${this.models.length === 0
 						? html`
 							<div class="empty-models">
-								<strong>还没有模型</strong>
-								<span>手动添加一个，或从端点拉取可用模型。</span>
+								<strong>${tr("还没有模型", "No models yet")}</strong>
+								<span>${tr("手动添加一个，或从端点拉取可用模型。", "Add a model manually or fetch available models from the endpoint.")}</span>
 							</div>
 						`
 						: repeat(this.models, (model) => model.key, (model, index) => this.#renderModelRow(model, index))}
@@ -586,17 +591,17 @@ export class LlmProviderEditor extends PluginElement {
 		if (remote.kind === "note") return html`<p class="remote-status note" aria-live="polite">${remote.text}</p>`;
 		if (remote.kind === "error") return html`<p class="remote-status error" role="alert">${remote.text}</p>`;
 		const models = remote.models || [];
-		if (models.length === 0) return html`<p class="remote-status note">端点没有返回模型</p>`;
+		if (models.length === 0) return html`<p class="remote-status note">${tr("端点没有返回模型", "The endpoint returned no models.")}</p>`;
 		const existing = new Set(this.models.map((model) => model.id));
 		const selectedCount = models.filter((model) => model.checked).length;
 		return html`
 			<div class="remote-picker">
 				<div class="remote-picker-header">
 					<div>
-						<strong>端点返回的模型</strong>
-						<span>已选 ${selectedCount} 项</span>
+						<strong>${tr("端点返回的模型", "Available models")}</strong>
+						<span>${tr(`已选 ${selectedCount} 项`, `Selected: ${selectedCount}`)}</span>
 					</div>
-					<button class="link" type="button" @click=${() => { this.remote = null; }}>收起</button>
+					<button class="link" type="button" @click=${() => { this.remote = null; }}>${tr("收起", "Collapse")}</button>
 				</div>
 				<div class="remote-list">
 					${repeat(models, (model, index) => `${model.id}\u0000${index}`, (model) => {
@@ -605,7 +610,7 @@ export class LlmProviderEditor extends PluginElement {
 							<label class="remote-model-row ${already ? "already" : ""}">
 								<input
 									type="checkbox"
-									aria-label=${`${already ? "更新" : "添加"}模型 ${model.id}`}
+									aria-label=${`${already ? tr("更新", "Update ") : tr("添加", "Add ")}${tr("模型 ", "Model ")}${model.id}`}
 									.checked=${model.checked}
 									@change=${(event) => {
 										this.remote = {
@@ -615,7 +620,7 @@ export class LlmProviderEditor extends PluginElement {
 									}}
 								>
 								<span class="model-name">${model.id}</span>
-								${already ? html`<span class="model-chips">已配置 · 可更新</span>` : null}
+								${already ? html`<span class="model-chips">${tr("已配置 · 可更新", "Configured · Update available")}</span>` : null}
 								${remoteParameterText(model) ? html`<span class="model-chips">${remoteParameterText(model)}</span>` : null}
 								${model.owned_by ? html`<span class="remote-model-owner">${model.owned_by}</span>` : null}
 							</label>
@@ -623,9 +628,9 @@ export class LlmProviderEditor extends PluginElement {
 					})}
 				</div>
 				<div class="remote-picker-footer">
-					<span>${models.length} 个远端模型</span>
+					<span>${models.length} ${tr("个远端模型", models.length === 1 ? "remote model" : "remote models")}</span>
 					<button class="primary" type="button" ?disabled=${selectedCount === 0} @click=${() => this.#addSelectedRemote()}>
-						应用所选${selectedCount ? `（${selectedCount}）` : ""}
+						${tr("应用所选", "Apply selected")}${selectedCount ? tr(`（${selectedCount}）`, ` (${selectedCount})`) : ""}
 					</button>
 				</div>
 			</div>
@@ -637,19 +642,19 @@ export class LlmProviderEditor extends PluginElement {
 		return html`
 			<div class="provider-dialog-content form-step">
 				<div class="dialog-header">
-					<h2 class="dialog-title">${this.mode === "add" ? "添加供应商" : "编辑供应商"}</h2>
-					<span class="step-tag active">第 2 步 / 共 2 步 · 填写配置</span>
-					<button class="link" type="button" @click=${() => this.#close()}>关闭</button>
+					<h2 class="dialog-title">${this.mode === "add" ? tr("添加供应商", "Add provider") : tr("编辑供应商", "Edit provider")}</h2>
+					<span class="step-tag active">${tr("第 2 步 / 共 2 步 · 填写配置", "Step 2 of 2 · Configure provider")}</span>
+					<button class="link" type="button" @click=${() => this.#close()}>${tr("关闭", "Close")}</button>
 				</div>
 				${this.preset ? html`
 					<div class="preset-bar">
 						<div>
-							<span>当前预设</span>
+							<span>${tr("当前预设", "Preset")}</span>
 							<strong>${this.preset.name}</strong>
 						</div>
 						<span class="preset-url">${this.preset.base_url}</span>
 						${this.mode === "add"
-							? html`<button class="link" type="button" @click=${() => this.#backToPresets()}>更改</button>`
+							? html`<button class="link" type="button" @click=${() => this.#backToPresets()}>${tr("更改", "Change")}</button>`
 							: null}
 					</div>
 				` : null}
@@ -657,26 +662,26 @@ export class LlmProviderEditor extends PluginElement {
 				<section class="form-section">
 					<div class="section-heading">
 						<div>
-							<h3>连接信息</h3>
-							<p>填写 OpenAI-compatible 端点；本地端点可以不填 API Key。</p>
+							<h3>${tr("连接信息", "Connection")}</h3>
+							<p>${tr("填写 OpenAI-compatible 端点；本地端点可以不填 API Key。", "Enter an OpenAI-compatible endpoint. Local endpoints may not require an API key.")}</p>
 						</div>
 						<button type="button" ?disabled=${this.probing} @click=${() => this.#runProbe()}>
-							${this.probing ? "检查中…" : "连通检查"}
+							${this.probing ? tr("检查中…", "Checking…") : tr("连通检查", "Test connection")}
 						</button>
 					</div>
 					<div class="form-grid">
 						<div class="form-field">
-							<label class="form-label" for="provider-label">显示名</label>
+							<label class="form-label" for="provider-label">${tr("显示名", "Display name")}</label>
 							<input
 								id="provider-label"
 								type="text"
 								.value=${provider.label}
-								placeholder="例如 DeepSeek"
+								placeholder=${tr("例如 DeepSeek", "e.g. DeepSeek")}
 								@input=${(event) => this.#updateProviderField("label", event.target.value)}
 							>
 						</div>
 						<div class="form-field">
-							<label class="form-label" for="provider-base-url">Base URL <em>必填</em></label>
+							<label class="form-label" for="provider-base-url">Base URL <em>${tr("必填", "Required")}</em></label>
 							<input
 								id="provider-base-url"
 								type="url"
@@ -687,7 +692,7 @@ export class LlmProviderEditor extends PluginElement {
 							>
 							${this.fieldErrors.base_url
 								? html`<span class="field-error" role="alert">${this.fieldErrors.base_url}</span>`
-								: html`<span class="field-note">需包含 http:// 或 https://。</span>`}
+								: html`<span class="field-note">${tr("需包含 http:// 或 https://。", "Include http:// or https://.")}</span>`}
 						</div>
 						<div class="form-field span-2">
 							<label class="form-label" for="provider-api-key">API Key</label>
@@ -696,7 +701,7 @@ export class LlmProviderEditor extends PluginElement {
 									id="provider-api-key"
 									type=${this.apiKeyVisible ? "text" : "password"}
 									.value=${provider.api_key}
-									placeholder="sk-…（本地端点可留空）"
+									placeholder=${tr("sk-…（本地端点可留空）", "sk-… (optional for local endpoints)")}
 									autocomplete="off"
 									spellcheck="false"
 									@input=${(event) => this.#updateProviderField("api_key", event.target.value)}
@@ -704,17 +709,17 @@ export class LlmProviderEditor extends PluginElement {
 								<button
 									type="button"
 									class="input-action"
-									aria-label=${this.apiKeyVisible ? "隐藏 API Key" : "显示 API Key"}
+									aria-label=${this.apiKeyVisible ? tr("隐藏 API Key", "Hide API key") : tr("显示 API Key", "Show API key")}
 									aria-pressed=${this.apiKeyVisible ? "true" : "false"}
 									@click=${() => { this.apiKeyVisible = !this.apiKeyVisible; }}
-								>${this.apiKeyVisible ? "隐藏" : "显示"}</button>
+								>${this.apiKeyVisible ? tr("隐藏", "Hide") : tr("显示", "Show")}</button>
 							</span>
 						</div>
 					</div>
 					<div class="connection-row">
-						<span>连接状态</span>
+						<span>${tr("连接状态", "Connection status")}</span>
 						<span class="probe-status ${this.probe?.kind || "idle"}" aria-live="polite">
-							${this.probe?.message || "尚未检查"}
+							${this.probe?.message || tr("尚未检查", "Not checked")}
 						</span>
 					</div>
 				</section>
@@ -722,8 +727,10 @@ export class LlmProviderEditor extends PluginElement {
 				<section class="form-section models-section">
 					<div class="section-heading">
 						<div>
-							<h3>模型配置</h3>
-							<p>保存后可将其中一个模型设为默认模型。</p>
+							<h3>${tr("模型配置", "Models")}</h3>
+							<p>${this.#existing?.default_model
+						? tr("保存后可将其中一个模型设为默认模型。", "After saving, you can set a default model.")
+						: tr("首个模型将成为默认模型。", "The first model will become the default.")}</p>
 						</div>
 					</div>
 					${this.#renderModels()}
@@ -732,9 +739,9 @@ export class LlmProviderEditor extends PluginElement {
 				<div class="dialog-footer form-footer">
 					<span class="form-error" ?hidden=${!this.error} role="alert">${this.error}</span>
 					<span class="spacer"></span>
-					<button type="button" ?disabled=${this.saving} @click=${() => this.#close()}>取消</button>
+					<button type="button" ?disabled=${this.saving} @click=${() => this.#close()}>${tr("取消", "Cancel")}</button>
 					<button class="primary" type="button" ?disabled=${this.saving || this.probing || this.fetchingModels} @click=${() => this.#save()}>
-						${this.saving ? "保存中…" : this.mode === "add" ? "保存供应商" : "保存修改"}
+						${this.saving ? tr("保存中…", "Saving…") : this.mode === "add" ? tr("保存供应商", "Save provider") : tr("保存修改", "Save changes")}
 					</button>
 				</div>
 			</div>

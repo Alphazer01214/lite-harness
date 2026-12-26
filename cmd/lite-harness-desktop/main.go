@@ -37,7 +37,7 @@ func run() error {
 	mygo.App.WhenReady(func() {
 		address, err := listenAddress(os.Getenv("LITEHARNESS_HTTP_ADDR"))
 		if err == nil {
-			server, err = app.Start(address, version)
+			server, err = app.StartDesktop(address, version)
 		}
 		if err != nil {
 			mygo.Dialog.Error("无法启动 Lite Harness", err.Error())

@@ -1,3 +1,5 @@
+import { pluginText, applyPluginLocale } from "../i18n/index.js";
+import { watchPreferences } from "../preferences.js";
 import { LitElement, css, html } from "/platform/ui/lit.js";
 import { mountKey } from "../stores/app.js";
 
@@ -11,6 +13,7 @@ export class LaSlot extends LitElement {
 		slotName: { attribute: "slot-name", type: String },
 		mounts: { attribute: false },
 		registry: { attribute: false },
+		plugins: { attribute: false },
 		onDiagnostic: { attribute: false },
 	};
 
@@ -93,6 +96,9 @@ export class LaSlot extends LitElement {
 
 	constructor() {
 		super();
+		watchPreferences(this, () => {
+			for (const { element, spec } of this.#entries.values()) applyPluginLocale(element, spec.mount.plugin, this.onDiagnostic);
+		});
 		this.slotName = "";
 		this.mounts = [];
 		this.registry = null;
@@ -134,6 +140,10 @@ export class LaSlot extends LitElement {
 			if (!container) return;
 			const element = document.createElement(spec.tag);
 			element.dataset.mountKey = key;
+			element.addEventListener("la-activate-mount", () => {
+				if (this.#entries.get(key)?.element === element) this.#activate(key);
+			});
+			applyPluginLocale(element, spec.mount.plugin, this.onDiagnostic);
 			container.append(element);
 			const ctor = customElements.get(spec.tag);
 			this.#entries.set(key, {
@@ -275,6 +285,12 @@ export class LaSlot extends LitElement {
 		this.#reconcileTabs();
 	}
 
+	#title(entry) {
+		const { plugin, id } = entry.spec.mount;
+		const i18n = this.plugins?.find(item => item.name === plugin)?.i18n;
+		return pluginText(i18n, `mounts.${id}.title`, entry.title);
+	}
+
 	render() {
 		const members = this.#members();
 		return html`
@@ -285,7 +301,7 @@ export class LaSlot extends LitElement {
 						class=${key === this.#activeKey ? "active" : ""}
 						aria-selected=${key === this.#activeKey ? "true" : "false"}
 						@click=${() => this.#activate(key)}
-					>${entry.title}</button>
+					>${this.#title(entry)}</button>
 				`)}
 			</div>
 			<div class="slot-members"></div>

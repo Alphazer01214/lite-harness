@@ -78,7 +78,7 @@ Prompter 在普通 Agent 步完成可见性过滤、压缩和必需提醒后，�
 `usage` 取自会话最近一条 `usage` Fact：`prompt_tokens`、`completion_tokens`、`total_tokens`。
 `context_window` 来自 `llm.models.list`，有真实用量时同时返回百分比。
 live 视图只采用与装配 `turn_id` 一致的用量；派生视图采用最近一条 `usage` Fact。
-面板顶部用量来自 `usage` Fact。编辑区另列文本和工具定义的 token 估算，不含未来输入、图片折算及尚未触发的动态提示。
+面板顶部显示当前上下文占用。悬停、点击或聚焦用量条可查看会话累计、输入、输出及可用的缓存统计。编辑区另列文本和工具定义的 token 估算，不含未来输入、图片折算及尚未触发的动态提示。
 `session_usage` 来自 [Session 的会话用量](../session/README.md#会话用量)。
 面板分别展示本次输入占用和会话累计。
 缓存命中计入输入，累计值不参与窗口预算。
@@ -208,6 +208,8 @@ MCP 提示预算：每个 server 在 runtime context 最多列出 12 个工具�
 
 ## UI
 
+上下文、编辑器、MCP / Skills 面板和设置字段跟随[平台界面语言](../../ARCHITECTURE.md#插件界面国际化)。系统提示词、实际上下文、工具定义和 MCP JSON 保持原文。
+
 | 组件 | slot | 说明 |
 |---|---|---|
 | `prompter-context` | `right` | LLM 可见上下文：用量摘要、消息、工具和快照 |
@@ -217,7 +219,7 @@ MCP 提示预算：每个 server 在 runtime context 最多列出 12 个工具�
 组件通过 `setData` 接收轻量状态推送，通过 `resync()` 重新拉取完整数据。
 完整 messages 不放进 `ui.state`。
 回合结束后 Session Chat 广播 `liteharness:turn-settled`，Context 面板据此刷新用量。
-Context 面板分为上下文、工具、上次装配和快照。没有装配缓存时显示推导结果。
+Context 面板提供上下文与快照视图。返回 `experimental` 标记时还会展示自由组装和工具启停标签。没有装配缓存时显示推导结果。
 上次装配只读，可以展开正文、思考过程和工具调用。Provider 还会处理图片和协议字段，历史思考过程不会写入 OpenAI 请求正文。
 Context 面板消费 Session UI 的 `liteharness:session-changed` 信号。
 切换会话后，面板只请求当前会话的上下文，不再展示上一个会话的缓存。

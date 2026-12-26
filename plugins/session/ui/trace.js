@@ -1,3 +1,4 @@
+import { tr, useLocale } from "./i18n.js";
 // Facts 面板（Lit 重写）：按会话窗口渲染 facts，列表用 keyed repeat；
 // store 的 state 事件只在 facts 版本 / 筛选 / 加载状态变化时才触发渲染。
 import { PluginElement } from "/platform/ui/base.js";
@@ -33,7 +34,7 @@ async function writeClipboard(text) {
 	textarea.select();
 	const copied = document.execCommand("copy");
 	textarea.remove();
-	if (!copied) throw new Error("浏览器不支持复制");
+	if (!copied) throw new Error(tr("浏览器不支持复制", "Clipboard unavailable in this browser"));
 }
 
 const FACT_WINDOW = 200;
@@ -42,11 +43,11 @@ const FACT_PREVIEW_LIMIT = 4096;
 function previewText(value) {
 	const text = String(value ?? "");
 	if (text.length <= FACT_PREVIEW_LIMIT) return text;
-	return `已截断：显示前 ${FACT_PREVIEW_LIMIT.toLocaleString()} 字符，共 ${text.length.toLocaleString()} 字符\n${text.slice(0, FACT_PREVIEW_LIMIT)}`;
+	return `${tr("已截断：显示前 ", "Truncated: showing the first ")}${FACT_PREVIEW_LIMIT.toLocaleString()}${tr(" 字符，共 ", " characters · Total: ")}${text.length.toLocaleString()}${tr(" 字符\n", " characters\n")}${text.slice(0, FACT_PREVIEW_LIMIT)}`;
 }
 
 function factPreview(fact) {
-	if (fact?.type === "message") return previewText(fact.text_content || "(空)");
+	if (fact?.type === "message") return previewText(fact.text_content || tr("(空)", "(empty)"));
 	if (fact?.text_content) return previewText(fact.text_content);
 	if (fact?.meta) {
 		try {
@@ -55,11 +56,16 @@ function factPreview(fact) {
 			return previewText(fact.meta);
 		}
 	}
-	if (fact?.tool_calls?.length) return `${fact.tool_calls.length} 个工具调用`;
+	if (fact?.tool_calls?.length) return `${fact.tool_calls.length}${tr(" 个工具调用", " tool calls")}`;
 	return "";
 }
 
 export class SessionTrace extends PluginElement {
+	setLocale(locale) {
+		useLocale(locale);
+		this.requestUpdate();
+	}
+
 	static tabTitle = "记录";
 	static tabOrder = 10;
 	static styles = TRACE_STYLES;
@@ -183,13 +189,13 @@ export class SessionTrace extends PluginElement {
 		const allChecked = visible.length > 0 && selectedVisible === visible.length;
 		const indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
 		const counts = { all: facts.length, message: messages, other: others };
-		const labels = { all: "全部", message: "消息", other: "非消息" };
+		const labels = { all: tr("全部", "All"), message: tr("消息", "Messages"), other: tr("非消息", "Other") };
 		return html`
 			<div class="trace">
 				<div class="head">
-					<span class="head-title">记录</span>
+					<span class="head-title">${tr("记录", "Events")}</span>
 					<span class="count">${facts.length === (Number(state.factsTotal) || facts.length) ? facts.length : `${facts.length}/${state.factsTotal}`}</span>
-					<button class="icon-button" type="button" title="刷新记录" ?disabled=${!ready || loading} @click=${this.#onRefresh}>${this.#ui.refresh}</button>
+					<button class="icon-button" type="button" title=${tr("刷新记录", "Refresh events")} ?disabled=${!ready || loading} @click=${this.#onRefresh}>${this.#ui.refresh}</button>
 				</div>
 				<div class="filters">
 					${["all", "message", "other"].map((value) => html`
@@ -206,19 +212,19 @@ export class SessionTrace extends PluginElement {
 						<input
 							class="select-all-box"
 							type="checkbox"
-							aria-label="全选当前筛选结果"
+							aria-label=${tr("全选当前筛选结果", "Select all filtered events")}
 							.checked=${allChecked}
 							.indeterminate=${indeterminate}
 							?disabled=${!ready || loading || visible.length === 0}
 							@change=${this.#onSelectAll}
 						/>
-						<span>全选</span>
+						<span>${tr("全选", "Select all")}</span>
 					</label>
-					<span class="selection-count">${selectedCount > 0 ? `已选 ${selectedCount} / ${facts.length}` : "未选择"}</span>
+					<span class="selection-count">${selectedCount > 0 ? `${tr("已选 ", "")}${selectedCount} / ${facts.length}` : tr("未选择", "None")}</span>
 					<div class="selection-actions">
-						<button class="text-button" type="button" ?disabled=${selectedCount === 0} @click=${this.#clearSelection}>清空</button>
-						<button class="text-button" type="button" title="复制已选 facts JSON" ?disabled=${selectedCount === 0 || loading} @click=${this.#copySelected}>复制</button>
-						<button class="export-button" type="button" title="导出已选 facts" ?disabled=${selectedCount === 0 || loading} @click=${this.#exportSelected}>导出</button>
+						<button class="text-button" type="button" ?disabled=${selectedCount === 0} @click=${this.#clearSelection}>${tr("清空", "Clear")}</button>
+						<button class="text-button" type="button" title=${tr("复制已选 facts JSON", "Copy selected facts as JSON")} ?disabled=${selectedCount === 0 || loading} @click=${this.#copySelected}>${tr("复制", "Copy")}</button>
+						<button class="export-button" type="button" title=${tr("导出已选 facts", "Export selected facts")} ?disabled=${selectedCount === 0 || loading} @click=${this.#exportSelected}>${tr("导出", "Export")}</button>
 					</div>
 				</div>
 				<div class="list" @click=${this.#onListClick} @keydown=${this.#onListKey}>
@@ -230,18 +236,18 @@ export class SessionTrace extends PluginElement {
 
 	#listBody(ready, facts, visible, shown, hiddenCount, loading, serverMore = false) {
 		if (!ready) {
-			return html`<div class="empty">选择或新建一个会话后，这里会显示它的全部 facts。</div>`;
+			return html`<div class="empty">${tr("选择或新建一个会话后，这里会显示它的全部 facts。", "Select or start a session to see its events here.")}</div>`;
 		}
 		if (facts.length === 0) {
-			return html`<div class="empty${loading ? " loading" : ""}">${loading ? "加载中…" : "当前会话还没有 facts。"}</div>`;
+			return html`<div class="empty${loading ? " loading" : ""}">${loading ? tr("加载中…", "Loading…") : tr("当前会话还没有 facts。", "No events in this session yet.")}</div>`;
 		}
 		if (visible.length === 0) {
-			return html`<div class="empty">这个分类下没有 facts。</div>`;
+			return html`<div class="empty">${tr("这个分类下没有 facts。", "No events in this category.")}</div>`;
 		}
 		const earlier = hiddenCount > 0 || serverMore;
 		return html`
 			${earlier ? html`
-				<button class="load-earlier" type="button" @click=${this.#onLoadEarlier}>加载更早的${hiddenCount > 0 ? ` ${hiddenCount} 条` : "记录"}</button>
+				<button class="load-earlier" type="button" @click=${this.#onLoadEarlier}>${hiddenCount > 0 ? tr(`加载更早的 ${hiddenCount} 条`, `Load earlier events (${hiddenCount})`) : tr("加载更早的记录", "Load earlier events")}</button>
 			` : nothing}
 			${repeat(shown, (fact) => `f:${fact.seq}`, (fact) => this.#factTpl(fact))}
 		`;
@@ -257,7 +263,7 @@ export class SessionTrace extends PluginElement {
 					<input
 						class="select-box"
 						type="checkbox"
-						aria-label=${`选择 fact #${seq}`}
+						aria-label=${`${tr("选择 fact #", "Select event #")}${seq}`}
 						data-select-seq=${seq}
 						.checked=${selected}
 						@change=${this.#onRowSelect}
@@ -363,9 +369,9 @@ export class SessionTrace extends PluginElement {
 		if (!state.sessionId || facts.length === 0) return;
 		try {
 			await writeClipboard(serializeFactsExport(state.sessionId, facts));
-			notify(`已复制 ${facts.length} 条 facts`);
+			notify(`${tr("已复制 ", "Copied ")}${facts.length}${tr(" 条 facts", " facts")}`);
 		} catch (error) {
-			reportError("复制 Facts", error);
+			reportError(tr("复制 Facts", "Copy facts"), error);
 		}
 	};
 
@@ -385,9 +391,9 @@ export class SessionTrace extends PluginElement {
 			link.click();
 			link.remove();
 			setTimeout(() => URL.revokeObjectURL(url), 0);
-			notify(`已导出 ${facts.length} 条 facts`);
+			notify(`${tr("已导出 ", "Exported ")}${facts.length}${tr(" 条 facts", " facts")}`);
 		} catch (error) {
-			reportError("导出 Facts", error);
+			reportError(tr("导出 Facts", "Export facts"), error);
 		}
 	};
 

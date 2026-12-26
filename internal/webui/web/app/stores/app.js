@@ -1,11 +1,4 @@
-const STATE_LABELS = Object.freeze({
-	active: "运行中",
-	loading: "加载中",
-	stopping: "停止中",
-	inactive: "未激活",
-	failed: "失败",
-	missing: "缺失",
-});
+import { stateLabel, t } from "../i18n/index.js";
 
 const SUMMARY_ORDER = ["active", "inactive", "loading", "stopping", "failed", "missing"];
 const WIDTH_LIMITS = Object.freeze({
@@ -42,6 +35,7 @@ export function mountKey(mount) {
 }
 
 export class AppStore {
+	app = { version: "", releases_url: "" };
 	plugins = [];
 	mounts = [];
 	serverDiagnostics = [];
@@ -64,6 +58,11 @@ export class AppStore {
 	}
 
 	setBootstrap(payload) {
+		this.app = {
+			desktop: Boolean(payload?.app?.desktop),
+			version: String(payload?.app?.version ?? ""),
+			releases_url: String(payload?.app?.releases_url ?? ""),
+		};
 		this.plugins = Array.isArray(payload?.plugins) ? payload.plugins : [];
 		this.mounts = Array.isArray(payload?.mounts) ? payload.mounts : [];
 		this.serverDiagnostics = Array.isArray(payload?.diagnostics) ? payload.diagnostics : [];
@@ -101,6 +100,7 @@ export class AppStore {
 		const next = String(name || "");
 		if (next === this.selectedPlugin) return;
 		this.selectedPlugin = next;
+		if (this.actionStatus.plugin) this.actionStatus = {};
 		this.#notify();
 	}
 
@@ -110,8 +110,9 @@ export class AppStore {
 		this.#notify();
 	}
 
-	setActionStatus(message, kind = "info") {
-		this.actionStatus = { message: String(message || ""), kind };
+	setActionStatus(message, kind = "info", plugin = "") {
+		if (plugin && plugin !== (this.selectedPlugin || this.plugins[0]?.name)) return;
+		this.actionStatus = { message, kind, plugin };
 		this.#notify();
 	}
 
@@ -136,18 +137,22 @@ export class AppStore {
 	}
 
 	summary() {
-		if (this.plugins.length === 0) return "0 个插件";
+		if (this.plugins.length === 0) return t("count", { n: 0 });
 		const counts = new Map();
 		for (const plugin of this.plugins) {
 			const state = plugin?.missing ? "missing" : (plugin?.state || "inactive");
 			counts.set(state, (counts.get(state) || 0) + 1);
 		}
-		const parts = [`${this.plugins.length} 个插件`];
+		const parts = [t("count", { n: this.plugins.length })];
 		for (const state of SUMMARY_ORDER) {
 			const count = counts.get(state) || 0;
-			if (count > 0) parts.push(`${count} ${STATE_LABELS[state]}`);
+			if (count > 0) parts.push(`${count} ${stateLabel(state)}`);
 		}
 		return parts.join(" · ");
+	}
+
+	resetWidths() {
+		for (const side of ["left", "right"]) this.setWidth(side, DEFAULT_WIDTHS[side], true);
 	}
 
 	setWidth(side, width, persist = false) {

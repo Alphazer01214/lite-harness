@@ -7,6 +7,26 @@
   "requires": [],
   "autostart": true,
   "priority": 1000,
+  "i18n": {
+    "default_locale": "zh-CN",
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "messages": {
+      "zh-CN": {
+        "description": "管理工作区、会话记录和多会话界面。",
+        "mounts.chat.title": "对话",
+        "mounts.history.title": "会话"
+      },
+      "en": {
+        "description": "Manage workspaces, conversations and session events.",
+        "mounts.history.title": "Sessions",
+        "mounts.trace.title": "Events",
+        "mounts.chat.title": "Chat"
+      }
+    }
+  },
   "description": "Session log, workspace registry, projection and multi-session UI",
   "commands": [
     { "name": "list", "description": "List sessions", "usage": "/session list" },

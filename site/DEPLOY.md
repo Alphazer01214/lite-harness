@@ -1,7 +1,7 @@
 # 部署官网到 Cloudflare Pages
 
 本文只用于部署 `site/` 静态官网，不涉及桌面应用打包。
-桌面版（Electron）的构建与分发方案另行设计。
+英文页面位于站点根目录，简体中文页面位于 `zh-CN/`。两种语言共用脚本、样式与静态资源。
 
 `site/` 是纯静态站，没有构建步骤、没有外部依赖、没有后端。
 Cloudflare Pages 可以直接托管，免费额度足够。
@@ -18,19 +18,18 @@ npx serve site
 python -m http.server 8080 --directory site
 ```
 
-打开终端输出的地址。重点检查首页截图、移动端导航、截图灯箱和复制按钮。
+打开终端输出的地址。重点检查首页截图、移动端导航、截图灯箱和复制按钮。测试视频章节跳转时请使用支持 HTTP Range 的静态服务器。
 
 ## 2. 用 Wrangler 部署
 
-仓库根目录已经带 `wrangler.toml`，输出目录指向 `site`。
+在仓库根目录执行以下命令，指定实际的 Pages 项目名称。
 
 ```bash
 npx wrangler login
-npx wrangler pages deploy
+npx wrangler pages deploy site --project-name lite-harness
 ```
 
-第一次部署会创建名为 `lite-harness` 的 Pages 项目。
-如果项目名已被占用，修改 `wrangler.toml` 里的 `name` 再执行。
+如尚未创建项目，请先在 Pages 中创建并核对目标项目名。
 
 想先看预览环境，加 `--branch preview`。
 每次部署都会生成一个不可变预览地址，确认无误后再合入主分支。
@@ -52,11 +51,7 @@ npx wrangler pages deploy
 在 Pages 项目的 Custom domains 里添加域名。
 如果域名托管在 Cloudflare，DNS 会自动配置；否则按提示添加 CNAME。
 
-绑定后修改 `site/index.html` 的社交卡片：
-
-- 把 `og:image` 换成正式域名的绝对地址。
-- 补一条 `og:url`。
-- 需要搜索引擎收录时，再加 `sitemap.xml` 和 `robots.txt` 里的 Sitemap 行。
+当前页面使用 GitHub About 中的 `https://liteharness.traesite.cn/`。域名变化时，同步修改两种语言页面中的 canonical、hreflang、og:url、og:image，以及两份 README、sitemap.xml 和 robots.txt 中的绝对地址。
 
 ## 5. 检查缓存与安全头
 
@@ -76,7 +71,8 @@ Pages 保留每次部署。Dashboard 的 Deployments 页面可以一键回滚到
 
 ## 发布前清单
 
-- 首页在 360px、768px、1440px 三档宽度下没有横向滚动。
+- 中英文首页、案例、架构和代码地图在 360px、768px、1440px 三档宽度下没有横向滚动。
+- 语言链接可切换到同一页面的另一种语言。代码地图可圈选、预览、复制和重置。
 - 三张截图都能打开灯箱，关闭后页面还能滚动。
 - 复制按钮在 HTTP 和 HTTPS 下都能工作。
 - GitHub、架构文档、插件目录链接都能打开。

@@ -1,13 +1,14 @@
+import {mapError, tr, useLocale} from "./i18n.js";
 import {PluginElement} from "/platform/ui/base.js";
 import {css, html} from "/platform/ui/lit.js";
 import {initCodeMap} from "./app.js";
 
 const sessionEvent = "liteharness:session-changed";
-const panelPlaceholder = `<div class="panel-empty">在代码地图中选择节点后，这里显示详情与源码。</div>`;
+const panelPlaceholder = () => `<div class="panel-empty">${tr("在代码地图中选择节点后，这里显示详情与源码。", "Select a node on the code map to see its details and source here.")}</div>`;
 
 async function resource(path) {
   const response=await fetch(new URL(path, import.meta.url));
-  if (!response.ok) throw new Error("代码地图资源读取失败："+path);
+  if (!response.ok) throw new Error(tr("代码地图资源读取失败：", "Could not load code map resource: ")+path);
   return response.text();
 }
 let stylePromise;
@@ -23,12 +24,16 @@ function loadStyle(){
 const panelBridge = {
   host: null,
   panel: null,
-  attach(host) {
+  attach(host, owner) {
+    this.owner = owner;
     this.host = host;
     if (!this.panel?.isConnected) this.restore();
   },
   detach(host) {
-    if (this.host === host) this.host = null;
+    if (this.host === host) { this.host = null; this.owner = null; }
+  },
+  focus() {
+    this.owner?.dispatchEvent(new CustomEvent("la-activate-mount"));
   },
   mount(panel) {
     this.panel = panel;
@@ -37,7 +42,7 @@ const panelBridge = {
   restore() {
     if (!this.host) { this.panel?.remove(); return; }
     if (this.panel) this.host.replaceChildren(this.panel);
-    else this.host.innerHTML = panelPlaceholder;
+    else this.host.innerHTML = panelPlaceholder();
   },
   unmount(panel) {
     if (this.panel !== panel) return;
@@ -47,6 +52,12 @@ const panelBridge = {
 };
 
 class CodeContextBoard extends PluginElement {
+  setLocale(locale) {
+    useLocale(locale);
+    this.#map?.refreshLocale();
+    this.requestUpdate();
+  }
+
   static tabTitle = "代码地图";
   static tabOrder = 50;
   static properties = {
@@ -120,7 +131,7 @@ class CodeContextBoard extends PluginElement {
         try{
           const current=await this.bridge.call("workspace","current",{});
           if(!this.location&&this.isConnected)this.#session({detail:{workspace:current?.workspace?.path}});
-        }catch(err){this.error=err.message||String(err)}
+        }catch(err){this.error=err}
       }
       if(this.#visible())this.#show();
     },0);
@@ -156,7 +167,7 @@ class CodeContextBoard extends PluginElement {
       if(seq!==this.#seq||!this.isConnected||this.data!==data)return;
       await this.mountMap();
     }catch(err){
-      if(seq===this.#seq)this.error=err.message||String(err);
+      if(seq===this.#seq)this.error=err;
     }finally{if(seq===this.#seq)this.loading=false}
   }
   unmount(){
@@ -192,6 +203,15 @@ class CodeContextBoard extends PluginElement {
         theme:document.documentElement.dataset.theme,
         styleText:cssText,
         panel:panelBridge,
+        send(text) {
+          let error = tr("对话插件不可用，请复制提示词。", "Chat is unavailable. Copy the prompt instead.");
+          globalThis.dispatchEvent(new CustomEvent("liteharness:session-send", {
+            cancelable: true,
+            detail: {text, workspace:location.workspace, sessionId:location.session_id,
+              respond(message) { error = message; }},
+          }));
+          return error;
+        },
         refresh:()=>this.load(true,true),
         copy:text=>navigator.clipboard.writeText(text),
         source:async({path,line,end,max_lines})=>{
@@ -199,7 +219,7 @@ class CodeContextBoard extends PluginElement {
             workspace:location.workspace,session_id:location.session_id,
             revision:snapshot.revision,path,line,end,max_lines
           });
-          if(snapshot!==this.data||!this.isConnected)throw new Error("工作区已切换，请重新打开代码地图");
+          if(snapshot!==this.data||!this.isConnected)throw new Error(tr("工作区已切换，请重新打开代码地图", "Workspace changed. Reopen the code map."));
           return result;
         },
         draft:async(ids)=>{
@@ -207,7 +227,7 @@ class CodeContextBoard extends PluginElement {
             workspace:location.workspace,session_id:location.session_id,
             model:this.location.model,revision:snapshot.revision,ids
           });
-          if(snapshot!==this.data||!this.isConnected)throw new Error("工作区已切换，请重新生成");
+          if(snapshot!==this.data||!this.isConnected)throw new Error(tr("工作区已切换，请重新生成", "Workspace changed. Generate again."));
           return result.drafts;
         },
       });
@@ -215,7 +235,7 @@ class CodeContextBoard extends PluginElement {
       if(seq===this.#seq&&this.isConnected){
         this.#assets=null;
         this.data=null;
-        this.error=err.message||String(err);
+        this.error=err;
       }
     }
   }
@@ -224,22 +244,22 @@ class CodeContextBoard extends PluginElement {
     if(!this.data){
       if(this.error){
         return html`<div class="state"><div class="state-box">
-          <h3>代码地图加载失败</h3>
-          <p class="error" role="alert">${this.error}</p>
+          <h3>${tr("代码地图加载失败", "Could not load the code map")}</h3>
+          <p class="error" role="alert">${mapError(this.error)}</p>
           <div class="actions">
-            <button class="primary" @click=${()=>this.load(true,true)} ?disabled=${this.loading}>重试</button>
+            <button class="primary" @click=${()=>this.load(true,true)} ?disabled=${this.loading}>${tr("重试", "Retry")}</button>
           </div>
         </div></div>`;
       }
       if(!this.location?.workspace){
         return html`<div class="state"><div class="state-box">
-          <h3>代码地图</h3>
-          <p>请在会话侧栏选择工作区后查看代码结构。</p>
+          <h3>${tr("代码地图", "Code map")}</h3>
+          <p>${tr("请在会话侧栏选择工作区后查看代码结构。", "Select a workspace in the session sidebar to explore its code.")}</p>
         </div></div>`;
       }
       return html`<div class="state"><div class="state-box">
         <div class="spinner" aria-hidden="true"></div>
-        <p>正在分析工作区…</p>
+        <p>${tr("正在分析工作区…", "Analyzing workspace…")}</p>
       </div></div>`;
     }
     return html`
@@ -247,21 +267,27 @@ class CodeContextBoard extends PluginElement {
         <div class="island"></div>
         ${this.loading&&this.data?html`<div class="busy-bar" role="status">
           <div class="spinner" aria-hidden="true"></div>
-          <span>正在分析工作区…</span>
+          <span>${tr("正在分析工作区…", "Analyzing workspace…")}</span>
         </div>`:""}
         ${this.stale&&!this.loading?html`<div class="stale-bar" role="status">
-          <span>回合已结束，工作区代码可能有变化。</span>
-          <button @click=${()=>this.load(true,true)}>重新分析</button>
+          <span>${tr("回合已结束，工作区代码可能有变化。", "The turn has ended. Workspace files may have changed.")}</span>
+          <button @click=${()=>this.load(true,true)}>${tr("重新分析", "Analyze again")}</button>
         </div>`:""}
         ${this.error?html`<div class="notice" role="alert">
-          <span>${this.error}</span>
-          <button @click=${()=>{this.error=""}}>关闭提示</button>
+          <span>${mapError(this.error)}</span>
+          <button @click=${()=>{this.error=""}}>${tr("关闭提示", "Dismiss")}</button>
         </div>`:""}
       </div>`;
   }
 }
 
 class CodeContextInspector extends PluginElement {
+  setLocale(locale) {
+    useLocale(locale);
+    if (this.#app?.querySelector(".panel-empty")) this.#app.innerHTML = panelPlaceholder();
+    this.requestUpdate();
+  }
+
   static tabTitle = "代码详情";
   static tabOrder = 17;
   static styles = css`
@@ -298,18 +324,18 @@ class CodeContextInspector extends PluginElement {
     try {
       cssText=await loadStyle();
     } catch {
-      island.textContent="详情样式加载失败，可在地图下方点击「详情」查看。";
+      island.textContent=tr("详情样式加载失败，可在地图下方点击「详情」查看。", "Could not load the panel styles. Select Details below the map to read the source.");
       return;
     }
     if(seq!==this.#seq||!this.isConnected)return;
     const root=island.shadowRoot||island.attachShadow({mode:"open"});
     const theme=document.documentElement.dataset.theme==="dark"?"dark":"light";
-    root.innerHTML=`<div class="app cc-inspector" data-theme="${theme}">${panelPlaceholder}</div>`;
+    root.innerHTML=`<div class="app cc-inspector" data-theme="${theme}">${panelPlaceholder()}</div>`;
     const styles=document.createElement("style");
     styles.textContent=cssText;
     root.prepend(styles);
     this.#app=root.querySelector(".app");
-    panelBridge.attach(this.#app);
+    panelBridge.attach(this.#app, this);
   }
   render(){ return html`<div class="island"></div>`; }
 }

@@ -14,7 +14,7 @@ import (
 func TestServerLifecycle(t *testing.T) {
 	t.Setenv("LITEHARNESS_LOG_FILE", "")
 	dir := t.TempDir()
-	s, err := start("127.0.0.1:0", "test", dir)
+	s, err := start("127.0.0.1:0", "test", dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestServerLifecycle(t *testing.T) {
 		t.Fatalf("bootstrap = %+v, err = %v", bootstrap, err)
 	}
 	address := resp.Request.URL.Host
-	if duplicate, err := start(address, "test", dir); err == nil {
+	if duplicate, err := start(address, "test", dir, ""); err == nil {
 		duplicate.Close()
 		t.Fatal("second server started on an occupied port")
 	}

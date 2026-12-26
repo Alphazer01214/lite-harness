@@ -1,3 +1,4 @@
+import { tr } from "./i18n.js";
 import { el } from "./dom.js";
 
 const INLINE_PATTERN = /(!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)|\*\*[^*]+\*\*|`[^`\n]+`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))/g;
@@ -184,14 +185,14 @@ function codeBlock(language, code) {
 	const button = el("button", {
 		class: "md-copy",
 		type: "button",
-		title: "复制代码",
-		text: "复制",
+		title: tr("复制代码", "Copy code"),
+		text: tr("复制", "Copy"),
 	});
 	button.addEventListener("click", async () => {
 		const ok = await copyText(code);
-		button.textContent = ok ? "已复制" : "复制失败";
+		button.textContent = ok ? tr("已复制", "Copied") : tr("复制失败", "Copy failed");
 		setTimeout(() => {
-			button.textContent = "复制";
+			button.textContent = tr("复制", "Copy");
 		}, 1200);
 	});
 	head.append(button);

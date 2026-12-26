@@ -6,6 +6,11 @@ import { PluginElement } from "/platform/ui/base.js";
 import { css, html, repeat, when, classMap } from "/platform/ui/lit.js";
 import { errorMessage } from "./client.js";
 
+let language = "zh-CN";
+function tr(zh, en) {
+	return language === "en" ? en : zh;
+}
+
 const ACTIVE_SESSION_EVENT = "liteharness:session-changed";
 const ACTIVE_SESSION_REQUEST = "liteharness:session-request";
 const TURN_SETTLED_EVENT = "liteharness:turn-settled";
@@ -16,30 +21,30 @@ const KNOWN_STATES = ["running", "completed", "failed", "cancelled"];
 
 function formatDuration(ms) {
 	const value = Math.max(0, Number(ms) || 0);
-	if (value < 1000) return `${Math.round(value)} 毫秒`;
+	if (value < 1000) return `${Math.round(value)}${tr(" 毫秒", " ms")}`;
 	const seconds = value / 1000;
-	if (seconds < 60) return `${seconds >= 10 ? Math.round(seconds) : seconds.toFixed(1)} 秒`;
+	if (seconds < 60) return `${seconds >= 10 ? Math.round(seconds) : seconds.toFixed(1)}${tr(" 秒", " s")}`;
 	const minutes = Math.floor(seconds / 60);
 	const rest = Math.round(seconds % 60);
-	if (minutes < 60) return `${minutes} 分 ${rest} 秒`;
+	if (minutes < 60) return `${minutes}${tr(" 分 ", " min ")}${rest}${tr(" 秒", " s")}`;
 	const hours = Math.floor(minutes / 60);
-	return `${hours} 时 ${minutes % 60} 分`;
+	return `${hours}${tr(" 时 ", " h ")}${minutes % 60}${tr(" 分", " min")}`;
 }
 
 function statusLabel(state) {
 	switch (state) {
-		case "running": return "运行中";
-		case "completed": return "已完成";
-		case "failed": return "失败";
-		case "cancelled": return "已取消";
-		default: return String(state || "未知");
+		case "running": return tr("运行中", "Running");
+		case "completed": return tr("已完成", "Completed");
+		case "failed": return tr("失败", "Failed");
+		case "cancelled": return tr("已取消", "Canceled");
+		default: return String(state || tr("未知", "Unknown"));
 	}
 }
 
 function displayTitle(run) {
 	const title = String(run?.title || "").trim();
 	const stripped = title.replace(/^subagent:\s*/i, "").trim();
-	return stripped || String(run?.child_session_id || "子代理");
+	return stripped || String(run?.child_session_id || tr("子代理", "Subagent"));
 }
 
 function shortId(id) {
@@ -49,10 +54,10 @@ function shortId(id) {
 }
 
 function summaryText(runs) {
-	if (!runs.length) return "0 次派出";
+	if (!runs.length) return tr("0 次派出", "No runs");
 	const counts = new Map();
 	for (const run of runs) counts.set(run.state, (counts.get(run.state) || 0) + 1);
-	const parts = [`${runs.length} 次派出`];
+	const parts = [`${runs.length}${tr(" 次派出", runs.length === 1 ? " run" : " runs")}`];
 	for (const state of KNOWN_STATES) {
 		const count = counts.get(state) || 0;
 		if (count > 0) parts.push(`${count} ${statusLabel(state)}`);
@@ -65,6 +70,11 @@ function runState(run) {
 }
 
 export class SubagentPanel extends PluginElement {
+	setLocale(locale) {
+		language = locale;
+		this.requestUpdate();
+	}
+
 	static overlay = true;
 
 	static properties = {
@@ -458,15 +468,15 @@ export class SubagentPanel extends PluginElement {
 		const now = Date.now();
 		const chips = [];
 		const depth = Number(run.delegation_depth) || 0;
-		if (depth > 0) chips.push(`深度 ${depth}`);
+		if (depth > 0) chips.push(`${tr("深度 ", "Depth ")}${depth}`);
 		if (state === "running") {
 			const started = Number(run.started_ts) || now;
-			chips.push(`已运行 ${formatDuration(now - started)}`);
+			chips.push(`${tr("已运行 ", "Running for ")}${formatDuration(now - started)}`);
 		} else if (Number(run.duration_ms) > 0) {
-			chips.push(`耗时 ${formatDuration(run.duration_ms)}`);
+			chips.push(`${tr("耗时 ", "Duration ")}${formatDuration(run.duration_ms)}`);
 		}
-		if (Number(run.turn_count) > 0) chips.push(`${run.turn_count} 轮`);
-		if (Number(run.message_count) > 0) chips.push(`${run.message_count} 条消息`);
+		if (Number(run.turn_count) > 0) chips.push(`${run.turn_count}${tr(" 轮", run.turn_count === 1 ? " turn" : " turns")}`);
+		if (Number(run.message_count) > 0) chips.push(`${run.message_count}${tr(" 条消息", run.message_count === 1 ? " message" : " messages")}`);
 		return chips.join(" · ");
 	}
 
@@ -494,13 +504,13 @@ export class SubagentPanel extends PluginElement {
 		const waiting = this.loading && !this.data;
 		return html`
 			${when(!this.sessionId, () => html`
-				<div class="empty">选择一个会话后，这里会显示它派出的子代理。</div>
+				<div class="empty">${tr("选择一个会话后，这里会显示它派出的子代理。", "Select a session to see its subagents.")}</div>
 			`)}
 			${when(this.sessionId && waiting, () => html`
-				<div class="empty">加载中…</div>
+				<div class="empty">${tr("加载中…", "Loading…")}</div>
 			`)}
 			${when(this.sessionId && !waiting && runs.length === 0, () => html`
-				<div class="empty">当前会话还没有派出子代理。</div>
+				<div class="empty">${tr("当前会话还没有派出子代理。", "No subagents have run in this session yet.")}</div>
 			`)}
 			${when(runs.length > 0, () => repeat(
 				runs,
@@ -514,7 +524,7 @@ export class SubagentPanel extends PluginElement {
 		const runs = this.runs();
 		const summary = summaryText(runs);
 		const running = runs.some((run) => run.state === "running");
-		const updated = this.loadedAt ? `更新于 ${new Date(this.loadedAt).toLocaleTimeString()}` : "";
+		const updated = this.loadedAt ? `${tr("更新于 ", "Updated ")}${new Date(this.loadedAt).toLocaleTimeString()}` : "";
 		return html`
 			<div class="dock">
 				<button
@@ -522,23 +532,23 @@ export class SubagentPanel extends PluginElement {
 					class="dock-button"
 					aria-haspopup="dialog"
 					aria-expanded=${this.dialogOpen ? "true" : "false"}
-					title=${this.sessionId ? summary : "选择一个会话后查看子代理"}
+					title=${this.sessionId ? summary : tr("选择一个会话后查看子代理", "Select a session to see its subagents")}
 					@click=${() => this.openDialog()}
 				>
 					<span class=${classMap({ "dock-dot": true, running })}></span>
-					<span>子代理</span>
+					<span>${tr("子代理", "Subagents")}</span>
 					<span class=${classMap({ "dock-badge": true, running })} ?hidden=${runs.length === 0}>${String(runs.length)}</span>
 				</button>
 			</div>
-			<dialog class="subagent-dialog" aria-label="子代理" @close=${this.#onDialogClose}>
+			<dialog class="subagent-dialog" aria-label=${tr("子代理", "Subagents")} @close=${this.#onDialogClose}>
 				<section class="panel">
 					<header class="head">
-						<span class="title">子代理</span>
+						<span class="title">${tr("子代理", "Subagents")}</span>
 						<span class="summary">${summary}</span>
 						<span class="spacer"></span>
 						<span class="updated">${updated}</span>
-						<button type="button" ?disabled=${this.loading} @click=${() => void this.load()}>刷新</button>
-						<button type="button" class="close-button" aria-label="关闭" @click=${() => this.closeDialog()}>×</button>
+						<button type="button" ?disabled=${this.loading} @click=${() => void this.load()}>${tr("刷新", "Refresh")}</button>
+						<button type="button" class="close-button" aria-label=${tr("关闭", "Close")} @click=${() => this.closeDialog()}>×</button>
 					</header>
 					<div class="error" ?hidden=${!this.error}>${this.error}</div>
 					<div class="list">${this.#renderList(runs)}</div>

@@ -86,5 +86,36 @@
       }
     ]
   },
+  "i18n": {
+    "default_locale": "zh-CN",
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "messages": {
+      "zh-CN": {
+        "description": "管理模型上下文、工具定义和上下文压缩。"
+      },
+      "en": {
+        "description": "Assemble model context and tool definitions, and manage context compaction.",
+        "mounts.context.title": "Context",
+        "mounts.resources.title": "MCP / Skills",
+        "settings.skills_global_dir.label": "Global skills directory",
+        "settings.skills_global_dir.description": "Absolute path. Leave blank to disable. Each skill uses <name>/SKILL.md.",
+        "settings.skills_workspace_dir.label": "Workspace skills directory",
+        "settings.skills_workspace_dir.description": "Relative to the workspace. Defaults to .liteharness/skills. Leave blank to disable.",
+        "settings.mcp_enabled.label": "Enable MCP",
+        "settings.mcp_enabled.description": "On by default. Turning this off disables all MCP servers.",
+        "settings.mcp_timeout_ms.label": "MCP timeout (ms)",
+        "settings.mcp_timeout_ms.description": "Default 30000. Maximum 600000.",
+        "settings.compact_request_timeout_ms.label": "Compaction request timeout (ms)",
+        "settings.compact_request_timeout_ms.description": "Time limit for the separate model request used for compaction. Default 1800000 (30 minutes).",
+        "settings.compact_idle_timeout_ms.label": "Compaction stream idle timeout (ms)",
+        "settings.compact_idle_timeout_ms.description": "Stop compaction if no output arrives within this interval. Default 300000 (5 minutes).",
+        "settings.max_context_images.label": "Context image budget",
+        "settings.max_context_images.description": "Keep the most recent tool images in the model context. Range 0–16. Set to 0 for the default of 4."
+      }
+    }
+  },
   "description": "Model request assembler: owns model-visible messages, tool definitions, and context compaction"
 }

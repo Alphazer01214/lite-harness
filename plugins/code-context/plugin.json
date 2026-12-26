@@ -3,6 +3,23 @@
   "version": "0.2.0",
   "protocol": 1,
   "entry": "code-context",
+  "i18n": {
+    "default_locale": "zh-CN",
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "messages": {
+      "zh-CN": {
+        "description": "浏览代码地图与依赖关系，审批注释，选择修改范围并生成提示词。"
+      },
+      "en": {
+        "description": "Explore the code map and dependencies, review annotations and draft a prompt for selected changes.",
+        "mounts.map.title": "Code map",
+        "mounts.detail.title": "Code details"
+      }
+    }
+  },
   "description": "代码地图、依赖关系、注释审批、修改范围与 Go 代码上下文建议",
   "autostart": false,
   "provides": ["code-context"],

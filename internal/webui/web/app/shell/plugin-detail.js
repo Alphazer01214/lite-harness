@@ -1,3 +1,5 @@
+import { t, stateLabel, pluginText, applyPluginLocale } from "../i18n/index.js";
+import { watchPreferences } from "../preferences.js";
 import { ContextConsumer, LitElement, css, html } from "/platform/ui/lit.js";
 import { bridgeContext } from "/platform/ui/context.js";
 import {
@@ -5,15 +7,6 @@ import {
 	pluginSettingsAvailability,
 	settingsValuesFromResponse,
 } from "./settings-form.js";
-
-export const STATE_LABELS = Object.freeze({
-	inactive: "未激活",
-	loading: "加载中",
-	active: "运行中",
-	stopping: "停止中",
-	failed: "失败",
-	missing: "缺失",
-});
 
 const customEntryLoads = new Map();
 
@@ -32,7 +25,7 @@ function selectedInstance(plugin, store) {
 }
 
 function instanceDescription(instance) {
-	return `${instance?.instance_id || "实例"} · G${instance?.generation || 0} · ${STATE_LABELS[instance?.state] || instance?.state || "未知"}`;
+	return `${instance?.instance_id || t("instance")} · G${instance?.generation || 0} · ${stateLabel(instance?.state) || t("unknown")}`;
 }
 
 export class LaPluginDetail extends LitElement {
@@ -291,11 +284,18 @@ export class LaPluginDetail extends LitElement {
 
 	constructor() {
 		super();
+		watchPreferences(this, () => {
+			if (this.#customElement) this.#localize(this.#customElement, this.selectedId);
+		});
 		this.store = null;
 		this.selectedId = "";
 		this.onStart = null;
 		this.onStop = null;
 		this.onAutostart = null;
+	}
+
+	#localize(element, name) {
+		applyPluginLocale(element, name, diagnostic => this.store.addLocalDiagnostic(diagnostic));
 	}
 
 	#selectInstance(pluginName, instanceID) {
@@ -342,7 +342,7 @@ export class LaPluginDetail extends LitElement {
 		if (!plugin) return;
 		const availability = pluginSettingsAvailability(plugin);
 		if (!availability.available) {
-			this.#settings.status = { message: availability.message || "插件未启动", kind: "info" };
+			this.#settings.status = { message: availability.message || t("notStarted"), kind: "info" };
 			this.requestUpdate();
 			return;
 		}
@@ -377,11 +377,12 @@ export class LaPluginDetail extends LitElement {
 			if (!root) return;
 			const element = document.createElement(tag);
 			element.dataset.customPanel = plugin.name;
+			this.#localize(element, plugin.name);
 			this.#customElement = element;
 			root.replaceChildren(element);
 		} catch (error) {
 			if (!this.isConnected) return;
-			this.#settings.error = `自定义设置面板加载失败：${error instanceof Error ? error.message : String(error)}`;
+			this.#settings.error = error instanceof Error ? error.message : String(error);
 			this.requestUpdate();
 		}
 	}
@@ -389,18 +390,18 @@ export class LaPluginDetail extends LitElement {
 	async #loadSettings(plugin) {
 		const request = plugin.settings?.get;
 		if (!request?.capability || !request?.method) {
-			this.#settings.status = { message: "Settings.get 未配置", kind: "error" };
+			this.#settings.status = { key: "noGet", kind: "error" };
 			this.requestUpdate();
 			return;
 		}
 		if (!this.bridge) return;
-		this.#settings.status = { message: "加载中…", kind: "info" };
+		this.#settings.status = { key: "loading", kind: "info" };
 		this.requestUpdate();
 		try {
 			const payload = await this.bridge.call(request.capability, request.method, {});
 			if (this.#settingsKey !== `${plugin.name}:${plugin.state}`) return;
 			this.#settings.values = settingsValuesFromResponse(payload);
-			this.#settings.status = { message: "已加载", kind: "success" };
+			this.#settings.status = { key: "loaded", kind: "success" };
 		} catch (error) {
 			this.#settings.status = {
 				message: error instanceof Error ? error.message : String(error),
@@ -414,13 +415,13 @@ export class LaPluginDetail extends LitElement {
 		const plugin = this.store?.plugin(this.selectedId);
 		const request = plugin?.settings?.save;
 		if (!plugin || !request?.capability || !request?.method) {
-			this.#settings.status = { message: "Settings.save 未配置", kind: "error" };
+			this.#settings.status = { key: "noSave", kind: "error" };
 			this.requestUpdate();
 			return;
 		}
 		if (!this.bridge) return;
 		this.#settings.busy = true;
-		this.#settings.status = { message: "保存中…", kind: "info" };
+		this.#settings.status = { key: "saving", kind: "info" };
 		this.requestUpdate();
 		try {
 			const values = event.detail?.values || collectSettingsValues(plugin.settings?.schema, {});
@@ -451,7 +452,7 @@ export class LaPluginDetail extends LitElement {
 			<span class="chips-label">${label}</span>
 			<div class="chips">
 				${entries.length === 0
-					? html`<span class="muted">${options.empty || "无"}</span>`
+					? html`<span class="muted">${options.empty || t("none")}</span>`
 					: entries.map((value) => html`<span class="chip">${format(value)}</span>`)}
 			</div>
 		`;
@@ -460,8 +461,9 @@ export class LaPluginDetail extends LitElement {
 	render() {
 		const store = this.store;
 		const plugin = store?.plugin(this.selectedId) || null;
-		if (!plugin) return html`<p class="muted">请选择插件</p>`;
+		if (!plugin) return html`<p class="muted">${t("choosePlugin")}</p>`;
 		const missing = plugin.missing === true;
+		const description = pluginText(plugin.i18n, "description", plugin.description);
 		const instance = missing ? null : selectedInstance(plugin, store);
 		const state = missing ? "missing" : displayState(plugin, instance);
 		const busy = state === "loading" || state === "stopping";
@@ -479,8 +481,8 @@ export class LaPluginDetail extends LitElement {
 						${plugin?.version ? html`<span class="version">${plugin.version}</span>` : null}
 					</div>
 					<div class="badges">
-						<span class=${`badge state-${state}`}>${missing ? "缺失" : (STATE_LABELS[state] || state)}</span>
-						${plugin.enabled === false ? html`<span class="badge state-failed">禁用</span>` : null}
+						<span class=${`badge state-${state}`}>${stateLabel(state)}</span>
+						${plugin.enabled === false ? html`<span class="badge state-failed">${t("disabled")}</span>` : null}
 					</div>
 				</div>
 				<div class="header-actions">
@@ -489,17 +491,17 @@ export class LaPluginDetail extends LitElement {
 							class=${state === "active" ? "danger" : "primary"}
 							type="button"
 							?disabled=${busy || blocked}
-							title=${busy ? `${plugin.name} ${state === "loading" ? "加载中" : "停止中"}` : blocked ? `${plugin.name} 已禁用，无法启动` : state === "active" ? `停止 ${plugin.name}` : `启动 ${plugin.name}`}
+							title=${blocked ? t("blocked", { name: plugin.name }) : `${busy ? stateLabel(state) : t(state === "active" ? "stop" : "start")} ${plugin.name}`}
 							@click=${() => this.#action(plugin, state === "active" ? "stop" : "start")}
-						>${busy ? (state === "loading" ? "加载中…" : "停止中…") : state === "active" ? "停止" : "启动"}</button>
+						>${busy ? (state === "loading" ? t("loading") : t("stopping")) : state === "active" ? t("stop") : t("start")}</button>
 					`}
 				</div>
 			</header>
-			${!missing && plugin?.description ? html`<p class="description">${plugin.description}</p>` : null}
+			${!missing && description ? html`<p class="description">${description}</p>` : null}
 			${missing ? null : html`
 				<div class="autostart">
-					<div>自启动<small>下次启动服务时生效。</small></div>
-					<button type="button" role="switch" aria-label=${`${plugin.name} 自启动`}
+					<div>${t("autostart")}<small>${t("nextStart")}</small></div>
+					<button type="button" role="switch" aria-label=${`${plugin.name} ${t("autostart")}`}
 						aria-checked=${String(!!plugin.autostart)} ?disabled=${this.savingAutostart || !this.onAutostart}
 						@click=${() => this.#toggleAutostart(plugin)}></button>
 				</div>
@@ -508,49 +510,50 @@ export class LaPluginDetail extends LitElement {
 				? html`<div class="failure">${instance.failure_code || "failed"}: ${instance.failure_message}</div>`
 				: null}
 			<div class="section">
-				<h3>实例</h3>
+				<h3>${t("instances")}</h3>
 				${missing
-					? html`<span class="muted">未找到该插件，没有可展示的实例。</span>`
+					? html`<span class="muted">${t("missingInstances")}</span>`
 					: instances.length === 0
-						? html`<span class="muted">暂无实例。</span>`
+						? html`<span class="muted">${t("noInstances")}</span>`
 						: instances.length === 1
 							? html`<span class="meta">${instanceDescription(instances[0])}</span>`
-							: html`<select aria-label=${`${plugin.name} 实例`} @change=${(event) => this.#selectInstance(plugin.name, event.target.value)}>
+							: html`<select aria-label=${`${plugin.name} ${t("instance")}`} @change=${(event) => this.#selectInstance(plugin.name, event.target.value)}>
 								${instances.map((item) => html`<option value=${item.instance_id || ""} ?selected=${item.instance_id === instance?.instance_id}>${instanceDescription(item)}</option>`)}
 							</select>`}
 				${!missing && instance
-					? html`<details><summary>注册方法（${instance.registrations?.length || 0}）</summary>
+					? html`<details><summary>${t("methods")} (${instance.registrations?.length || 0})</summary>
 						${this.#chips("", instance.registrations, {
-						empty: "无注册方法",
+						empty: t("noMethods"),
 						format: (item) => `${item?.kind === "consume" ? "Consume" : "Register"} · ${item?.capability || ""}.${item?.method || ""}`,
 					})}</details>`
 					: null}
 			</div>
 			<div class="section">
-				<h3>能力与挂载</h3>
+				<h3>${t("capabilities")}</h3>
 				<div class="capabilities">
-					${this.#chips("提供能力（provides）", plugin.provides, { empty: "无提供能力" })}
-					${this.#chips("调用能力（requires）", plugin.requires, { empty: "无静态调用声明" })}
-					${this.#chips("消费能力（consumes）", plugin.consumes, { empty: "无消费能力" })}
-					${this.#chips("UI 挂载（Mount）", plugin.mounts, {
-						empty: "无 UI 挂载",
+					${this.#chips(t("provides"), plugin.provides, { empty: t("noProvides") })}
+					${this.#chips(t("requires"), plugin.requires, { empty: t("noRequires") })}
+					${this.#chips(t("consumes"), plugin.consumes, { empty: t("noConsumes") })}
+					${this.#chips(t("mounts"), plugin.mounts, {
+						empty: t("noMounts"),
 						format: (mount) => `${mount?.plugin || this.selectedId}:${mount?.id || ""}`,
 					})}
 				</div>
 			</div>
 			${showSettingsHost ? html`
 				<div class="section">
-					<h3>设置</h3>
-					${instances.length > 1 ? html`<div class="settings-note">设置作用于当前活跃实例，不随实例选择改变。</div>` : null}
+					<h3>${t("settings")}</h3>
+					${instances.length > 1 ? html`<div class="settings-note">${t("activeNote")}</div>` : null}
 					${!availability.available
 						? html`<span class="muted">${availability.message}</span>`
 						: this.#settings.error
-							? html`<span class="settings-error">${this.#settings.error}</span>`
+							? html`<span class="settings-error">${t("customError", { error: this.#settings.error })}</span>`
 							: custom
 								? html`<div class="settings-root"></div>`
 								: html`<la-settings-form
 									.pluginName=${plugin.name}
 									.schema=${schema}
+									.i18n=${plugin.i18n}
 									.values=${this.#settings.values}
 									.status=${this.#settings.status}
 									.busy=${this.#settings.busy}

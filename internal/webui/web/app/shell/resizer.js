@@ -1,8 +1,15 @@
+import { t } from "../i18n/index.js";
+import { watchPreferences } from "../preferences.js";
 import { LitElement, css, html } from "/platform/ui/lit.js";
 
 const KEYBOARD_STEP_PX = 16;
 
 export class LaResizer extends LitElement {
+	constructor() {
+		super();
+		watchPreferences(this);
+	}
+
 	static properties = {
 		side: { type: String },
 		width: { type: Number },
@@ -81,7 +88,7 @@ export class LaResizer extends LitElement {
 	}
 
 	render() {
-		return html`<span role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整${this.side === "left" ? "左" : "右"}侧栏宽度（←→）"></span>`;
+		return html`<span role="separator" aria-orientation="vertical" tabindex="0" aria-label=${t("resize." + this.side)}></span>`;
 	}
 }
 

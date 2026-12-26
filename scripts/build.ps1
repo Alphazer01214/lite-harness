@@ -1,9 +1,10 @@
 # Build a release layout under dist/.
 # Usage:
-#   powershell -File scripts\build.ps1            # incremental (skip unchanged binaries)
+#   powershell -File scripts\build.ps1            # incremental (server + desktop app + plugins)
 #   powershell -File scripts\build.ps1 -Clean     # wipe dist and rebuild everything
 #   powershell -File scripts\build.ps1 -Only agent,session
-#   powershell -File scripts\build.ps1 -Desktop  # include MyGo desktop app
+#   powershell -File scripts\build.ps1 -Only lite-harness  # desktop app only
+#   powershell -File scripts\build.ps1 -Desktop  # kept for compatibility (desktop is built by default)
 #   powershell -File scripts\build.ps1 -Verify   # go vet before building
 #   powershell -File scripts\build.ps1 -List
 #
@@ -77,7 +78,7 @@ foreach ($n in $Only) {
     }
 }
 
-$buildDesktop = ($Desktop -and $onlySet.Count -eq 0) -or $onlySet["lite-harness"]
+$buildDesktop = ($onlySet.Count -eq 0) -or $onlySet["lite-harness"]
 $desktopDir = Join-Path $root "cmd\lite-harness-desktop"
 
 function Should-Build([string]$target) {
@@ -365,7 +366,7 @@ function Install-PluginDir([string]$name) {
 if ($List) {
     Write-Host "Shipped targets:"
     Write-Host "  lite-harness-server"
-    Write-Host "  lite-harness (-Desktop)"
+    Write-Host "  lite-harness"
     foreach ($name in $shippedPlugins) {
         $hasEntry = $false
         $manifest = Join-Path $root "plugins\$name\plugin.json"
@@ -499,6 +500,7 @@ try {
 
     # ── docs ────────────────────────────────────────────────────────────────
     Copy-DistAsset "README.md" $dist
+    Copy-DistAsset "README.zh-CN.md" $dist
     Copy-DistAsset "CONTEXT.md" $dist
     Copy-DistAsset "plugins\README.md" (Join-Path $dist "plugins\README.md")
 

@@ -1,3 +1,4 @@
+import { tr, useLocale } from "./i18n.js";
 // 会话历史面板（Lit 重写）：会话/子会话用 keyed repeat 渲染，
 // 只有列表数据（会话、查询、展开、运行状态）真正变化时才重新渲染。
 import { PluginElement } from "/platform/ui/base.js";
@@ -26,7 +27,7 @@ import {
 } from "./store.js";
 
 function sessionTitle(session) {
-	return String(session?.title || "").trim() || "未命名会话";
+	return String(session?.title || "").trim() || tr("未命名会话", "Untitled chat");
 }
 
 function sessionTimestamp(session) {
@@ -35,8 +36,8 @@ function sessionTimestamp(session) {
 
 function sessionMeta(session, childCount = 0) {
 	const count = Number(session?.fact_count) || 0;
-	const parts = [count > 0 ? `${count} 条记录` : "空会话"];
-	if (childCount > 0) parts.push(`${childCount} 个子会话`);
+	const parts = [count > 0 ? `${count}${tr(" 条记录", count === 1 ? " event" : " events")}` : tr("空会话", "Empty chat")];
+	if (childCount > 0) parts.push(`${childCount}${tr(" 个子会话", childCount === 1 ? " child session" : " child sessions")}`);
 	const time = relativeTime(sessionTimestamp(session));
 	if (time) parts.push(time);
 	return parts.join(" · ");
@@ -93,6 +94,11 @@ function searchVisible(sessions, childrenOf, query) {
 }
 
 export class SessionHistory extends PluginElement {
+	setLocale(locale) {
+		useLocale(locale);
+		this.requestUpdate();
+	}
+
 	static styles = HISTORY_STYLES;
 
 	#workspaceAction = "";
@@ -209,18 +215,18 @@ export class SessionHistory extends PluginElement {
 			<div class="history">
 				<div class="head">
 					<div class="eyebrow">
-						<span>会话</span>
+						<span>${tr("会话", "Sessions")}</span>
 						<span class="count">${state.sessions.length}</span>
 					</div>
 					<button class="new-chat" type="button" @click=${this.#onNewChat}>
 						${this.#ui.plus15}
-						<span>新建会话</span>
+						<span>${tr("新建会话", "New chat")}</span>
 					</button>
 					${this.#workspaceTpl()}
 				</div>
 				<div class="search">
 					${this.#ui.search}
-					<input type="search" placeholder="搜索会话" aria-label="搜索会话"
+					<input type="search" placeholder=${tr("搜索会话", "Search sessions")} aria-label=${tr("搜索会话", "Search sessions")}
 						@input=${this.#onSearchInput} @keydown=${this.#onSearchKey} />
 				</div>
 				${this.#listTpl()}
@@ -236,44 +242,44 @@ export class SessionHistory extends PluginElement {
 		const action = this.#workspaceAction;
 		const adding = action === "add";
 		const removing = action === "remove";
-		const label = adding ? "添加" : removing ? "移除" : "重命名";
+		const label = adding ? tr("添加", "Add") : removing ? tr("移除", "Remove") : tr("重命名", "Rename");
 		return html`
 			<div class="workspace-row">
-				<select class="workspace-select" aria-label="选择工作区" title=${state.workspace || "选择工作区"}
+				<select class="workspace-select" aria-label=${tr("选择工作区", "Select workspace")} title=${state.workspace || tr("选择工作区", "Select workspace")}
 					?disabled=${busy || !workspaces.length} @change=${this.#onWorkspaceChange}>
-					${current ? nothing : html`<option value="">未选择工作区</option>`}
+					${current ? nothing : html`<option value="">${tr("未选择工作区", "No workspace selected")}</option>`}
 					${repeat(workspaces, item => item.path, item => html`
 						<option value=${item.path} title=${item.path}>${item.name || shortPath(item.path)}</option>
 					`)}
 				</select>
-				<button class="icon-button" type="button" title="添加工作区" ?disabled=${busy}
+				<button class="icon-button" type="button" title=${tr("添加工作区", "Add workspace")} ?disabled=${busy}
 					@click=${() => this.#workspaceForm("add")}>${this.#ui.folder}</button>
 				${current ? html`
-					<button class="icon-button" type="button" title="重命名工作区" ?disabled=${busy}
+					<button class="icon-button" type="button" title=${tr("重命名工作区", "Rename workspace")} ?disabled=${busy}
 						@click=${() => this.#workspaceForm("rename")}>${this.#ui.edit}</button>
-					<button class="icon-button" type="button" title="移除工作区" ?disabled=${busy}
+					<button class="icon-button" type="button" title=${tr("移除工作区", "Remove workspace")} ?disabled=${busy}
 						@click=${() => this.#workspaceForm("remove")}>${this.#ui.trash}</button>
 				` : nothing}
 			</div>
 			${!action || (!adding && !current) ? nothing : html`
 				<form class="workspace-form" @submit=${this.#submitWorkspace}
 					@keydown=${event => { if (event.key === "Escape" && !busy) this.#workspaceForm(""); }}>
-					<strong>${label}工作区</strong>
+					<strong>${label}${tr("工作区", " workspace")}</strong>
 					${adding ? html`
 						<div class="path-row">
-							<input name="path" aria-label="工作区路径" placeholder="目录绝对路径" required pattern=".*\\S.*" />
-							<button type="button" class="icon-button" title="选择目录" ?disabled=${busy}
+							<input name="path" aria-label=${tr("工作区路径", "Workspace path")} placeholder=${tr("目录绝对路径", "Absolute directory path")} required pattern=".*\\S.*" />
+							<button type="button" class="icon-button" title=${tr("选择目录", "Choose folder")} ?disabled=${busy}
 								@click=${this.#pickDirectory}>${icon("folder")}</button>
 						</div>
 					` : html`<span class="workspace-path">${current.path}</span>`}
-					${removing ? html`<span>文件和会话会保留，重新添加此目录即可恢复。</span>` : html`
-						<input name="label" aria-label="工作区名称" placeholder=${adding ? "名称（可选）" : "工作区名称"}
+					${removing ? html`<span>${tr("文件和会话会保留，重新添加此目录即可恢复。", "Files and sessions will be kept. Add this directory again to restore them.")}</span>` : html`
+						<input name="label" aria-label=${tr("工作区名称", "Workspace name")} placeholder=${adding ? tr("名称（可选）", "Name (optional)") : tr("工作区名称", "Workspace name")}
 							.value=${adding ? "" : current.name} ?required=${!adding} pattern=".*\\S.*" />
 					`}
 					<div class="confirm">
-						<button type="button" ?disabled=${busy} @click=${() => this.#workspaceForm("")}>取消</button>
+						<button type="button" ?disabled=${busy} @click=${() => this.#workspaceForm("")}>${tr("取消", "Cancel")}</button>
 						<button type="submit" class=${removing ? "danger" : ""} ?disabled=${busy}>
-							${removing ? "确认移除" : adding ? "添加" : "保存"}
+							${removing ? tr("确认移除", "Confirm removal") : adding ? tr("添加", "Add") : tr("保存", "Save")}
 						</button>
 					</div>
 				</form>
@@ -286,7 +292,7 @@ export class SessionHistory extends PluginElement {
 		return html`
 			<div class="status ${state.error ? "error" : "notice"}" ?hidden=${!message}>
 				<span>${message || ""}</span>
-				<button class="icon-button" type="button" title="关闭" @click=${this.#onDismissStatus}>${this.#ui.x12}</button>
+				<button class="icon-button" type="button" title=${tr("关闭", "Close")} @click=${this.#onDismissStatus}>${this.#ui.x12}</button>
 			</div>
 		`;
 	}
@@ -298,18 +304,18 @@ export class SessionHistory extends PluginElement {
 		const shown = visible ? roots.filter((root) => visible.has(root.session_id)) : roots;
 		if (shown.length === 0) {
 			const text = state.loading.sessions && state.sessions.length === 0
-				? "加载中…"
+				? tr("加载中…", "Loading…")
 				: state.sessions.length === 0
-					? "还没有会话\n点击上方「新建会话」开始。"
-					: "没有匹配的会话。";
+					? tr("还没有会话\n点击上方「新建会话」开始。", "No sessions yet.\nSelect “New chat” above to start.")
+					: tr("没有匹配的会话。", "No matching sessions.");
 			return html`<div class="list"><div class="empty-list" role="status">${text}${state.sessions.length && query
-				? html`<button type="button" @click=${this.#clearSearch}>清除搜索</button>`
+				? html`<button type="button" @click=${this.#clearSearch}>${tr("清除搜索", "Clear search")}</button>`
 				: nothing}</div></div>`;
 		}
 		const ctx = { childrenOf, visible, query };
 		const pinned = shown.filter((session) => session.pinned);
 		const groups = [];
-		if (pinned.length) groups.push({ label: "置顶", sessions: pinned });
+		if (pinned.length) groups.push({ label: tr("置顶", "Pin"), sessions: pinned });
 		const buckets = new Map();
 		for (const session of shown) {
 			if (session.pinned) continue;
@@ -317,7 +323,7 @@ export class SessionHistory extends PluginElement {
 			if (!buckets.has(bucket)) buckets.set(bucket, []);
 			buckets.get(bucket).push(session);
 		}
-		for (const label of ["今天", "昨天", "7 天内", "更早"]) {
+		for (const label of [tr("今天", "Today"), tr("昨天", "Yesterday"), tr("7 天内", "Last 7 days"), tr("更早", "Earlier")]) {
 			const items = buckets.get(label);
 			if (items?.length) groups.push({ label, sessions: items });
 		}
@@ -363,7 +369,7 @@ export class SessionHistory extends PluginElement {
 						<input
 							class="rename-input"
 							.value=${sessionTitle(session)}
-							aria-label="重命名会话"
+							aria-label=${tr("重命名会话", "Rename session")}
 							@keydown=${(event) => this.#onRenameKey(event, id)}
 							@blur=${() => this.#onRenameBlur(id)}
 						/>
@@ -379,8 +385,8 @@ export class SessionHistory extends PluginElement {
 			? html`
 				<div class="actions">
 					<div class="confirm">
-						<button class="danger" type="button" data-action="confirm-delete" data-id=${id}>删除</button>
-						<button type="button" data-action="cancel-delete" data-id=${id}>取消</button>
+						<button class="danger" type="button" data-action="confirm-delete" data-id=${id}>${tr("删除", "Delete")}</button>
+						<button type="button" data-action="cancel-delete" data-id=${id}>${tr("取消", "Cancel")}</button>
 					</div>
 				</div>
 			`
@@ -390,16 +396,16 @@ export class SessionHistory extends PluginElement {
 						<button
 							class="icon-button"
 							type="button"
-							title=${session.pinned ? "取消置顶" : "置顶"}
+							title=${session.pinned ? tr("取消置顶", "Unpin") : tr("置顶", "Pin")}
 							data-action="pin"
 							data-id=${id}
 						>${icon("bookmark", 14)}</button>
 					`}
-					<button class="icon-button" type="button" title="重命名" data-action="rename" data-id=${id}>${icon("edit", 14)}</button>
+					<button class="icon-button" type="button" title=${tr("重命名", "Rename")} data-action="rename" data-id=${id}>${icon("edit", 14)}</button>
 					<button
 						class="icon-button"
 						type="button"
-						title=${running ? "生成中不可删除" : "删除会话"}
+						title=${running ? tr("生成中不可删除", "Cannot delete while generating") : tr("删除会话", "Delete session")}
 						data-action="delete"
 						data-id=${id}
 						?disabled=${running}
@@ -414,18 +420,18 @@ export class SessionHistory extends PluginElement {
 						<button
 							class="toggle${tree.open ? " open" : ""}"
 							type="button"
-							title=${tree.open ? "收起子会话" : "展开子会话"}
+							title=${tree.open ? tr("收起子会话", "Collapse child sessions") : tr("展开子会话", "Expand child sessions")}
 							data-action="toggle"
 							data-id=${id}
 							aria-expanded=${tree.open ? "true" : "false"}
 						>${icon("chevron", 12)}</button>
 					` : nothing}
-					${running ? html`<span class="running-dot" title="正在生成"></span>` : nothing}
+					${running ? html`<span class="running-dot" title=${tr("正在生成", "Generating")}></span>` : nothing}
 					${session.origin === "subagent" ? html`
 						<span
 							class="origin-badge"
-							title=${session.parent_session_id ? `父会话：${session.parent_session_id}` : "Subagent session"}
-						>子代理</span>
+							title=${session.parent_session_id ? `${tr("父会话：", "Parent: ")}${session.parent_session_id}` : "Subagent session"}
+						>${tr("子代理", "Subagent")}</span>
 					` : nothing}
 					<span class="row-title" title=${title}>${match < 0 ? title : html`${title.slice(0, match)}<mark>${title.slice(match, match + this.query.length)}</mark>${title.slice(match + this.query.length)}`}</span>
 				</div>

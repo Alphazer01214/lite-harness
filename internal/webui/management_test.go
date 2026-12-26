@@ -16,6 +16,7 @@ import (
 func TestManifestRolesSurviveDiscoveryAndRuntimeMerge(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "plugin.json")
 	const manifest = `{"name":"composer","version":"1","protocol":1,"entry":"composer","autostart":true,
+		"i18n":{"default_locale":"en","locales":["en","zh-CN"],"messages":{"zh-CN":{"description":"编辑器"}}},
 		"provides":["editor"],"requires":["records"],"consumes":["inference"]}`
 	if err := os.WriteFile(path, []byte(manifest), 0600); err != nil {
 		t.Fatal(err)
@@ -45,6 +46,9 @@ func TestManifestRolesSurviveDiscoveryAndRuntimeMerge(t *testing.T) {
 				continue
 			}
 			found = true
+			if p.I18n == nil || p.I18n.DefaultLocale != "en" || p.I18n.Messages["zh-CN"]["description"] != "编辑器" {
+				t.Fatalf("lost manifest translations: %+v", p.I18n)
+			}
 			if strings.Join(p.Provides, ",") != "editor" || strings.Join(p.Requires, ",") != "records" ||
 				strings.Join(p.Consumes, ",") != "inference" {
 				t.Fatalf("lost plugin roles: %+v", p.PluginSnapshot)

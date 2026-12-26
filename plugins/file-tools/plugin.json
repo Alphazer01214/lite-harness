@@ -8,5 +8,20 @@
   "provides": ["file"],
   "requires": [],
   "tool_providers": ["file"],
+  "i18n": {
+    "default_locale": "zh-CN",
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "messages": {
+      "zh-CN": {
+        "description": "读取、写入、查找和编辑工作区文件，搜索文件内容。"
+      },
+      "en": {
+        "description": "Read, write, find and edit workspace files, and search their contents."
+      }
+    }
+  },
   "description": "Workspace file tool provider; exposes file.info plus read, write, glob, grep and edit"
 }

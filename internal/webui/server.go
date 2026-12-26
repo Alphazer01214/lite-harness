@@ -22,22 +22,25 @@ import (
 var webFiles embed.FS
 
 type Server struct {
-	registryMu    sync.RWMutex
-	registry      *Registry
-	backend       CallBackend
-	pluginStates  PluginStateProvider
-	lifecycle     PluginLifecycle
-	pickDirectory directoryPicker
-	mu            sync.Mutex
-	logger        func(string, ...any)
-	diagnostics   []plugin.Diagnostic
-	discovery     []plugin.Diagnostic
-	runtime       []plugin.Diagnostic
-	sequence      atomic.Uint64
-	envelopeSeq   atomic.Uint64
-	callHub       *callHub
-	events        *sseHub
-	ws            *wsHub
+	registryMu      sync.RWMutex
+	registry        *Registry
+	backend         CallBackend
+	pluginStates    PluginStateProvider
+	lifecycle       PluginLifecycle
+	pickDirectory   directoryPicker
+	mu              sync.Mutex
+	appInfo         AppInfo
+	preferencesPath string
+	preferenceMu    sync.Mutex
+	logger          func(string, ...any)
+	diagnostics     []plugin.Diagnostic
+	discovery       []plugin.Diagnostic
+	runtime         []plugin.Diagnostic
+	sequence        atomic.Uint64
+	envelopeSeq     atomic.Uint64
+	callHub         *callHub
+	events          *sseHub
+	ws              *wsHub
 }
 
 // NewServer creates the WebUI transport around one Host call backend.
@@ -114,6 +117,13 @@ func (s *Server) SetPluginManager(manager PluginLifecycle) {
 	s.mu.Unlock()
 }
 
+// SetAppInfo sets the application metadata before configuring desktop preferences.
+func (s *Server) SetAppInfo(info AppInfo) {
+	s.mu.Lock()
+	s.appInfo = info
+	s.mu.Unlock()
+}
+
 // currentRegistry borrows the active Registry. A Registry is immutable after
 // NewRegistry, so callers may keep using the pointer after the lock is dropped.
 func (s *Server) currentRegistry() *Registry {
@@ -139,6 +149,9 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	mux := http.NewServeMux()
+	if s.preferencesPath != "" {
+		mux.HandleFunc("PUT /bridge/interface", s.saveInterface)
+	}
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		serveEmbeddedAsset(w, r, webFiles, "web/index.html")
 	})
@@ -211,6 +224,7 @@ func sameOrigin(r *http.Request) bool {
 func (s *Server) Bootstrap() Bootstrap {
 	bootstrap := s.currentRegistry().Bootstrap()
 	s.mu.Lock()
+	bootstrap.App = s.appInfo
 	bootstrap.Diagnostics = append([]plugin.Diagnostic(nil), s.diagnostics...)
 	provider := s.pluginStates
 	s.mu.Unlock()

@@ -134,7 +134,9 @@ config.json 是 provider-centric 结构：供应商持有 `base_url` 与 `api_ke
 
 ## 供应商管理面板
 
-插件中心选中 llm-openai 时渲染自定义面板 `llm-providers`（由 [插件清单](plugin.json) 的 `settings.component` 声明），替代通用 schema 表单。
+供应商面板、预设、编辑器和连通检查跟随[平台界面语言](../../ARCHITECTURE.md#插件界面国际化)。模型 ID 和已保存的显示名保持原文。空配置下，首次保存需至少添加或拉取一个模型，列表中的第一个模型自动成为默认模型。已有默认模型时，新增供应商不会覆盖默认选择。
+
+在「设置 → 插件」选中 llm-openai 时渲染自定义面板 `llm-providers`（由 [插件清单](plugin.json) 的 `settings.component` 声明），替代通用 schema 表单。
 
 - 供应商卡片：显示名、Base URL、使用中徽标、旗下模型行；模型行可「设为默认」。
 - 模型参数：上下文窗口、最大输出、Thinking effort 与图像输入均可调整。

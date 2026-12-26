@@ -1,3 +1,4 @@
+import { tr } from "./i18n.js";
 // settings.values 的纯函数变换。面板与编辑器共享同一内存模型：
 // { providers, models, default_model, request_timeout_ms, stream_idle_timeout_ms, max_concurrent_requests, max_response_bytes }。
 // 模型额外保存 thinking_effort 与供应商返回的 thinking_efforts 选项。
@@ -121,6 +122,17 @@ export function ownsDefaultModel(values, providerId) {
 	return modelsOfProvider(values, providerId).some((model) => model.id === values.default_model);
 }
 
+// A valid catalog always needs a default. The first provider has no
+// previous selection to preserve.
+export function addProvider(values, provider, models) {
+	return {
+		...values,
+		providers: [...values.providers, provider],
+		default_model: values.default_model || models[0]?.id || "",
+		models: [...values.models, ...models.map(model => ({ ...model, provider_id: provider.id }))],
+	};
+}
+
 export function setDefaultModel(values, modelId) {
 	if (!values.models.some((model) => model.id === modelId)) return values;
 	return { ...values, default_model: modelId };
@@ -130,10 +142,10 @@ export function setDefaultModel(values, modelId) {
 // 返回 { ok, values?, error? }，调用方负责确认提示。
 export function deleteProvider(values, providerId) {
 	if (ownsDefaultModel(values, providerId)) {
-		return { ok: false, error: "该供应商包含当前默认模型，请先把其他模型设为默认" };
+		return { ok: false, error: tr("该供应商包含当前默认模型，请先把其他模型设为默认", "This provider owns the default model. Set another model as default first.") };
 	}
 	if (values.providers.length <= 1) {
-		return { ok: false, error: "至少保留一个供应商" };
+		return { ok: false, error: tr("至少保留一个供应商", "Keep at least one provider.") };
 	}
 	return {
 		ok: true,
@@ -159,7 +171,7 @@ export function duplicateProvider(values, providerId) {
 		return { ...model, id, provider_id: nextProviderID };
 	});
 	const providers = [...values.providers];
-	providers.splice(index + 1, 0, { ...provider, id: nextProviderID, label: provider.label ? `${provider.label} 副本` : "" });
+	providers.splice(index + 1, 0, { ...provider, id: nextProviderID, label: provider.label ? `${provider.label}${tr(" 副本", " copy")}` : "" });
 	const models = values.models.flatMap((model) =>
 		model.provider_id === providerId ? [model, copiedModels.shift()] : [model]);
 	return { ...values, providers, models };
@@ -213,7 +225,7 @@ export function parseImported(text) {
 	try {
 		payload = JSON.parse(String(text || ""));
 	} catch (error) {
-		return { ok: false, error: `JSON 解析失败：${error.message}` };
+		return { ok: false, error: `${tr("JSON 解析失败：", "Invalid JSON: ")}${error.message}` };
 	}
 	if (payload && payload.format === "liteharness-llm-providers" && Array.isArray(payload.providers)) {
 		return finishImport(normalizeValues(payload));
@@ -227,7 +239,7 @@ export function parseImported(text) {
 	if (typeof payload?.base_url === "string" && typeof payload?.model === "string" && payload.base_url.trim()) {
 		return finishImport(normalizeValues(migrateSingleValues(payload)));
 	}
-	return { ok: false, error: "不是本插件导出的供应商配置文件" };
+	return { ok: false, error: tr("不是本插件导出的供应商配置文件", "Not a valid provider configuration file.") };
 }
 
 // 最早的单端点格式：顶层 base_url + api_key + model。
@@ -297,12 +309,12 @@ function migrateLegacyValues(payload) {
 }
 
 function finishImport(values) {
-	if (values.providers.length === 0) return { ok: false, error: "导入文件没有供应商" };
-	if (values.models.length === 0) return { ok: false, error: "导入文件没有模型" };
+	if (values.providers.length === 0) return { ok: false, error: tr("导入文件没有供应商", "No providers in the imported file.") };
+	if (values.models.length === 0) return { ok: false, error: tr("导入文件没有模型", "No models in the imported file.") };
 	const knownProviders = new Set(values.providers.map((provider) => provider.id));
 	const knownModels = new Set(values.models.map((model) => model.id));
 	const orphaned = values.models.filter((model) => !knownProviders.has(model.provider_id)).length;
-	if (orphaned > 0) return { ok: false, error: `${orphaned} 个模型引用了不存在的供应商` };
+	if (orphaned > 0) return { ok: false, error: `${orphaned}${tr(" 个模型引用了不存在的供应商", " models reference an unknown provider.")}` };
 	const defaultModel = knownModels.has(values.default_model)
 		? values.default_model
 		: values.models[0].id;

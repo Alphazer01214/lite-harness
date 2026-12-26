@@ -3,20 +3,42 @@
 import { PluginElement } from "/platform/ui/base.js";
 import { css, html, repeat } from "/platform/ui/lit.js";
 
+let language = "zh-CN";
+function tr(zh, en) {
+	return language === "en" ? en : zh;
+}
+
 function describeError(error) {
 	return error instanceof Error ? error.message : String(error);
 }
 
 function formatRemaining(expiresAt, now) {
 	const ms = Number(expiresAt) - now;
-	if (!Number.isFinite(ms) || ms <= 0) return "已超时";
+	if (!Number.isFinite(ms) || ms <= 0) return tr("已超时", "Expired");
 	const seconds = Math.ceil(ms / 1000);
-	if (seconds < 60) return `${seconds}s 后超时`;
-	const minutes = Math.floor(seconds / 60);
-	return `${minutes}m${String(seconds % 60).padStart(2, "0")}s 后超时`;
+	const time = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
+	return tr(`${time} 后超时`, `Expires in ${time}`);
+}
+
+function reasonText(item) {
+	const reason = item.reason;
+	if (!reason) return tr("命中确认策略", "This action requires approval.");
+	if (reason === "no rule matched, default action confirm") {
+		return tr("未匹配规则，默认需要确认。", "No rule matched. The default action requires approval.");
+	}
+	const prefix = `matched rule ${item.rule_id}`;
+	if (item.rule_id && (reason === prefix || reason.startsWith(prefix + ": "))) {
+		return tr("命中规则 ", "Matched rule ") + item.rule_id + reason.slice(prefix.length);
+	}
+	return reason;
 }
 
 export class SandboxConfirm extends PluginElement {
+	setLocale(locale) {
+		language = locale;
+		this.requestUpdate();
+	}
+
 	static overlay = true;
 
 	static properties = {
@@ -189,7 +211,7 @@ export class SandboxConfirm extends PluginElement {
 
 	metaText(item) {
 		const parts = [];
-		if (item.rule_id) parts.push(`规则 ${item.rule_id}`);
+		if (item.rule_id) parts.push(tr(`规则 ${item.rule_id}`, `Rule ${item.rule_id}`));
 		parts.push(formatRemaining(item.expires_at, Date.now()));
 		return parts.join(" · ");
 	}
@@ -218,27 +240,28 @@ export class SandboxConfirm extends PluginElement {
 
 	render() {
 		const live = this.#live();
+		if (!live.length) return null;
 		return html`
-			<section class="panel" aria-label="待确认的工具调用">
+			<section class="panel" aria-label=${tr("待确认的工具调用", "Pending tool calls")}>
 				<div class="head">
-					<strong>工具调用确认</strong>
-					<span class="count">${live.length > 0 ? `${live.length} 项` : ""}</span>
-					<button type="button" title="刷新待确认列表" @click=${() => this.refresh()}>刷新</button>
+					<strong>${tr("工具调用确认", "Approve tool calls")}</strong>
+					<span class="count">${live.length > 0 ? tr(`${live.length} 项`, `${live.length} pending`) : ""}</span>
+					<button type="button" title=${tr("刷新待确认列表", "Refresh pending requests")} @click=${() => this.refresh()}>${tr("刷新", "Refresh")}</button>
 				</div>
 				<div class="error" aria-live="polite">${this.error}</div>
 				<div class="list">
 					${repeat(live, (item) => item.token, (item) => html`
 						<article class="item">
 							<div class="item-head">
-								<span class="tool">${item.tool || [item.capability, item.method].filter(Boolean).join(".") || "未知工具"}</span>
+								<span class="tool">${item.tool || [item.capability, item.method].filter(Boolean).join(".") || tr("未知工具", "Unknown tool")}</span>
 							</div>
-							${item.session_id ? html`<div class="session">会话：${this.#names.get(item.session_id) || item.session_id}</div>` : null}
-							<div class="reason">${item.reason || "命中确认策略"}</div>
+							${item.session_id ? html`<div class="session">${tr("会话：", "Session: ")}${this.#names.get(item.session_id) || item.session_id}</div>` : null}
+							<div class="reason">${reasonText(item)}</div>
 							${item.arguments_preview ? html`<div class="preview">${item.arguments_preview}</div>` : null}
 							<div class="meta">${this.metaText(item)}</div>
 							<div class="actions">
-								<button class="allow" type="button" ?disabled=${this.#busy.has(item.token)} @click=${() => this.#decide(item, "allow")}>允许一次</button>
-								<button class="deny" type="button" ?disabled=${this.#busy.has(item.token)} @click=${() => this.#decide(item, "deny")}>拒绝</button>
+								<button class="allow" type="button" ?disabled=${this.#busy.has(item.token)} @click=${() => this.#decide(item, "allow")}>${tr("允许一次", "Allow once")}</button>
+								<button class="deny" type="button" ?disabled=${this.#busy.has(item.token)} @click=${() => this.#decide(item, "deny")}>${tr("拒绝", "Deny")}</button>
 							</div>
 						</article>
 					`)}

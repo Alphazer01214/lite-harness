@@ -1,3 +1,4 @@
+import { tr } from "./i18n.js";
 import { sessionState } from "./session-state.js";
 import { FollowUps } from "./follow-ups.js";
 
@@ -141,7 +142,7 @@ export const state = {
 	turns: new Map(),
 	loading: { workspace: false, sessions: false, messages: false, facts: false, models: false },
 	error: "",
-	notice: "",
+	get notice() { return noticeText(); },
 };
 
 const bus = new Map();
@@ -190,19 +191,19 @@ globalThis.addEventListener?.(ACTIVE_SESSION_REQUEST, () => publishActiveSession
 let preparingSession = false;
 globalThis.addEventListener?.("liteharness:session-prepare", async () => {
 	if (preparingSession || state.sessionId || isBusy()) return;
-	if (!state.workspace) return reportError("创建会话", new Error("请先选择工作区"));
+	if (!state.workspace) return reportError(tr("创建会话", "Create session"), new Error(tr("请先选择工作区", "Select a workspace first.")));
 	const epoch = selectionSeq;
 	preparingSession = true;
 	try {
 		const meta = await call("session", "create", {
-			workspace: state.workspace, model: selectedModelForTurn(), title: "新会话", origin: "agent",
+			workspace: state.workspace, model: selectedModelForTurn(), title: tr("新会话", "New chat"), origin: "agent",
 		});
 		await refreshSessions();
 		if (epoch === selectionSeq && !state.sessionId && !isBusy() && state.workspace === meta.workspace) {
 			await selectSession(meta.session_id);
 		}
 	} catch (error) {
-		reportError("创建会话", error);
+		reportError(tr("创建会话", "Create session"), error);
 	} finally {
 		preparingSession = false;
 	}
@@ -236,41 +237,43 @@ function notifyTurnSettled(sessionId, status) {
 }
 
 function errorMessage(error) {
-	return error instanceof Error ? error.message : String(error ?? "未知错误");
+	return error instanceof Error ? error.message : String(error ?? tr("未知错误", "Unknown error"));
 }
 
 const ERROR_MESSAGES = {
-	workspace_invalid: "请填写服务端已存在的目录绝对路径",
-	workspace_not_found: "工作区不存在，请重新添加",
-	llm_upstream_error: "模型服务请求失败，请检查模型端点或网络",
-	llm_timeout: "模型响应超时，请重试或换用更快的模型",
-	llm_output_limit_exceeded: "模型输出超过上限，请缩小任务后重试",
-	llm_vision_unsupported: "当前模型不支持图像输入，请切换 vision 模型或移除图片",
-	call_deadline_exceeded: "操作超时，请重试",
-	turn_busy: "该会话已有一轮正在运行",
-	max_steps_exceeded: "达到最大步数限制，请缩小任务后重试",
-	tool_call_invalid: "模型工具调用格式无效",
-	plugin_down: "所需插件未运行，请在插件面板检查",
-	plugin_not_mounted: "所需插件未挂载",
-	method_not_found: "插件能力不可用",
-	bad_arguments: "请求参数无效",
-	bad_payload: "请求内容无效",
-	handler_error: "执行失败",
+	get llm_config_invalid() { return tr("请在设置 → 插件 → llm-openai 中配置模型。", "Configure a model in Settings → Plugins → llm-openai."); },
+	get session_conflict() { return tr("会话已更新，请刷新后重试", "The session has changed. Refresh and try again."); },
+	get workspace_invalid() { return tr("请填写服务端已存在的目录绝对路径", "Enter an absolute path to an existing directory on the server."); },
+	get workspace_not_found() { return tr("工作区不存在，请重新添加", "Workspace not found. Add it again."); },
+	get llm_upstream_error() { return tr("模型服务请求失败，请检查模型端点或网络", "Model request failed. Check the endpoint and network connection."); },
+	get llm_timeout() { return tr("模型响应超时，请重试或换用更快的模型", "Model timed out. Retry or choose a faster model."); },
+	get llm_output_limit_exceeded() { return tr("模型输出超过上限，请缩小任务后重试", "Model output exceeded the limit. Try a smaller task."); },
+	get llm_vision_unsupported() { return tr("当前模型不支持图像输入，请切换 vision 模型或移除图片", "Switch to a vision model or remove the images."); },
+	get call_deadline_exceeded() { return tr("操作超时，请重试", "Request timed out. Try again."); },
+	get turn_busy() { return tr("该会话已有一轮正在运行", "A turn is already running in this session."); },
+	get max_steps_exceeded() { return tr("达到最大步数限制，请缩小任务后重试", "Step limit reached. Try a smaller task."); },
+	get tool_call_invalid() { return tr("模型工具调用格式无效", "Invalid tool call from the model."); },
+	get plugin_down() { return tr("所需插件未运行，请在插件面板检查", "A required plugin is stopped. Check Settings → Plugins."); },
+	get plugin_not_mounted() { return tr("所需插件未挂载", "A required plugin is not mounted."); },
+	get method_not_found() { return tr("插件能力不可用", "Plugin capability unavailable"); },
+	get bad_arguments() { return tr("请求参数无效", "Invalid request parameters"); },
+	get bad_payload() { return tr("请求内容无效", "Invalid request payload"); },
+	get handler_error() { return tr("执行失败", "Execution failed"); },
 };
 
 export function errorCode(error) {
 	return String(error?.code || error?.response?.error_code || "");
 }
 
-export function friendlyErrorMessage(code, fallback = "执行失败") {
+export function friendlyErrorMessage(code, fallback = tr("执行失败", "Execution failed")) {
 	return ERROR_MESSAGES[String(code || "")] || fallback;
 }
 
 export function reportError(scope, error) {
 	const code = errorCode(error);
 	const detail = errorMessage(error);
-	const text = code && ERROR_MESSAGES[code] ? `${friendlyErrorMessage(code)}（${code}）` : detail;
-	state.error = `${scope}：${text}`;
+	const text = code && ERROR_MESSAGES[code] ? `${friendlyErrorMessage(code)}${tr("（", " (")}${code}${tr("）", ")")}` : detail;
+	state.error = `${scope}${tr("：", ": ")}${text}`;
 	emit("error", { scope, error });
 	emit("state");
 }
@@ -281,14 +284,15 @@ export function clearError() {
 	emit("state");
 }
 
+let noticeText = () => "";
 let noticeTimer = 0;
 
 export function notify(text) {
-	state.notice = String(text || "");
+	noticeText = typeof text === "function" ? text : () => String(text || "");
 	clearTimeout(noticeTimer);
 	if (state.notice) {
 		noticeTimer = setTimeout(() => {
-			state.notice = "";
+			noticeText = () => "";
 			emit("state");
 		}, 4000);
 	}
@@ -395,7 +399,7 @@ async function bootstrap() {
 		await restoreTabState();
 		await recoverCalls();
 	} catch (error) {
-		reportError("初始化", error);
+		reportError(tr("初始化", "Initialization"), error);
 	}
 }
 
@@ -420,7 +424,7 @@ export function resync() {
 			}
 			await recoverCalls();
 		} catch (error) {
-			reportError("同步", error);
+			reportError(tr("同步", "Sync"), error);
 		} finally {
 			resyncPromise = null;
 		}
@@ -435,9 +439,10 @@ async function loadModels() {
 		const payload = await call("llm", "models.list", {});
 		state.models = Array.isArray(payload?.models) ? payload.models : [];
 		state.defaultModel = String(payload?.default_model || state.models[0]?.id || "");
-		state.selectedModel = state.meta?.model || state.selectedModel || state.defaultModel;
+		const keepSelection = state.modelTouched && state.models.some(model => model.id === state.selectedModel);
+		if (!keepSelection) state.selectedModel = state.meta?.model || state.defaultModel;
 	} catch (error) {
-		reportError("模型列表", error);
+		reportError(tr("模型列表", "Model list"), error);
 	} finally {
 		state.loading.models = false;
 		emit("state");
@@ -470,7 +475,7 @@ export async function refreshSessions() {
 	try {
 		await syncSessions();
 	} catch (error) {
-		reportError("会话列表", error);
+		reportError(tr("会话列表", "Sessions"), error);
 	} finally {
 		state.loading.sessions = false;
 		emit("state");
@@ -559,10 +564,10 @@ async function restoreTabState() {
 }
 
 export function tabTitle(key) {
-	if (!key) return "新会话";
+	if (!key) return tr("新会话", "New chat");
 	if (state.sessionId === key && state.meta?.title) return String(state.meta.title);
 	const session = findSession(key);
-	return String(session?.title || "会话").trim() || "会话";
+	return String(session?.title || tr("会话", "Session")).trim() || tr("会话", "Session");
 }
 
 export async function activateTab(key) {
@@ -574,10 +579,28 @@ export async function activateTab(key) {
 	await selectSession(target);
 }
 
+export function tabRunning(key) {
+	if (key) return isSessionRunning(key);
+	return [...state.turns.values()].some(turn => turn.key.startsWith("new:")
+		&& (!turn.workspace || turn.workspace === state.workspace)
+		&& (turn.status === "streaming" || turn.status === "stopping"));
+}
+
+export async function closeIdleTabs() {
+	const keep = state.tabs.filter(tabRunning);
+	if (keep.length === state.tabs.length) return;
+	const closed = state.tabs.filter(key => !keep.includes(key));
+	state.tabs = keep;
+	if (!keep.length) resetCurrent();
+	else if (!keep.includes(state.sessionId)) await activateTab(keep[0]);
+	for (const key of closed) recentViews.delete(key);
+	saveTabState();
+	emit("state");
+}
+
 export function closeTab(key) {
 	const target = String(key ?? "");
-	const running = target === "" ? state.sessionId === "" && isBusy() : isSessionRunning(target);
-	if (running) return false;
+	if (tabRunning(target)) return false;
 	const index = state.tabs.indexOf(target);
 	if (index < 0) return false;
 	recentViews.delete(target);
@@ -1111,7 +1134,7 @@ async function loadMeta(id, seq = selectionSeq, epoch = sessionState.epoch) {
 		emit("state");
 	} catch (error) {
 		if (seq === selectionSeq && token === metaLoadToken && sessionState.isCurrent(epoch, id)) {
-			reportError("会话信息", error);
+			reportError(tr("会话信息", "Session details"), error);
 		}
 	}
 }
@@ -1152,7 +1175,7 @@ async function loadMessages(id, seq, epoch, factsRequest) {
 		emit("state");
 	} catch (error) {
 		if (seq === selectionSeq && token === messagesLoadToken && sessionState.isCurrent(epoch, id)) {
-			reportError("消息", error);
+			reportError(tr("消息", "Messages"), error);
 		}
 	} finally {
 		if (seq === selectionSeq && token === messagesLoadToken && sessionState.isCurrent(epoch, id)) {
@@ -1219,7 +1242,7 @@ async function loadDelta(id, kind, cursor, current) {
 		rows.push(...items);
 		if (!cursor || !page?.has_more) return { ...page, [kind]: rows };
 		const next = Number(items.at(-1)?.seq);
-		if (!(next > cursor)) throw new Error("会话增量游标未推进");
+		if (!(next > cursor)) throw new Error(tr("会话增量游标未推进", "The session update cursor did not advance."));
 		cursor = next;
 	}
 }
@@ -1255,7 +1278,7 @@ async function loadNewMessages(id, seq = selectionSeq, epoch = sessionState.epoc
 		return added;
 	} catch (error) {
 		if (seq === selectionSeq && token === messagesLoadToken && sessionState.isCurrent(epoch, id)) {
-			reportError("消息", error);
+			reportError(tr("消息", "Messages"), error);
 		}
 		return null;
 	} finally {
@@ -1336,7 +1359,7 @@ export async function loadEarlierMessages() {
 		emit("state");
 		return fresh;
 	} catch (error) {
-		if (sessionState.isCurrent(epoch, id)) reportError("更早消息", error);
+		if (sessionState.isCurrent(epoch, id)) reportError(tr("更早消息", "Earlier messages"), error);
 		return 0;
 	}
 }
@@ -1364,7 +1387,7 @@ export async function loadEarlierFacts() {
 		emit("state");
 		return fresh;
 	} catch (error) {
-		if (sessionState.isCurrent(epoch, id)) reportError("更早记录", error);
+		if (sessionState.isCurrent(epoch, id)) reportError(tr("更早记录", "Earlier events"), error);
 		return 0;
 	}
 }
@@ -1414,9 +1437,9 @@ async function manageWorkspace(scope, method, params) {
 				await restoreTabState();
 			}
 		}
-		if (method === "create") notify(`${result.created ? "已添加" : "已选择"}工作区：${record.name}`);
-		if (method === "update") notify("已重命名工作区");
-		if (method === "delete") notify("已移除工作区，文件和会话已保留");
+		if (method === "create") notify(() => `${result.created ? tr("已添加工作区：", "Added workspace: ") : tr("已选择工作区：", "Selected workspace: ")}${record.name}`);
+		if (method === "update") notify(() => tr("已重命名工作区", "Workspace renamed"));
+		if (method === "delete") notify(() => tr("已移除工作区，文件和会话已保留", "Workspace removed. Files and sessions were kept."));
 		return true;
 	} catch (error) {
 		reportError(scope, error);
@@ -1429,19 +1452,19 @@ async function manageWorkspace(scope, method, params) {
 
 export function selectWorkspace(path) {
 	if (!path || path === state.workspace) return;
-	return manageWorkspace("切换工作区", "select", { path });
+	return manageWorkspace(tr("切换工作区", "Switch workspace"), "select", { path });
 }
 
 export function addWorkspace(path, name = "") {
-	return manageWorkspace("添加工作区", "create", { path: path.trim(), name: name.trim() });
+	return manageWorkspace(tr("添加工作区", "Add workspace"), "create", { path: path.trim(), name: name.trim() });
 }
 
 export function renameWorkspace(path, name) {
-	return manageWorkspace("重命名工作区", "update", { path, name: name.trim() });
+	return manageWorkspace(tr("重命名工作区", "Rename workspace"), "update", { path, name: name.trim() });
 }
 
 export function removeWorkspace(path) {
-	return manageWorkspace("移除工作区", "delete", { path });
+	return manageWorkspace(tr("移除工作区", "Remove workspace"), "delete", { path });
 }
 
 export async function pickWorkspaceDirectory() {
@@ -1450,7 +1473,7 @@ export async function pickWorkspaceDirectory() {
 		const picked = await bridge().pickDirectory();
 		if (!picked?.cancelled) return picked?.path;
 	} catch (error) {
-		reportError("选择目录", error);
+		reportError(tr("选择目录", "Choose folder"), error);
 	}
 }
 
@@ -1463,7 +1486,7 @@ export async function renameSession(id, title) {
 		await refreshSessions();
 		if (state.sessionId === id) await loadMeta(id, selectionSeq);
 	} catch (error) {
-		reportError("重命名", error);
+		reportError(tr("重命名", "Rename"), error);
 	}
 }
 
@@ -1475,7 +1498,7 @@ export async function togglePin(id) {
 		await call("session", "update", { session_id: id, pinned: !session.pinned });
 		await refreshSessions();
 	} catch (error) {
-		reportError("置顶", error);
+		reportError(tr("置顶", "Pin"), error);
 	}
 }
 
@@ -1496,7 +1519,7 @@ export async function deleteSession(id) {
 		}
 		await refreshSessions();
 	} catch (error) {
-		reportError("删除会话", error);
+		reportError(tr("删除会话", "Delete session"), error);
 	}
 }
 
@@ -1547,15 +1570,15 @@ export async function normalizeImageAttachments(files) {
 		const name = String(file?.name || "image");
 		const mime = String(file?.type || "");
 		if (!mime.toLowerCase().startsWith("image/")) {
-			throw new Error(`仅支持图片附件：${name}`);
+			throw new Error(`${tr("仅支持图片附件：", "Only image attachments are supported: ")}${name}`);
 		}
 		if (file.size > maxImageBytes) {
-			throw new Error(`图片超过 5MB 上限：${name}`);
+			throw new Error(`${tr("图片超过 5MB 上限：", "Image exceeds the 5 MB limit: ")}${name}`);
 		}
 		const data = await new Promise((resolve, reject) => {
 			const reader = new FileReader();
 			reader.onload = () => resolve(String(reader.result || "").split(",")[1] || "");
-			reader.onerror = () => reject(new Error(`读取图片失败：${name}`));
+			reader.onerror = () => reject(new Error(`${tr("读取图片失败：", "Could not read image: ")}${name}`));
 			reader.readAsDataURL(file);
 		});
 		out.push({ name, mime, data });
@@ -1586,13 +1609,13 @@ export async function forkFrom(seq) {
 	try {
 		const payload = await call("session", "fork", { session_id: sessionId, after_seq: value });
 		const newId = String(payload?.session_id || "");
-		if (!newId) throw new Error("分支创建失败");
+		if (!newId) throw new Error(tr("分支创建失败", "Could not create branch"));
 		await refreshSessions();
 		state.pendingRollbackSeq = 0;
 		await selectSession(newId);
-		notify(`已创建分支会话：${payload?.title || newId}`);
+		notify(`${tr("已创建分支会话：", "Created branch: ")}${payload?.title || newId}`);
 	} catch (error) {
-		reportError("分支回退", error);
+		reportError(tr("分支回退", "Branch session"), error);
 	}
 }
 
@@ -1815,7 +1838,7 @@ async function submitTurn(text, model, files, rollbackSeq, queuedItem) {
 	if (!input || isBusy()) return false;
 	const workspace = state.meta?.workspace || state.workspace;
 	if (!workspace) {
-		reportError("发送", new Error("请先选择工作区"));
+		reportError(tr("发送", "Send"), new Error(tr("请先选择工作区", "Select a workspace first.")));
 		return false;
 	}
 	clearError();
@@ -1982,7 +2005,7 @@ async function submitTurn(text, model, files, rollbackSeq, queuedItem) {
 			emit("state");
 		} else {
 			emit("state");
-			if (visible && stopped) notify("已停止生成");
+			if (visible && stopped) notify(() => tr("已停止生成", "Generation stopped"));
 		}
 	}
 	return true;
@@ -1992,7 +2015,7 @@ export async function stopTurn() {
 	const turn = currentTurn();
 	if (!turn || turn.status !== "streaming") return;
 	if (!turn.sessionId) {
-		reportError("停止", new Error("会话尚未建立，无法停止"));
+		reportError(tr("停止", "Stop"), new Error(tr("会话尚未建立，无法停止", "Cannot stop before the session starts.")));
 		return;
 	}
 	turn.status = "stopping";
@@ -2002,7 +2025,7 @@ export async function stopTurn() {
 		await call("loop", "cancel", { session_id: turn.sessionId });
 	} catch (error) {
 		turn.status = "streaming";
-		reportError("停止", error);
+		reportError(tr("停止", "Stop"), error);
 	}
 }
 
@@ -2010,5 +2033,5 @@ export function workspaceLabel(path = state.workspace) {
 	const workspace = state.workspaces.find((entry) => entry.path === path);
 	if (workspace?.name) return workspace.name;
 	const parts = String(path || "").split(/[\\/]+/).filter(Boolean);
-	return parts.length ? parts[parts.length - 1] : "未选择工作区";
+	return parts.length ? parts[parts.length - 1] : tr("未选择工作区", "No workspace selected");
 }

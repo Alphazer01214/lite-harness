@@ -8,5 +8,20 @@
   "provides": ["python"],
   "requires": ["shell"],
   "tool_providers": ["python"],
+  "i18n": {
+    "default_locale": "zh-CN",
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "messages": {
+      "zh-CN": {
+        "description": "通过 shell.execute 运行 Python 代码片段或工作区脚本。"
+      },
+      "en": {
+        "description": "Run Python snippets or workspace scripts through shell.execute."
+      }
+    }
+  },
   "description": "Python tool provider; runs inline code or workspace scripts through shell.execute"
 }

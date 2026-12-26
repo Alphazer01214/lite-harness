@@ -1,3 +1,5 @@
+import { t, displayField } from "../i18n/index.js";
+import { watchPreferences } from "../preferences.js";
 import { LitElement, css, html, repeat } from "/platform/ui/lit.js";
 
 function isObject(value) {
@@ -9,20 +11,20 @@ export function settingsValuesFromResponse(payload) {
 }
 
 export function pluginSettingsAvailability(plugin) {
-	if (!plugin || plugin.missing) return { available: false, message: "插件缺失，无法读取设置" };
+	if (!plugin || plugin.missing) return { available: false, message: t("missingSettings") };
 	switch (plugin.state) {
 		case undefined:
 		case "":
 		case "active":
 			return { available: true };
 		case "loading":
-			return { available: false, message: "插件加载中，稍后可读取设置" };
+			return { available: false, message: t("waitLoading") };
 		case "stopping":
-			return { available: false, message: "插件停止中，停止完成后可重新启动" };
+			return { available: false, message: t("waitStopping") };
 		case "failed":
-			return { available: false, message: "插件启动失败，请先重新启动插件" };
+			return { available: false, message: t("waitFailed") };
 		default:
-			return { available: false, message: "插件未启动，启动后可编辑设置" };
+			return { available: false, message: t("waitStart") };
 	}
 }
 
@@ -89,6 +91,7 @@ export function collectSettingsValues(schema, values) {
 export class LaSettingsForm extends LitElement {
 	static properties = {
 		schema: { attribute: false },
+		i18n: { attribute: false },
 		pluginName: { type: String },
 		values: { attribute: false },
 		status: { attribute: false },
@@ -222,6 +225,7 @@ export class LaSettingsForm extends LitElement {
 
 	constructor() {
 		super();
+		watchPreferences(this);
 		this.schema = [];
 		this.pluginName = "";
 		this.values = {};
@@ -310,7 +314,7 @@ export class LaSettingsForm extends LitElement {
 
 	#secretPlaceholder(value) {
 		const configured = Boolean(value?.configured || (typeof value === "string" && value !== ""));
-		return configured ? "已配置，留空保持不变" : "未配置";
+		return configured ? t("configured") : t("notConfigured");
 	}
 
 	#renderField(field) {
@@ -319,13 +323,13 @@ export class LaSettingsForm extends LitElement {
 			const items = Array.isArray(this.#draft[field.key]) ? this.#draft[field.key] : [];
 			return html`
 				<div class="field field-full">
-					<label class="label" for=${id}>${field.label || field.key}${field.required ? html`<span class="required">必填</span>` : null}</label>
+					<label class="label" for=${id}>${field.label || field.key}${field.required ? html`<span class="required">${t("required")}</span>` : null}</label>
 					${field.description ? html`<span class="hint">${field.description}</span>` : null}
 					<div class="list">
 						${items.map((item, index) => this.#renderListRow(field, item, index))}
-						${items.length === 0 ? html`<span class="hint">暂无条目，点击下方按钮添加。</span>` : null}
+						${items.length === 0 ? html`<span class="hint">${t("noItems")}</span>` : null}
 					</div>
-					<div><button type="button" @click=${() => this.#addListItem(field)}>添加一项</button></div>
+					<div><button type="button" @click=${() => this.#addListItem(field)}>${t("add")}</button></div>
 				</div>
 			`;
 		}
@@ -333,9 +337,9 @@ export class LaSettingsForm extends LitElement {
 			const options = this.#options(field);
 			return html`
 				<div class="field">
-					<label class="label" for=${id}>${field.label || field.key}${field.required ? html`<span class="required">必填</span>` : null}</label>
+					<label class="label" for=${id}>${field.label || field.key}${field.required ? html`<span class="required">${t("required")}</span>` : null}</label>
 					<select id=${id} .value=${this.#draft[field.key] ?? ""} ?disabled=${options.length === 0} @change=${(event) => this.#setValue(field.key, event.target.value)}>
-						${options.length === 0 ? html`<option value="">无可用选项</option>` : null}
+						${options.length === 0 ? html`<option value="">${t("noOptions")}</option>` : null}
 						${options.map((option) => html`<option value=${option.value} ?selected=${String(this.#draft[field.key] ?? "") === option.value}>${option.label}</option>`)}
 					</select>
 					${field.description ? html`<span class="hint">${field.description}</span>` : null}
@@ -357,7 +361,7 @@ export class LaSettingsForm extends LitElement {
 		const value = field.type === "secret" ? "" : (this.#draft[field.key] ?? "");
 		return html`
 			<div class="field">
-				<label class="label" for=${id}>${field.label || field.key}${field.required ? html`<span class="required">必填</span>` : null}</label>
+				<label class="label" for=${id}>${field.label || field.key}${field.required ? html`<span class="required">${t("required")}</span>` : null}</label>
 				<input
 					id=${id}
 					type=${type}
@@ -394,7 +398,7 @@ export class LaSettingsForm extends LitElement {
 							<label class="list-cell">
 								${itemField.label || itemField.key}
 								<select .value=${value === null || value === undefined ? "" : String(value)} @change=${(event) => this.#setListItem(field, index, itemField.key, event.target.value)}>
-									<option value="">请选择</option>
+									<option value="">${t("choose")}</option>
 									${options.map((option) => html`<option value=${option.value} ?selected=${String(value ?? "") === option.value}>${option.label}</option>`)}
 								</select>
 							</label>
@@ -403,7 +407,7 @@ export class LaSettingsForm extends LitElement {
 					const type = itemField.type === "number" ? "number" : itemField.type === "secret" ? "password" : "text";
 					return html`
 						<label class="list-cell">
-							${itemField.label || itemField.key}${itemField.required ? html`<span class="required">必填</span>` : null}
+							${itemField.label || itemField.key}${itemField.required ? html`<span class="required">${t("required")}</span>` : null}
 							<input
 								id=${key}
 								type=${type}
@@ -418,7 +422,7 @@ export class LaSettingsForm extends LitElement {
 					`;
 				})}
 				<div class="list-actions">
-					<button type="button" @click=${() => this.#removeListItem(field, index)}>删除</button>
+					<button type="button" @click=${() => this.#removeListItem(field, index)}>${t("delete")}</button>
 				</div>
 			</div>
 		`;
@@ -428,16 +432,16 @@ export class LaSettingsForm extends LitElement {
 		const schema = Array.isArray(this.schema) ? this.schema : [];
 		const status = this.status || { message: "", kind: "info" };
 		if (schema.length === 0) {
-			return html`<p class="hint">该插件未提供可配置项。</p>`;
+			return html`<p class="hint">${t("noSettings")}</p>`;
 		}
 		return html`
 			<form @submit=${(event) => this.#submit(event)}>
 				<div class="fields">
-					${repeat(schema, (field) => field.key, (field) => this.#renderField(field))}
+					${repeat(schema, (field) => field.key, (field) => this.#renderField(displayField(this.i18n, field)))}
 				</div>
 				<div class="actions">
-					<span class=${`status status-${status.kind || "info"}`}>${status.message || ""}</span>
-					<button type="submit" ?disabled=${this.busy}>${this.busy ? "保存中…" : "保存"}</button>
+					<span class=${`status status-${status.kind || "info"}`}>${status.key ? t(status.key) : status.message || ""}</span>
+					<button type="submit" ?disabled=${this.busy}>${this.busy ? t("saving") : t("save")}</button>
 				</div>
 			</form>
 		`;

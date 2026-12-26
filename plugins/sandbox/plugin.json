@@ -3,6 +3,45 @@
   "version": "0.1.0",
   "protocol": 1,
   "entry": "sandbox",
+  "i18n": {
+    "default_locale": "zh-CN",
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "messages": {
+      "zh-CN": {
+        "description": "根据权限规则允许、确认、修改或拒绝工具调用。"
+      },
+      "en": {
+        "description": "Apply permission rules to allow, confirm, modify or deny tool calls.",
+        "mounts.confirm.title": "Tool approval",
+        "settings.default_action.label": "Default action",
+        "settings.default_action.description": "Applies when no rule matches.",
+        "settings.default_action.options.allow": "Allow without confirmation",
+        "settings.default_action.options.confirm": "Ask for confirmation",
+        "settings.default_action.options.deny": "Deny",
+        "settings.confirm_ttl_seconds.label": "Confirmation timeout (seconds)",
+        "settings.confirm_ttl_seconds.description": "Wait 30 to 3600 seconds for a decision. Unanswered requests expire.",
+        "settings.rules.label": "Rules",
+        "settings.rules.description": "Specify at least one condition. All conditions must match. A blank action requires confirmation.",
+        "settings.rules.items.rule_id.label": "Rule ID (leave blank to generate)",
+        "settings.rules.items.action.label": "Action",
+        "settings.rules.items.action.options.allow": "Allow",
+        "settings.rules.items.action.options.confirm": "Ask for confirmation",
+        "settings.rules.items.action.options.deny": "Deny",
+        "settings.rules.items.action.options.modify": "Modify arguments",
+        "settings.rules.items.tool.label": "Tool name",
+        "settings.rules.items.capability.label": "Capability",
+        "settings.rules.items.method.label": "Method",
+        "settings.rules.items.path_glob.label": "Path glob",
+        "settings.rules.items.command_pattern.label": "Command pattern",
+        "settings.rules.items.priority.label": "Priority",
+        "settings.rules.items.note.label": "Note",
+        "settings.rules.items.modified_arguments.label": "Replacement arguments (JSON, modify only)"
+      }
+    }
+  },
   "description": "Permission adjudication on tool seams: allow, confirm, modify, deny",
   "autostart": false,
   "priority": 500,

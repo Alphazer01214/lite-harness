@@ -48,7 +48,8 @@ Provider 启动或停止后，下一次目录刷新会自动反映，不需要�
 
 ## 设置
 
-插件中心为 Tools 提供自定义设置面板。
+从「设置 → 插件 → tools」进入自定义设置面板。
+面板和设置字段跟随[平台界面语言](../../ARCHITECTURE.md#插件界面国际化)，保留 Provider 名称和 Capability 标识。
 面板通过 `tool.settings.get` 读取当前活动 Provider，动态渲染勾选项。
 取消勾选会写入 `disabled_capabilities`；新出现的 Provider 默认启用。
 

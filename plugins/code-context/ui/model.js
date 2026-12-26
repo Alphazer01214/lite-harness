@@ -1,14 +1,16 @@
+import {tr} from "./i18n.js";
+
 // The generated snapshot stays serializable. UI state, derived relationships and
 // annotations are separate so an exported AST never includes a user's notes.
 export function createCodeMap(snapshot) {
   const labels = {
-    package: "包",
-    file: "文件",
-    struct: "结构体",
-    interface: "接口",
-    type: "类型",
-    method: "方法",
-    func: "函数",
+    get package() { return tr("包", "Package"); },
+    get file() { return tr("文件", "File"); },
+    get struct() { return tr("结构体", "Struct"); },
+    get interface() { return tr("接口", "Interface"); },
+    get type() { return tr("类型", "Type"); },
+    get method() { return tr("方法", "Method"); },
+    get func() { return tr("函数", "Function"); },
   };
   const nodes = new Map(),
     pkgs = [],

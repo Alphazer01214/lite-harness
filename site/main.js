@@ -1,4 +1,21 @@
 (() => {
+  const zh = document.documentElement.lang === "zh-CN";
+  const language = document.querySelector(".language");
+  if (language) {
+    const page = language.getAttribute("href");
+    const syncFragment = () => { language.href = page + location.hash; };
+    syncFragment();
+    window.addEventListener("hashchange", syncFragment);
+  }
+
+  const views = document.querySelectorAll(".tour-switch button");
+  views.forEach(button => button.addEventListener("click", () => {
+    views.forEach(view => view.setAttribute("aria-pressed", String(view === button)));
+    document.querySelectorAll(".tour [data-panel]").forEach(panel => {
+      panel.hidden = panel.dataset.panel !== button.dataset.view;
+    });
+  }));
+
   const header = document.querySelector(".site-header");
   const nav = document.getElementById("nav");
   const navToggle = document.getElementById("navToggle");
@@ -29,7 +46,7 @@
       if (event.key === "Escape") closeNav();
     });
 
-    window.matchMedia("(min-width: 761px)").addEventListener("change", (event) => {
+    window.matchMedia("(min-width: 901px)").addEventListener("change", (event) => {
       if (event.matches) closeNav();
     });
   }
@@ -51,8 +68,8 @@
     const applyTheme = (theme) => {
       const dark = theme === "dark";
       document.documentElement.dataset.theme = dark ? "dark" : "light";
-      themeToggle.setAttribute("aria-label", dark ? "切换到浅色" : "切换到深色");
-      themeToggle.setAttribute("title", dark ? "切换到浅色" : "切换到深色");
+      themeToggle.setAttribute("aria-label", zh ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode"));
+      themeToggle.setAttribute("title", zh ? (dark ? "切换到浅色" : "切换到深色") : (dark ? "Switch to light mode" : "Switch to dark mode"));
       themeToggle.setAttribute("aria-pressed", String(dark));
       if (themeColor) {
         themeColor.setAttribute("content", dark ? "#151517" : "#ffffff");
@@ -135,7 +152,7 @@
   }
 
   const tabs = document.querySelectorAll(".tab[data-tab]");
-  const terms = document.querySelectorAll(".term");
+  const terms = document.querySelectorAll(".term[id^=term-]");
   const copyButton = document.querySelector(".copy");
 
   const setTab = (key) => {
@@ -154,14 +171,17 @@
   });
 
   if (copyButton) {
+    const original = copyButton.textContent;
+    let timer;
     copyButton.addEventListener("click", async () => {
-      const activeTerm = document.querySelector(".term.is-active code");
+      const activeTerm = document.querySelector(".term.is-active[id^=term-] code");
       if (!activeTerm) return;
 
       const clone = activeTerm.cloneNode(true);
       clone.querySelectorAll(".prompt").forEach((prompt) => prompt.remove());
       const text = clone.textContent.replace(/\n{3,}/g, "\n\n").trim();
 
+      let copied = true;
       try {
         await navigator.clipboard.writeText(text);
       } catch {
@@ -171,13 +191,14 @@
         textarea.setAttribute("readonly", "");
         document.body.appendChild(textarea);
         textarea.select();
-        document.execCommand("copy");
-        textarea.remove();
+        try { copied = document.execCommand("copy"); }
+        catch { copied = false; }
+        finally { textarea.remove(); }
       }
 
-      const original = copyButton.textContent;
-      copyButton.textContent = "已复制";
-      window.setTimeout(() => {
+      clearTimeout(timer);
+      copyButton.textContent = copied ? (zh ? "已复制" : "Copied") : (zh ? "复制失败" : "Copy failed");
+      timer = window.setTimeout(() => {
         copyButton.textContent = original;
       }, 1600);
     });

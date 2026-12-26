@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://liteharness.traesite.cn/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://liteharness.traesite.cn/" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://liteharness.traesite.cn/zh-CN/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://liteharness.traesite.cn/" />
+  </url>
+  <url>
+    <loc>https://liteharness.traesite.cn/architecture.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://liteharness.traesite.cn/architecture.html" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://liteharness.traesite.cn/zh-CN/architecture.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://liteharness.traesite.cn/architecture.html" />
+  </url>
+  <url>
+    <loc>https://liteharness.traesite.cn/examples.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://liteharness.traesite.cn/examples.html" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://liteharness.traesite.cn/zh-CN/examples.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://liteharness.traesite.cn/examples.html" />
+  </url>
+  <url>
+    <loc>https://liteharness.traesite.cn/code-context.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://liteharness.traesite.cn/code-context.html" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://liteharness.traesite.cn/zh-CN/code-context.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://liteharness.traesite.cn/code-context.html" />
+  </url>
+  <url>
+    <loc>https://liteharness.traesite.cn/zh-CN/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://liteharness.traesite.cn/" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://liteharness.traesite.cn/zh-CN/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://liteharness.traesite.cn/" />
+  </url>
+  <url>
+    <loc>https://liteharness.traesite.cn/zh-CN/architecture.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://liteharness.traesite.cn/architecture.html" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://liteharness.traesite.cn/zh-CN/architecture.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://liteharness.traesite.cn/architecture.html" />
+  </url>
+  <url>
+    <loc>https://liteharness.traesite.cn/zh-CN/examples.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://liteharness.traesite.cn/examples.html" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://liteharness.traesite.cn/zh-CN/examples.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://liteharness.traesite.cn/examples.html" />
+  </url>
+  <url>
+    <loc>https://liteharness.traesite.cn/zh-CN/code-context.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://liteharness.traesite.cn/code-context.html" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://liteharness.traesite.cn/zh-CN/code-context.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://liteharness.traesite.cn/code-context.html" />
+  </url>
+</urlset>

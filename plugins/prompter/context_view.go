@@ -63,6 +63,7 @@ type contextView struct {
 	Tools        []contextToolView    `json:"tools"`
 	Snapshot     *snapshotMeta        `json:"snapshot,omitempty"`
 	Truncated    bool                 `json:"truncated,omitempty"`
+	Experimental bool                 `json:"experimental,omitempty"`
 }
 
 type contextCacheEntry struct {

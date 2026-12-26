@@ -8,5 +8,20 @@
   "provides": ["shell"],
   "requires": [],
   "tool_providers": ["shell"],
+  "i18n": {
+    "default_locale": "zh-CN",
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "messages": {
+      "zh-CN": {
+        "description": "通过 shell_execute 在工作区执行命令。"
+      },
+      "en": {
+        "description": "Run commands in the workspace with shell_execute."
+      }
+    }
+  },
   "description": "Shell tool provider; exposes shell_execute"
 }

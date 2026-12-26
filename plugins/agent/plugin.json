@@ -56,6 +56,35 @@
       }
     ]
   },
+  "i18n": {
+    "default_locale": "zh-CN",
+    "locales": [
+      "zh-CN",
+      "en"
+    ],
+    "messages": {
+      "zh-CN": {
+        "description": "编排模型和工具调用，保存会话记录。"
+      },
+      "en": {
+        "description": "Coordinate model requests and tool calls, and record each turn.",
+        "mounts.plan.title": "Task plan",
+        "settings.max_steps.label": "Maximum steps",
+        "settings.checkpoint_repeat_steps.label": "Checkpoint after repeated steps",
+        "settings.checkpoint_repeat_steps.description": "Notify once after this many identical model steps with the same tool calls and results. Default 8. Set to 0 to disable.",
+        "settings.checkpoint_repeat_errors.label": "Checkpoint after repeated errors",
+        "settings.checkpoint_repeat_errors.description": "Notify once when the same tool returns the same error this many times in a row. Default 3. Set to 0 to disable.",
+        "settings.tool_parallelism.label": "Tool execution",
+        "settings.tool_parallelism.description": "Automatic runs only tools in the safe set in parallel. Sequential runs one at a time.",
+        "settings.max_concurrent_tools.label": "Concurrent tools across sessions",
+        "settings.max_concurrent_tools.description": "Shared by sessions in this agent instance. Default 32. Subagents are counted separately.",
+        "settings.max_parallel_tools.label": "Parallel tools per step",
+        "settings.max_parallel_tools.description": "Maximum number of tools that can run at once in a single model step.",
+        "settings.tool_parallelism.options.serial": "Sequential",
+        "settings.tool_parallelism.options.auto": "Automatic (safe tools only)"
+      }
+    }
+  },
   "description": "Turn orchestrator: executes model/tool loop and persists session facts",
   "commands": [
     { "name": "config", "description": "Show or set max_steps", "usage": "/agent config [get|set k=v]" }
